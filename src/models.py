@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field
+
+
+class BlockType(str, Enum):
+    HEADING = "heading"
+    PARAGRAPH = "paragraph"
+    LIST_ITEM = "list_item"
+    TABLE = "table"
+    TABLE_ROW = "table_row"
+
+
+class AttributeType(str, Enum):
+    ACTION = "action"
+    ACTOR = "actor"
+    SCOPE = "scope"
+    FREQUENCY = "frequency"
+    CONDITION = "condition"
+    DEADLINE = "deadline"
+    EXCEPTION = "exception"
+    PURPOSE = "purpose"
+    REFERENCE = "reference"
+    ACTION_AND_SCOPE = "action_and_scope"
+
+
+class DocumentSection(BaseModel):
+    section_id: str
+    title: str
+    level: int
+    number: Optional[str] = None
+    parent_id: Optional[str] = None
+    page_start: Optional[int] = None
+    page_end: Optional[int] = None
+
+
+class DocumentBlock(BaseModel):
+    block_id: str
+    block_type: BlockType
+    text: str
+    section_id: Optional[str] = None
+    section_number: Optional[str] = None
+    section_title: Optional[str] = None
+    page: Optional[int] = None
+    order_index: int
+    char_start: Optional[int] = None
+    char_end: Optional[int] = None
+    table_data: Optional[List[List[str]]] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class ParsedDocument(BaseModel):
+    document_name: str
+    file_type: str
+    title: Optional[str] = None
+    num_pages: Optional[int] = None
+    sections: List[DocumentSection] = Field(default_factory=list)
+    blocks: List[DocumentBlock] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class RequirementFragment(BaseModel):
+    fragment_id: str
+    text: str
+    block_id: str
+    section_id: Optional[str] = None
+    section_number: Optional[str] = None
+    section_title: Optional[str] = None
+    page: Optional[int] = None
+    order_index: int
+    is_anchor: bool = False
+    is_exception: bool = False
+    obligation_strength: float = 0.0
+    primary_attribute: AttributeType
+    attributes: Dict[str, str] = Field(default_factory=dict)
+    entities: List[str] = Field(default_factory=list)
+    noun_chunks: List[str] = Field(default_factory=list)
+    references: List[str] = Field(default_factory=list)
+    coref_hints: List[str] = Field(default_factory=list)
+
+
+class ExtractionStatus(str, Enum):
+    SUCCESSFULLY_EXTRACTED = "successfully_extracted"
+    PARTIALLY_EXTRACTED = "partially_extracted"
+    EXTRACTION_FAILED = "extraction_failed"
+    REVIEW_REQUIRED = "review_required"
+
+
+class ModalityType(str, Enum):
+    MANDATORY = "must"
+    RECOMMENDED = "should"
+    OPTIONAL = "may"
+    PROHIBITION = "must_not"
+
+
+class ConfidenceBreakdown(BaseModel):
+    text_extraction: float = 1.0
+    table_extraction: float = 1.0
+    actor_identification: float = 0.0
+    action_identification: float = 0.0
+    scope_identification: float = 0.0
+    frequency_identification: float = 1.0
+    requirement_classification: float = 0.0
+    condition_association: float = 1.0
+    exception_classification: float = 1.0
+    overall: float = 0.0
+
+
+class CompletenessReport(BaseModel):
+    pages_total: Optional[int] = None
+    pages_processed: int = 0
+    sections_identified: int = 0
+    paragraphs_extracted: int = 0
+    tables_extracted: int = 0
+    lists_extracted: int = 0
+    total_blocks: int = 0
+    accounted_blocks: int = 0
+    extraction_status: ExtractionStatus = ExtractionStatus.SUCCESSFULLY_EXTRACTED
+    issues: List[str] = Field(default_factory=list)
+
+
+class SourceFragmentRef(BaseModel):
+    fragment_id: str
+    text: str
+    page: Optional[int] = None
+    section: Optional[str] = None
+    section_title: Optional[str] = None
+    document_name: Optional[str] = None
+    extraction_method: str = "hybrid_nlp"
+    attribute: str
+
+
+class ControlRequirement(BaseModel):
+    requirement_id: str
+    requirement_text: str
+    modality: ModalityType = ModalityType.MANDATORY
+    action: Optional[str] = None
+    actor: Optional[str] = None
+    scope: Optional[str] = None
+    frequency: Optional[str] = None
+    time_period: Optional[str] = None
+    retention_period: Optional[str] = None
+    retention_start_point: Optional[str] = None
+    condition: Optional[str] = None
+    deadline: Optional[str] = None
+    exception: Optional[str] = None
+    approval_requirement: Optional[str] = None
+    evidence_requirement: Optional[str] = None
+    dependency: Optional[str] = None
+    purpose: Optional[str] = None
+    confidence: float = 0.0
+    confidence_breakdown: ConfidenceBreakdown = Field(default_factory=ConfidenceBreakdown)
+    review_required: bool = False
+    review_reasons: List[str] = Field(default_factory=list)
+    source_fragments: List[SourceFragmentRef] = Field(default_factory=list)
+    association_explanation: str = ""
+
+
+class ExtractionMetadata(BaseModel):
+    document_name: str
+    file_type: str
+    extraction_status: ExtractionStatus = ExtractionStatus.SUCCESSFULLY_EXTRACTED
+    num_pages: Optional[int] = None
+    num_sections: int = 0
+    num_fragments: int = 0
+    num_requirements: int = 0
+    num_unresolved_fragments: int = 0
+    num_review_required: int = 0
+    completeness: CompletenessReport = Field(default_factory=CompletenessReport)
+    warnings: List[str] = Field(default_factory=list)
+    errors: List[str] = Field(default_factory=list)
+
+
+class ExtractedTable(BaseModel):
+    table_id: str
+    headers: List[str] = Field(default_factory=list)
+    rows: List[Dict[str, str]] = Field(default_factory=list)
+    section_id: Optional[str] = None
+    section_number: Optional[str] = None
+    section_title: Optional[str] = None
+    page: Optional[int] = None
+
+
+class ExtractionResult(BaseModel):
+    metadata: ExtractionMetadata
+    sections: List[DocumentSection] = Field(default_factory=list)
+    tables: List[ExtractedTable] = Field(default_factory=list)
+    fragments: List[RequirementFragment] = Field(default_factory=list)
+    requirements: List[ControlRequirement] = Field(default_factory=list)
+    unresolved_fragments: List[RequirementFragment] = Field(default_factory=list)
+    graph_stats: Dict[str, Any] = Field(default_factory=dict)

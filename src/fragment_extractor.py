@@ -1,0 +1,426 @@
+from __future__ import annotations
+
+import re
+from typing import Dict, List, Optional, Tuple
+
+import spacy
+
+from .models import AttributeType, BlockType, ParsedDocument, RequirementFragment
+
+PROHIBITION_RE = re.compile(
+    r"\b(must\s+not|shall\s+not|should\s+not|may\s+not|prohibited\s+from|is\s+not\s+permitted|are\s+not\s+permitted|never)\b",
+    re.IGNORECASE,
+)
+
+PERMISSION_RE = re.compile(
+    r"\b(may(?:\s+only)?|is\s+permitted\s+to|are\s+permitted\s+to|is\s+allowed\s+to|are\s+allowed\s+to)\b",
+    re.IGNORECASE,
+)
+
+RETENTION_RE = re.compile(
+    r"\b((?:retain(?:ed)?(?:\s+\w+){0,4}\s+(?:for\s+)?(?:at\s+least\s+)?|(?:minimum\s+)?retention\s+(?:period\s+)?(?:of\s+)?)"
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)[-\s]+(?:days?|weeks?|months?|years?)|"
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)[-\s]+year\s+(?:minimum\s+)?retention)\b",
+    re.IGNORECASE,
+)
+
+RETENTION_START_RE = re.compile(
+    r"\b((?:from|after|following)\s+(?:the\s+)?(?:date\s+(?:of\s+|(?:the\s+)?\w+\s+is\s+created)|completion\s+of\s+|termination\s+of\s+|creation\s+of\s+)[^,.;]*)\b",
+    re.IGNORECASE,
+)
+
+APPROVAL_RE = re.compile(
+    r"\b((?:prior\s+)?approv(?:ed|al)\s+(?:by|from|of)\s+[^,.;]+|must\s+be\s+approved\s+by\s+[^,.;]+|requires?\s+approval\s+from\s+[^,.;]+)\b",
+    re.IGNORECASE,
+)
+
+EVIDENCE_RE = re.compile(
+    r"\b(evidence\s+of\s+[^,.;]+|audit\s+(?:trail|log|logs|record|records)|documented\s+(?:proof|evidence|records?)|"
+    r"maintain\s+(?:records?|logs?|documentation)\s+of\s+[^,.;]+)\b",
+    re.IGNORECASE,
+)
+
+DEPENDENCY_RE = re.compile(
+    r"\b(prior\s+to\s+[^,.;]+|before\s+[^,.;]+|only\s+after\s+[^,.;]+|once\s+[^,.;]+\s+(?:is|are)\s+completed)\b",
+    re.IGNORECASE,
+)
+
+OBLIGATION_RE = re.compile(
+    r"\b(must(?:\s+not)?|shall(?:\s+not)?|should(?:\s+not)?|may(?:\s+not)?|required\s+to|is\s+required|are\s+required|"
+    r"have\s+to|has\s+to|need\s+to|needs\s+to|prohibited\s+from|ensure\s+that|undergo|"
+    r"is\s+responsible\s+for|are\s+responsible\s+for|will\s+(?:perform|conduct|review|approve|maintain|monitor|log|encrypt|restrict|retain))\b",
+    re.IGNORECASE,
+)
+
+FREQUENCY_RE = re.compile(
+    r"\b(every\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:calendar\s+|business\s+)?(?:days?|weeks?|months?|years?|hours?)|"
+    r"at\s+least\s+(?:once|twice)\s+(?:a|per|every)\s+(?:(?:\d+|one|two|three|four|five|six)\s+)?(?:day|week|month|quarter|year|months|years)|"
+    r"daily|weekly|bi-?weekly|monthly|quarterly|semi-?annually|annually|yearly|periodically|"
+    r"on\s+a\s+(?:daily|weekly|monthly|quarterly|annual|regular|periodic)\s+basis|"
+    r"normal\s+review\s+cycle|event-triggered)\b",
+    re.IGNORECASE,
+)
+
+DEADLINE_RE = re.compile(
+    r"\b(within\s+\d+\s+(?:calendar\s+|business\s+)?(?:days?|hours?|minutes?|weeks?|months?)|"
+    r"by\s+the\s+end\s+of\s+(?:the\s+)?(?:next\s+)?(?:business\s+)?(?:day|week|month|quarter|year)|"
+    r"no\s+later\s+than\s+[^,.;]+|prior\s+to\s+[^,.;]+|immediately\s+(?:upon|after|following))\b",
+    re.IGNORECASE,
+)
+
+CONDITION_RE = re.compile(
+    r"\b(if\s+[^,.;]+|when\s+[^,.;]+|whenever\s+[^,.;]+|where\s+[^,.;]+|"
+    r"in\s+the\s+event\s+(?:of|that)\s+[^,.;]+|upon\s+[^,.;]+|following\s+[^,.;]+|"
+    r"provided\s+that\s+[^,.;]+)\b",
+    re.IGNORECASE,
+)
+
+EXCEPTION_RE = re.compile(
+    r"\b(except(?:\s+for|\s+when|\s+where)?|excluded\s+from|exempt(?:ed)?\s+from|"
+    r"does\s+not\s+apply|do\s+not\s+apply|not\s+applicable|unless\s+|"
+    r"outside\s+the\s+(?:normal|standard))\b",
+    re.IGNORECASE,
+)
+
+PURPOSE_RE = re.compile(
+    r"\b(in\s+order\s+to\s+[^.;]+|to\s+ensure\s+[^.;]+|to\s+prevent\s+[^.;]+|"
+    r"for\s+the\s+purpose\s+of\s+[^.;]+|so\s+that\s+[^.;]+)\b",
+    re.IGNORECASE,
+)
+
+REFERENCE_RE = re.compile(
+    r"\b((?:section|clause|article|appendix|table|policy|standard)\s+\d+(?:\.\d+)*|"
+    r"as\s+defined\s+in\s+[^,.;]+|pursuant\s+to\s+[^,.;]+|in\s+accordance\s+with\s+[^,.;]+)\b",
+    re.IGNORECASE,
+)
+
+ACTOR_RE = re.compile(
+    r"\b((?:Individual\s+)?(?:IT\s+)?(?:Security|Compliance|Risk|Audit|Database|System|Network|Operations|Identity|Access|"
+    r"Application|Administration|Engineering|Governance|Privacy|Finance|Legal|Business)\s+"
+    r"(?:Team|Department|Officer|Administrator|Admin|Manager|Owners?|Committee|Lead)|"
+    r"CISO|CIO|CTO|DBA|System\s+Owners?|Control\s+Owners?|Data\s+Owners?|Application\s+Owners?|"
+    r"Database\s+Administration\s+Team|Management|Administrators?|Auditors?)\b",
+    re.IGNORECASE,
+)
+
+COREF_RE = re.compile(
+    r"\b(these\s+\w+|such\s+\w+|this\s+(?:control|requirement|review|process|policy|standard)|the\s+above)\b",
+    re.IGNORECASE,
+)
+
+
+def _load_spacy():
+    try:
+        return spacy.load("en_core_web_sm")
+    except Exception:
+        nlp = spacy.blank("en")
+        nlp.add_pipe("sentencizer")
+        return nlp
+
+
+class FragmentExtractor:
+    """Stage B: Discovers requirement-bearing fragments and extracts attributes."""
+
+    def __init__(self) -> None:
+        self.nlp = _load_spacy()
+
+    def extract(self, parsed_doc: ParsedDocument) -> List[RequirementFragment]:
+        fragments: List[RequirementFragment] = []
+        frag_counter = 0
+        current_role_heading: Optional[str] = None
+        last_section_id: Optional[str] = None
+
+        for block in parsed_doc.blocks:
+            if block.section_id != last_section_id:
+                current_role_heading = None
+                last_section_id = block.section_id
+
+            if block.block_type == BlockType.HEADING:
+                # Check if heading itself names a role
+                m_role = ACTOR_RE.search(block.text)
+                current_role_heading = m_role.group(0).strip() if m_role else None
+                continue
+
+            # Detect role-heading paragraphs like "Compliance Officer:" or "IT Security Team:"
+            if block.block_type == BlockType.PARAGRAPH and len(block.text) < 80 and block.text.rstrip().endswith(":"):
+                candidate_role = block.text.rstrip(":").strip()
+                m_role = ACTOR_RE.search(candidate_role)
+                if m_role:
+                    current_role_heading = m_role.group(0).strip()
+                    continue
+                elif len(candidate_role.split()) <= 5:
+                    current_role_heading = candidate_role
+                    continue
+
+            if block.block_type != BlockType.LIST_ITEM and block.block_type != BlockType.PARAGRAPH:
+                current_role_heading = None
+
+            if block.block_type == BlockType.TABLE_ROW:
+                sentences = [block.text]
+            else:
+                doc = self.nlp(block.text)
+                sentences = [s.text.strip() for s in doc.sents if s.text.strip()]
+
+            for sent in sentences:
+                if len(sent) < 8:
+                    continue
+                frag = self._analyze_sentence(
+                    sent=sent,
+                    block_id=block.block_id,
+                    block_type=block.block_type,
+                    section_id=block.section_id,
+                    section_number=block.section_number,
+                    section_title=block.section_title,
+                    page=block.page,
+                    order_index=block.order_index,
+                    inherited_actor=current_role_heading if block.block_type == BlockType.LIST_ITEM else None,
+                )
+                if frag is not None:
+                    frag_counter += 1
+                    frag.fragment_id = f"frag-{frag_counter}"
+                    fragments.append(frag)
+
+        return fragments
+
+    def _analyze_sentence(
+        self,
+        sent: str,
+        block_id: str,
+        block_type: BlockType,
+        section_id: Optional[str],
+        section_number: Optional[str],
+        section_title: Optional[str],
+        page: Optional[int],
+        order_index: int,
+        inherited_actor: Optional[str] = None,
+    ) -> Optional[RequirementFragment]:
+        attributes: Dict[str, str] = {}
+
+        ob_match = OBLIGATION_RE.search(sent)
+        freq_match = FREQUENCY_RE.search(sent)
+        dead_match = DEADLINE_RE.search(sent)
+        cond_match = CONDITION_RE.search(sent)
+        exc_match = EXCEPTION_RE.search(sent)
+        purp_match = PURPOSE_RE.search(sent)
+        ref_matches = REFERENCE_RE.findall(sent)
+        actor_match = ACTOR_RE.search(sent)
+        coref_matches = COREF_RE.findall(sent)
+
+        prohib_match = PROHIBITION_RE.search(sent)
+        perm_match = PERMISSION_RE.search(sent)
+        ret_match = RETENTION_RE.search(sent)
+        ret_start_match = RETENTION_START_RE.search(sent)
+        appr_match = APPROVAL_RE.search(sent)
+        evid_match = EVIDENCE_RE.search(sent)
+        dep_match = DEPENDENCY_RE.search(sent)
+
+        # Keep only sentences that have at least one requirement-bearing signal
+        has_signal = any(
+            [
+                ob_match, freq_match, dead_match, cond_match, exc_match,
+                purp_match, ref_matches, ret_match, appr_match, evid_match, dep_match,
+            ]
+        )
+        if not has_signal:
+            return None
+
+        if prohib_match:
+            attributes["modality"] = "must_not"
+        elif perm_match:
+            attributes["modality"] = "may"
+        elif ob_match and "should" in ob_match.group(0).lower():
+            attributes["modality"] = "should"
+        else:
+            attributes["modality"] = "must"
+
+        if freq_match:
+            attributes["frequency"] = freq_match.group(0).strip()
+        if dead_match:
+            attributes["deadline"] = dead_match.group(0).strip()
+            attributes["time_period"] = dead_match.group(0).strip()
+        if ret_match:
+            attributes["retention_period"] = ret_match.group(0).strip()
+        if ret_start_match:
+            attributes["retention_start_point"] = ret_start_match.group(0).strip()
+        if appr_match:
+            attributes["approval_requirement"] = appr_match.group(0).strip()
+        if evid_match:
+            attributes["evidence_requirement"] = evid_match.group(0).strip()
+        if dep_match:
+            attributes["dependency"] = dep_match.group(0).strip()
+        if cond_match:
+            attributes["condition"] = cond_match.group(0).strip()
+        if exc_match:
+            attributes["exception"] = sent.strip()
+        if purp_match:
+            attributes["purpose"] = purp_match.group(0).strip()
+        if actor_match:
+            attributes["actor"] = actor_match.group(0).strip()
+        elif inherited_actor:
+            attributes["actor"] = inherited_actor
+
+        # Use spaCy for entities, noun chunks, and action/scope/actor extraction
+        doc = self.nlp(sent)
+        entities = list(
+            {
+                ent.text.strip()
+                for ent in getattr(doc, "ents", [])
+                if ent.text.strip()
+            }
+        )
+        noun_chunks = []
+        if doc.has_annotation("DEP"):
+            noun_chunks = [
+                nc.text.strip()
+                for nc in doc.noun_chunks
+                if len(nc.text.strip()) > 2
+            ]
+            # Dependency-based actor fallback (active nsubj or passive agent)
+            if "actor" not in attributes:
+                dep_actor = self._extract_actor_from_dep(doc)
+                if dep_actor:
+                    attributes["actor"] = dep_actor
+
+            # Extract action & scope from dependency parse if obligation exists
+            if ob_match:
+                action_str, scope_str = self._extract_action_and_scope(doc, sent)
+                if action_str:
+                    attributes["action"] = action_str
+                if scope_str:
+                    attributes["scope"] = scope_str
+        else:
+            if ob_match:
+                attributes["action"] = sent.strip()
+
+        is_exception = bool(exc_match) and not bool(ob_match)
+        starts_with_coref = bool(coref_matches) and sent.lower().startswith(coref_matches[0].lower())
+        is_anchor = bool(ob_match) and not is_exception and not starts_with_coref
+
+        # Determine primary attribute
+        if is_exception:
+            primary_attr = AttributeType.EXCEPTION
+        elif ob_match and "scope" in attributes:
+            primary_attr = AttributeType.ACTION_AND_SCOPE
+        elif ob_match:
+            primary_attr = AttributeType.ACTION
+        elif freq_match:
+            primary_attr = AttributeType.FREQUENCY
+        elif dead_match:
+            primary_attr = AttributeType.DEADLINE
+        elif cond_match:
+            primary_attr = AttributeType.CONDITION
+        elif purp_match:
+            primary_attr = AttributeType.PURPOSE
+        elif ref_matches:
+            primary_attr = AttributeType.REFERENCE
+        else:
+            primary_attr = AttributeType.SCOPE
+
+        obligation_strength = 0.0
+        if ob_match:
+            kw = ob_match.group(0).lower()
+            if "must" in kw or "shall" in kw or "required" in kw or "prohibited" in kw:
+                obligation_strength = 1.0
+            elif "should" in kw or "will" in kw:
+                obligation_strength = 0.8
+            else:
+                obligation_strength = 0.6
+
+        return RequirementFragment(
+            fragment_id="",
+            text=sent,
+            block_id=block_id,
+            section_id=section_id,
+            section_number=section_number,
+            section_title=section_title,
+            page=page,
+            order_index=order_index,
+            is_anchor=is_anchor,
+            is_exception=is_exception,
+            obligation_strength=obligation_strength,
+            primary_attribute=primary_attr,
+            attributes=attributes,
+            entities=entities,
+            noun_chunks=noun_chunks,
+            references=[r.strip() for r in ref_matches],
+            coref_hints=[c.strip() for c in coref_matches],
+        )
+
+    def _extract_actor_from_dep(self, doc) -> Optional[str]:
+        pronouns = {"it", "they", "this", "that", "these", "those", "which", "who"}
+        # 1. Passive agent: "by the Change Advisory Board"
+        for tok in doc:
+            if tok.dep_ == "agent":
+                for child in tok.children:
+                    if child.dep_ == "pobj":
+                        subtree = sorted(child.subtree, key=lambda t: t.i)
+                        cand = " ".join(t.text for t in subtree if t.pos_ != "DET").strip()
+                        if cand and cand.lower() not in pronouns and len(cand.split()) <= 6:
+                            return cand
+        # 2. Active subject on ROOT verb only (avoid subordinate clauses and inanimate nouns)
+        inanimate = {"results", "records", "logs", "copies", "data", "backups", "exceptions", "team", "policy", "schedule"}
+        for tok in doc:
+            if tok.dep_ == "nsubj" and tok.head.dep_ == "ROOT" and tok.head.pos_ in ("VERB", "AUX"):
+                if tok.text.lower() in pronouns or tok.lemma_.lower() in inanimate:
+                    return None
+                subtree = sorted(
+                    [t for t in tok.subtree if t.dep_ not in ("relcl", "acl", "prep")],
+                    key=lambda t: t.i,
+                )
+                cand = " ".join(t.text for t in subtree if t.pos_ != "DET").strip()
+                if cand and cand.lower() not in pronouns and len(cand.split()) <= 6:
+                    if any(c.dep_ in ("dobj", "xcomp", "prep") for c in tok.head.children) or any(
+                        c.text.lower() == "responsible" for c in tok.head.children
+                    ):
+                        return cand
+        return None
+
+    def _extract_action_and_scope(self, doc, sent: str) -> Tuple[Optional[str], Optional[str]]:
+        root_verbs = [tok for tok in doc if tok.dep_ == "ROOT" and tok.pos_ in ("VERB", "AUX")]
+        if not root_verbs:
+            return sent.strip(), None
+        root = root_verbs[0]
+
+        # Handle "is/are responsible for <gerund>"
+        if root.lemma_ == "be":
+            for child in root.children:
+                if child.text.lower() == "responsible":
+                    for gc in child.children:
+                        if gc.text.lower() == "for":
+                            for pcomp in gc.children:
+                                if pcomp.pos_ == "VERB":
+                                    action = f"responsible for {pcomp.text}"
+                                    dobj = [c for c in pcomp.children if c.dep_ in ("dobj", "pobj")]
+                                    scope = " ".join(t.text for t in sorted(dobj[0].subtree, key=lambda t: t.i)) if dobj else None
+                                    return action, scope
+                    return "responsible", None
+
+        # Collect verb phrase (avoid bare "be"/"are")
+        verb_tokens = [root]
+        for child in root.children:
+            if child.dep_ in ("xcomp", "ccomp", "prt", "neg", "auxpass") and child.pos_ in ("VERB", "PART", "ADV", "AUX"):
+                verb_tokens.append(child)
+            elif child.dep_ == "conj" and child.pos_ == "VERB":
+                verb_tokens.append(child)
+        verb_tokens = sorted(verb_tokens, key=lambda t: t.i)
+        # Strip bare "be" if a meaningful past participle / verb is already present
+        if len(verb_tokens) > 1:
+            filtered = [t for t in verb_tokens if t.lemma_ != "be"]
+            if filtered:
+                verb_tokens = filtered
+        action = " ".join(t.text for t in verb_tokens)
+
+        # Collect direct object / passive subject as scope
+        scope_parts = []
+        for child in root.children:
+            if child.dep_ in ("dobj", "nsubjpass", "pobj", "attr"):
+                subtree = sorted(child.subtree, key=lambda t: t.i)
+                scope_parts.append(" ".join(t.text for t in subtree))
+        if not scope_parts:
+            for tok in doc:
+                if tok.dep_ in ("dobj", "nsubjpass") and tok.head in verb_tokens:
+                    subtree = sorted(tok.subtree, key=lambda t: t.i)
+                    scope_parts.append(" ".join(t.text for t in subtree))
+
+        scope = scope_parts[0] if scope_parts else None
+        return action, scope
