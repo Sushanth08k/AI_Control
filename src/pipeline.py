@@ -5,6 +5,7 @@ from typing import Optional
 
 from .associator import CrossContextAssociator
 from .context_graph import ContextGraphBuilder
+from .dependency_graph import RequirementDependencyBuilder
 from .fragment_extractor import FragmentExtractor
 from .models import (
     BlockType,
@@ -28,6 +29,7 @@ class ControlExtractionPipeline:
         self.associator = CrossContextAssociator()
         self.reconstructor = RequirementReconstructor()
         self.validator = RequirementValidator()
+        self.dependency_builder = RequirementDependencyBuilder()
 
     def run_file(self, file_path: str | Path) -> ExtractionResult:
         parsed_doc = self.parser.parse_file(file_path)
@@ -51,6 +53,9 @@ class ControlExtractionPipeline:
         )
         requirements, val_warnings = self.validator.validate(requirements, unresolved)
         completeness = self.validator.validate_completeness(parsed_doc, requirements)
+        _, dependencies, dep_graph_stats = self.dependency_builder.build(
+            requirements, parsed_doc.sections
+        )
         warnings.extend(val_warnings)
         warnings.extend(completeness.issues)
 
@@ -103,6 +108,8 @@ class ControlExtractionPipeline:
             tables=tables,
             fragments=fragments,
             requirements=requirements,
+            dependencies=dependencies,
             unresolved_fragments=unresolved,
             graph_stats=graph_stats,
+            dependency_graph_stats=dep_graph_stats,
         )

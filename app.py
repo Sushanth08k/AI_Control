@@ -60,9 +60,10 @@ if "extraction_result" in st.session_state:
         mime="application/json",
     )
 
-    tab_reqs, tab_review, tab_frags, tab_sections, tab_unresolved = st.tabs(
+    tab_reqs, tab_deps, tab_review, tab_frags, tab_sections, tab_unresolved = st.tabs(
         [
             f"Reconstructed Requirements ({meta.num_requirements})",
+            f"Requirement Dependencies ({len(result.dependencies)})",
             f"Manual Review ({meta.num_review_required})",
             f"All Fragments ({meta.num_fragments})",
             f"Document Sections ({meta.num_sections})",
@@ -101,6 +102,18 @@ if "extraction_result" in st.session_state:
                         f"- `[{src.fragment_id}]` (Page: `{src.page}`, Section: `{src.section}`, "
                         f"Attr: `{src.attribute}`): \"{src.text}\""
                     )
+
+    with tab_deps:
+        if not result.dependencies:
+            st.info("No inter-requirement dependencies were detected.")
+        for dep in result.dependencies:
+            badge = "⚠️ Review Required" if dep.review_required else "✅ Verified"
+            st.markdown(
+                f"- **{dep.source_requirement_id}** `[{dep.relationship_type.value}]` "
+                f"**{dep.target_requirement_id}** (Confidence: `{dep.confidence}`, {badge})  \n"
+                f"  *Explanation:* {dep.explanation}  \n"
+                f"  *Evidence:* \"{dep.evidence}\""
+            )
 
     with tab_review:
         review_reqs = [r for r in result.requirements if r.review_required]

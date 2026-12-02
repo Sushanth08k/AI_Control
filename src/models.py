@@ -184,11 +184,34 @@ class ExtractedTable(BaseModel):
     page: Optional[int] = None
 
 
+class DependencyRelationType(str, Enum):
+    DEPENDS_ON = "DEPENDS_ON"
+    PREREQUISITE_OF = "PREREQUISITE_OF"
+    CONSTRAINS = "CONSTRAINS"
+    EXCEPTION_TO = "EXCEPTION_TO"
+    MODIFIES = "MODIFIES"
+    CONFLICTS_WITH = "CONFLICTS_WITH"
+    DUPLICATES = "DUPLICATES"
+
+
+class RequirementDependency(BaseModel):
+    source_requirement_id: str
+    target_requirement_id: str
+    relationship_type: DependencyRelationType
+    evidence: str
+    source_fragment_id: Optional[str] = None
+    confidence: float = 0.0
+    review_required: bool = False
+    explanation: str = ""
+
+
 class ExtractionResult(BaseModel):
     metadata: ExtractionMetadata
     sections: List[DocumentSection] = Field(default_factory=list)
     tables: List[ExtractedTable] = Field(default_factory=list)
     fragments: List[RequirementFragment] = Field(default_factory=list)
     requirements: List[ControlRequirement] = Field(default_factory=list)
+    dependencies: List[RequirementDependency] = Field(default_factory=list)
     unresolved_fragments: List[RequirementFragment] = Field(default_factory=list)
     graph_stats: Dict[str, Any] = Field(default_factory=dict)
+    dependency_graph_stats: Dict[str, Any] = Field(default_factory=dict)
