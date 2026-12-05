@@ -13,10 +13,54 @@ A generic, deterministic-first **Policy & Control Requirement Extraction Engine*
 
 ## Setup
 
+### Prerequisites
+- Python 3.13
+- Tesseract OCR installed and available in system PATH (required for OCR fallback).
+
+### 1. Clone the repository
+
 ```powershell
+git clone <repository-url>
+cd AI_Control
+```
+
+### 2. Create a virtual environment
+
+```powershell
+py -3.13 -m venv .venv
+```
+
+### 3. Activate the virtual environment
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### 4. Upgrade pip and install dependencies
+
+```powershell
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+```
+
+### 5. Download the spaCy English language model
+
+```powershell
 python -m spacy download en_core_web_sm
 ```
+
+### 6. Verify installation
+
+```powershell
+python -m pytest -v
+```
+
+### Important
+- Always activate `.venv` before running the application.
+- The `.venv/` directory is excluded from Git.
+- Never commit virtual environment files or Python cache files.
+- Install Tesseract OCR separately; installing `pytesseract` through pip does not install the Tesseract executable.
+
 
 ## Usage
 
