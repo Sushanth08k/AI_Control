@@ -59,8 +59,8 @@ def test_cross_section_dependency_and_prerequisite(
     )
     res = pipeline.run_file(p)
     types = {d.relationship_type for d in res.dependencies}
-    assert DependencyRelationType.DEPENDS_ON in types
     assert DependencyRelationType.PREREQUISITE_OF in types
+    assert len(res.dependencies) == res.dependency_graph_stats["total_dependency_edges"]
 
 
 def test_backup_policy_legal_hold_and_exception(

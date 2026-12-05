@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import uuid
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+
+import docx
+import pymupdf
+
+from .models import DocumentStatus, PolicyDocumentMetadata
+
+VERSION_RE = re.compile(r"\b(?:Version|Ver\.?|v)\s*[:\-]?\s*(\d+(?:\.\d+)*)\b", re.IGNORECASE)
+EFFECTIVE_DATE_RE = re.compile(
+    r"\b(?:Effective\s+Date|Effective\s+From)\s*[:\-]?\s*([A-Za-z0-9,\-/ ]{4,25})",
+    re.IGNORECASE,
+)
+EXPIRY_DATE_RE = re.compile(
+    r"\b(?:Expiry\s+Date|Expiration\s+Date|Valid\s+Until)\s*[:\-]?\s*([A-Za-z0-9,\-/ ]{4,25})",
+    re.IGNORECASE,
+)
+DEPT_RE = re.compile(
+    r"(?:^|\n|\|)\s*(?:Department|Policy\s+Owner|Owner|Issued\s+by)\s*[:\-]\s*([A-Za-z0-9 &,\-]{3,50}?)(?=\s*(?:\n|\||$))",
+    re.IGNORECASE,
+)
+POLICY_ID_RE = re.compile(r"\b(?:Policy\s+ID|Document\s+ID|Doc\s+ID)\s*[:\-]?\s*([A-Z0-9\-_]+)", re.IGNORECASE)
+SCOPE_RE = re.compile(
+    r"(?:^|\n|\|)\s*(?:Applicable\s+Scope|Applies\s+to|Scope)\s*[:\-]\s*([A-Za-z0-9 &,\-]{3,80}?)(?=\s*(?:\n|\||$))",
+    re.IGNORECASE,
+)
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class PolicyMetadataExtractor:
+    """Pre-Stage-1 lightweight metadata extractor from file metadata and raw header text."""
+
+    def extract_from_file(
+        self,
+        file_path: str | Path,
+        manual_overrides: Optional[Dict[str, object]] = None,
+    ) -> PolicyDocumentMetadata:
+        path = Path(file_path)
+        data = path.read_bytes()
+        return self.extract_from_bytes(
+            data=data,
+            filename=path.name,
+            original_reference=str(path),
+            manual_overrides=manual_overrides,
+        )
+
+    def extract_from_bytes(
+        self,
+        data: bytes,
+        filename: str,
+        original_reference: Optional[str] = None,
+        manual_overrides: Optional[Dict[str, object]] = None,
+    ) -> PolicyDocumentMetadata:
+        ext = Path(filename).suffix.lower()
+        header_text = ""
+        file_meta_title: Optional[str] = None
+
+        if ext == ".pdf":
+            try:
+                doc = pymupdf.open(stream=data, filetype="pdf")
+                meta = doc.metadata or {}
+                file_meta_title = meta.get("title") or None
+                if len(doc) > 0:
+                    header_text = doc[0].get_text("text")[:2000]
+                doc.close()
+            except Exception:
+                pass
+        elif ext == ".docx":
+            try:
+                import io
+
+                d = docx.Document(io.BytesIO(data))
+                if d.core_properties and d.core_properties.title:
+                    file_meta_title = d.core_properties.title
+                header_text = "\n".join(p.text for p in d.paragraphs[:15] if p.text.strip())
+            except Exception:
+                pass
+        else:
+            header_text = data.decode("utf-8", errors="replace")[:2000]
+
+        lines = [ln.strip() for ln in header_text.splitlines() if ln.strip()]
+        first_line = lines[0] if lines else None
+
+        policy_name = file_meta_title or (
+            first_line if first_line and len(first_line) <= 100 and not first_line.endswith(".") else None
+        )
+        ver_m = VERSION_RE.search(header_text)
+        eff_m = EFFECTIVE_DATE_RE.search(header_text)
+        exp_m = EXPIRY_DATE_RE.search(header_text)
+        dept_m = DEPT_RE.search(header_text)
+        scope_m = SCOPE_RE.search(header_text)
+        pid_m = POLICY_ID_RE.search(header_text)
+
+        lower_hdr = header_text.lower()
+        policy_type: Optional[str] = None
+        for ptype in ("policy", "standard", "procedure", "guideline", "regulation"):
+            if ptype in lower_hdr or ptype in filename.lower():
+                policy_type = ptype.capitalize()
+                break
+
+        policy_category: Optional[str] = None
+        for cat in ("access control", "backup", "recovery", "retention", "archival", "security", "privacy", "vendor"):
+            if cat in lower_hdr or cat in filename.lower():
+                policy_category = cat.title()
+                break
+
+        doc_status = DocumentStatus.ACTIVE
+        if "draft" in lower_hdr[:400]:
+            doc_status = DocumentStatus.DRAFT
+        elif "superseded" in lower_hdr[:400]:
+            doc_status = DocumentStatus.SUPERSEDED
+        elif "archived" in lower_hdr[:400]:
+            doc_status = DocumentStatus.ARCHIVED
+
+        doc_id = pid_m.group(1).strip() if pid_m else f"DOC-{uuid.uuid4().hex[:8].upper()}"
+
+        extracted = {
+            "policy_name": policy_name,
+            "policy_type": policy_type,
+            "policy_category": policy_category,
+            "department": dept_m.group(1).strip() if dept_m else None,
+            "version": ver_m.group(1).strip() if ver_m else None,
+            "effective_date": eff_m.group(1).strip() if eff_m else None,
+            "expiry_date": exp_m.group(1).strip() if exp_m else None,
+            "applicable_scope": scope_m.group(1).strip() if scope_m else None,
+        }
+
+        metadata_source = "automatically_extracted"
+        if manual_overrides:
+            for k, v in manual_overrides.items():
+                if k in extracted and v is not None:
+                    extracted[k] = str(v)
+            if "document_status" in manual_overrides and manual_overrides["document_status"]:
+                doc_status = DocumentStatus(manual_overrides["document_status"])
+            metadata_source = "manually_supplied"
+
+        key_fields = ("policy_name", "policy_type", "department", "version", "effective_date")
+        missing = [k for k in key_fields if not extracted.get(k)]
+        present_count = len(key_fields) - len(missing)
+        confidence = round(present_count / len(key_fields), 2)
+        if metadata_source == "manually_supplied" and not missing:
+            confidence = 1.0
+
+        return PolicyDocumentMetadata(
+            document_id=doc_id,
+            document_name=filename,
+            policy_name=extracted["policy_name"],
+            policy_type=extracted["policy_type"],
+            policy_category=extracted["policy_category"],
+            department=extracted["department"],
+            version=extracted["version"],
+            effective_date=extracted["effective_date"],
+            expiry_date=extracted["expiry_date"],
+            applicable_scope=extracted["applicable_scope"],
+            document_status=doc_status,
+            original_document_reference=original_reference or filename,
+            upload_timestamp=_utc_now(),
+            metadata_extraction_confidence=confidence,
+            metadata_source=metadata_source,
+            missing_fields=missing,
+            review_required=bool(missing),
+        )
+
+
+class PolicyMetadataStore:
+    """Tracks document versions, status transitions, and manual corrections."""
+
+    def __init__(self) -> None:
+        self._records: Dict[str, PolicyDocumentMetadata] = {}
+        self._by_policy_name: Dict[str, List[str]] = {}
+
+    def register(self, meta: PolicyDocumentMetadata) -> PolicyDocumentMetadata:
+        if meta.document_id in self._records:
+            suffix = f"_v{meta.version}" if meta.version else f"_{uuid.uuid4().hex[:4]}"
+            meta.document_id = f"{meta.document_id}{suffix}"
+        key = (meta.policy_name or meta.document_name).strip().lower()
+        prior_ids = self._by_policy_name.get(key, [])
+        if prior_ids and meta.document_status == DocumentStatus.ACTIVE:
+            prev_id = prior_ids[-1]
+            meta.previous_version_document_id = prev_id
+            if prev_id in self._records and self._records[prev_id].document_status == DocumentStatus.ACTIVE:
+                self._records[prev_id].document_status = DocumentStatus.SUPERSEDED
+
+        self._records[meta.document_id] = meta
+        self._by_policy_name.setdefault(key, []).append(meta.document_id)
+        return meta
+
+    def get(self, document_id: str) -> Optional[PolicyDocumentMetadata]:
+        return self._records.get(document_id)
+
+    def update_metadata(self, document_id: str, updates: Dict[str, object]) -> PolicyDocumentMetadata:
+        meta = self._records.get(document_id)
+        if not meta:
+            raise KeyError(f"Document '{document_id}' not found")
+        data = meta.model_dump()
+        for k, v in updates.items():
+            if k in data:
+                data[k] = v
+        data["metadata_source"] = "manually_supplied"
+        key_fields = ("policy_name", "policy_type", "department", "version", "effective_date")
+        missing = [k for k in key_fields if not data.get(k)]
+        data["missing_fields"] = missing
+        data["review_required"] = bool(missing)
+        data["metadata_extraction_confidence"] = round((len(key_fields) - len(missing)) / len(key_fields), 2)
+        updated = PolicyDocumentMetadata(**data)
+        self._records[document_id] = updated
+        return updated
+
+    def list_versions(self, policy_or_doc_name: str) -> List[PolicyDocumentMetadata]:
+        key = policy_or_doc_name.strip().lower()
+        return [self._records[did] for did in self._by_policy_name.get(key, []) if did in self._records]
+
+    def list_all(self) -> List[PolicyDocumentMetadata]:
+        return list(self._records.values())

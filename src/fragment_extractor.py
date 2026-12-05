@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Tuple
 import spacy
 
 from .models import AttributeType, BlockType, ParsedDocument, RequirementFragment
+from .taxonomy import TerminologyNormalizer
 
 PROHIBITION_RE = re.compile(
     r"\b(must\s+not|shall\s+not|should\s+not|may\s+not|prohibited\s+from|is\s+not\s+permitted|are\s+not\s+permitted|never)\b",
@@ -47,6 +48,7 @@ DEPENDENCY_RE = re.compile(
 
 OBLIGATION_RE = re.compile(
     r"\b(must(?:\s+not)?|shall(?:\s+not)?|should(?:\s+not)?|may(?:\s+not)?|required\s+to|is\s+required|are\s+required|"
+    r"(?:is|are)\s+expected\s+to|expected\s+to|"
     r"have\s+to|has\s+to|need\s+to|needs\s+to|prohibited\s+from|ensure\s+that|undergo|"
     r"is\s+responsible\s+for|are\s+responsible\s+for|will\s+(?:perform|conduct|review|approve|maintain|monitor|log|encrypt|restrict|retain))\b",
     re.IGNORECASE,
@@ -104,7 +106,8 @@ ACTOR_RE = re.compile(
 )
 
 COREF_RE = re.compile(
-    r"\b(these\s+\w+|such\s+\w+|this\s+(?:control|requirement|review|process|policy|standard)|the\s+above)\b",
+    r"\b(these\s+\w+|such\s+\w+|those\s+\w+|the\s+request|that\s+request|"
+    r"this\s+(?:control|requirement|review|process|policy|standard|access|record)|the\s+above)\b",
     re.IGNORECASE,
 )
 
@@ -121,10 +124,15 @@ def _load_spacy():
 class FragmentExtractor:
     """Stage B: Discovers requirement-bearing fragments and extracts attributes."""
 
-    def __init__(self) -> None:
+    def __init__(self, normalizer: Optional[TerminologyNormalizer] = None) -> None:
         self.nlp = _load_spacy()
+        self.normalizer = normalizer or TerminologyNormalizer()
 
-    def extract(self, parsed_doc: ParsedDocument) -> List[RequirementFragment]:
+    def extract(
+        self,
+        parsed_doc: ParsedDocument,
+        document_id: Optional[str] = None,
+    ) -> List[RequirementFragment]:
         fragments: List[RequirementFragment] = []
         frag_counter = 0
         current_role_heading: Optional[str] = None
@@ -161,26 +169,44 @@ class FragmentExtractor:
                 doc = self.nlp(block.text)
                 sentences = [s.text.strip() for s in doc.sents if s.text.strip()]
 
-            for sent in sentences:
-                if len(sent) < 8:
-                    continue
-                frag = self._analyze_sentence(
-                    sent=sent,
-                    block_id=block.block_id,
-                    block_type=block.block_type,
-                    section_id=block.section_id,
-                    section_number=block.section_number,
-                    section_title=block.section_title,
-                    page=block.page,
-                    order_index=block.order_index,
-                    inherited_actor=current_role_heading if block.block_type == BlockType.LIST_ITEM else None,
-                )
-                if frag is not None:
-                    frag_counter += 1
-                    frag.fragment_id = f"frag-{frag_counter}"
-                    fragments.append(frag)
+            for raw_sent in sentences:
+                for sent in self._split_compound_obligations(raw_sent):
+                    if len(sent) < 8:
+                        continue
+                    frag = self._analyze_sentence(
+                        sent=sent,
+                        block_id=block.block_id,
+                        block_type=block.block_type,
+                        section_id=block.section_id,
+                        section_number=block.section_number,
+                        section_title=block.section_title,
+                        page=block.page,
+                        order_index=block.order_index,
+                        inherited_actor=current_role_heading if block.block_type == BlockType.LIST_ITEM else None,
+                    )
+                    if frag is not None:
+                        frag_counter += 1
+                        frag.fragment_id = f"frag-{frag_counter}"
+                        frag.document_id = document_id
+                        frag.terminology_mappings = self.normalizer.normalize_fragment(
+                            text=frag.text,
+                            candidate_terms=frag.noun_chunks,
+                            section_title=frag.section_title,
+                        )
+                        fragments.append(frag)
 
         return fragments
+
+    @staticmethod
+    def _split_compound_obligations(sent: str) -> List[str]:
+        parts = re.split(r"(?:,\s+(?:and|but|while)\s+|;\s+)", sent)
+        if len(parts) < 2:
+            return [sent]
+        # Only split if at least 2 clauses independently contain an explicit obligation
+        ob_parts = [p.strip() for p in parts if OBLIGATION_RE.search(p)]
+        if len(ob_parts) >= 2:
+            return [p.strip() for p in parts if len(p.strip()) >= 8]
+        return [sent]
 
     def _analyze_sentence(
         self,
@@ -281,6 +307,12 @@ class FragmentExtractor:
                 if dep_actor:
                     attributes["actor"] = dep_actor
 
+            # Extract qualifying "with <condition>" modifier on subject (e.g. "Employees with approved emergency access exceptions...")
+            if "condition" not in attributes:
+                subj_cond = self._extract_subject_condition(doc)
+                if subj_cond:
+                    attributes["condition"] = subj_cond
+
             # Extract action & scope from dependency parse if obligation exists
             if ob_match:
                 action_str, scope_str = self._extract_action_and_scope(doc, sent)
@@ -346,6 +378,19 @@ class FragmentExtractor:
             coref_hints=[c.strip() for c in coref_matches],
         )
 
+    def _extract_subject_condition(self, doc) -> Optional[str]:
+        for tok in doc:
+            if tok.dep_ == "nsubj" and tok.head.dep_ == "ROOT":
+                for child in tok.children:
+                    if child.dep_ == "prep" and child.text.lower() == "with":
+                        for pobj in child.children:
+                            if pobj.dep_ == "pobj":
+                                subtree = sorted(pobj.subtree, key=lambda t: t.i)
+                                cond = " ".join(t.text for t in subtree).strip()
+                                if cond and len(cond.split()) <= 8:
+                                    return cond
+        return None
+
     def _extract_actor_from_dep(self, doc) -> Optional[str]:
         pronouns = {"it", "they", "this", "that", "these", "those", "which", "who"}
         # 1. Passive agent: "by the Change Advisory Board"
@@ -358,13 +403,25 @@ class FragmentExtractor:
                         if cand and cand.lower() not in pronouns and len(cand.split()) <= 6:
                             return cand
         # 2. Active subject on ROOT verb only (avoid subordinate clauses and inanimate nouns)
-        inanimate = {"results", "records", "logs", "copies", "data", "backups", "exceptions", "team", "policy", "schedule"}
+        inanimate = {
+            "result", "results", "record", "records", "log", "logs", "copy", "copies",
+            "data", "backup", "backups", "exception", "exceptions", "team", "policy",
+            "schedule", "activity", "activities", "action", "actions", "event", "events",
+            "permission", "permissions", "system", "systems", "account", "accounts",
+            "information", "authentication", "access", "request", "requests",
+        }
         for tok in doc:
-            if tok.dep_ == "nsubj" and tok.head.dep_ == "ROOT" and tok.head.pos_ in ("VERB", "AUX"):
-                if tok.text.lower() in pronouns or tok.lemma_.lower() in inanimate:
+            is_expected_subj = tok.dep_ == "nsubjpass" and tok.head.dep_ == "ROOT" and tok.head.lemma_ in ("expect", "require")
+            if ((tok.dep_ == "nsubj" and tok.head.dep_ == "ROOT") or is_expected_subj) and tok.head.pos_ in ("VERB", "AUX"):
+                if tok.text.lower() in pronouns or tok.lemma_.lower() in inanimate or tok.text.lower() in inanimate:
                     return None
+                # Collect subject noun phrase excluding prep/relcl/acl subtrees
+                excluded_tokens = set()
+                for child in tok.children:
+                    if child.dep_ in ("relcl", "acl", "prep"):
+                        excluded_tokens.update(child.subtree)
                 subtree = sorted(
-                    [t for t in tok.subtree if t.dep_ not in ("relcl", "acl", "prep")],
+                    [t for t in tok.subtree if t not in excluded_tokens],
                     key=lambda t: t.i,
                 )
                 cand = " ".join(t.text for t in subtree if t.pos_ != "DET").strip()
@@ -376,7 +433,14 @@ class FragmentExtractor:
         return None
 
     def _extract_action_and_scope(self, doc, sent: str) -> Tuple[Optional[str], Optional[str]]:
-        root_verbs = [tok for tok in doc if tok.dep_ == "ROOT" and tok.pos_ in ("VERB", "AUX")]
+        modal_verbs = [
+            tok.head
+            for tok in doc
+            if tok.dep_ == "aux"
+            and tok.text.lower() in ("must", "shall", "should", "may", "can", "will")
+            and tok.head.pos_ in ("VERB", "AUX")
+        ]
+        root_verbs = modal_verbs or [tok for tok in doc if tok.dep_ == "ROOT" and tok.pos_ in ("VERB", "AUX")]
         if not root_verbs:
             return sent.strip(), None
         root = root_verbs[0]
@@ -391,16 +455,27 @@ class FragmentExtractor:
                                 if pcomp.pos_ == "VERB":
                                     action = f"responsible for {pcomp.text}"
                                     dobj = [c for c in pcomp.children if c.dep_ in ("dobj", "pobj")]
-                                    scope = " ".join(t.text for t in sorted(dobj[0].subtree, key=lambda t: t.i)) if dobj else None
+                                    scope = " ".join(t.text for t in sorted(dobj[0].subtree, key=lambda t: t.i)).replace(" - ", "-") if dobj else None
                                     return action, scope
                     return "responsible", None
 
-        # Collect verb phrase (avoid bare "be"/"are")
+        # Unwrap "expected to <verb>" / "required to <verb>"
+        if root.lemma_ in ("expect", "require"):
+            xcomps = [c for c in root.children if c.dep_ == "xcomp" and c.pos_ == "VERB"]
+            if xcomps:
+                xc = xcomps[0]
+                dobj = [c for c in xc.children if c.dep_ in ("dobj", "pobj")]
+                scope = " ".join(t.text for t in sorted(dobj[0].subtree, key=lambda t: t.i)).replace(" - ", "-") if dobj else None
+                return xc.text, scope
+
+        # Collect verb phrase (avoid bare "be"/"are" and pre-root subject modifiers)
         verb_tokens = [root]
         for child in root.children:
+            if child.dep_ in ("xcomp", "ccomp") and child.i < root.i:
+                continue
             if child.dep_ in ("xcomp", "ccomp", "prt", "neg", "auxpass") and child.pos_ in ("VERB", "PART", "ADV", "AUX"):
                 verb_tokens.append(child)
-            elif child.dep_ == "conj" and child.pos_ == "VERB":
+            elif child.dep_ == "conj" and child.pos_ == "VERB" and child.i > root.i:
                 verb_tokens.append(child)
         verb_tokens = sorted(verb_tokens, key=lambda t: t.i)
         # Strip bare "be" if a meaningful past participle / verb is already present
@@ -421,6 +496,12 @@ class FragmentExtractor:
                 if tok.dep_ in ("dobj", "nsubjpass") and tok.head in verb_tokens:
                     subtree = sorted(tok.subtree, key=lambda t: t.i)
                     scope_parts.append(" ".join(t.text for t in subtree))
+        if not scope_parts:
+            aux_toks = [t for t in root.children if t.dep_ == "aux"]
+            if aux_toks and aux_toks[0].i > 0:
+                pre_modal = doc[: aux_toks[0].i].text.strip().rstrip(",")
+                if pre_modal:
+                    scope_parts.append(pre_modal)
 
         scope = scope_parts[0] if scope_parts else None
         return action, scope

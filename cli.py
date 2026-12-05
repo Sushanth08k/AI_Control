@@ -11,20 +11,28 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="AI for Controls - Step 1: Document-Based Control Requirement Extraction"
     )
-    parser.add_argument("input_file", help="Path to control document (.pdf, .docx, .txt, .md)")
+    parser.add_argument(
+        "input_files",
+        nargs="+",
+        help="Path(s) to control document(s) (.pdf, .docx, .txt, .md)",
+    )
     parser.add_argument(
         "-o", "--output", help="Optional path to save extracted JSON output", default=None
     )
     args = parser.parse_args()
 
-    input_path = Path(args.input_file)
-    if not input_path.exists():
-        print(f"Error: File not found: {input_path}", file=sys.stderr)
-        return 1
+    input_paths = [Path(f) for f in args.input_files]
+    for p in input_paths:
+        if not p.exists():
+            print(f"Error: File not found: {p}", file=sys.stderr)
+            return 1
 
     pipeline = ControlExtractionPipeline()
     try:
-        result = pipeline.run_file(input_path)
+        if len(input_paths) == 1:
+            result = pipeline.run_file(input_paths[0])
+        else:
+            result = pipeline.run_files(input_paths)
     except Exception as e:
         print(f"Extraction failed: {e}", file=sys.stderr)
         return 1

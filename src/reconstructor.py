@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from .associator import AssociationCandidate
 from .models import (
@@ -20,10 +20,12 @@ class RequirementReconstructor:
         fragments: List[RequirementFragment],
         associations: Dict[str, List[AssociationCandidate]],
         document_name: str = "",
+        doc_name_map: Optional[Dict[str, str]] = None,
     ) -> List[ControlRequirement]:
         frag_map = {f.fragment_id: f for f in fragments}
         anchors = [f for f in fragments if f.is_anchor]
         requirements: List[ControlRequirement] = []
+        doc_name_map = doc_name_map or {}
 
         for idx, anchor in enumerate(anchors, start=1):
             req_id = f"REQ-{idx:03d}"
@@ -50,6 +52,9 @@ class RequirementReconstructor:
                 "purpose": anchor.attributes.get("purpose"),
             }
 
+            anchor_doc_name = (
+                doc_name_map.get(anchor.document_id or "", document_name) or None
+            )
             source_refs: List[SourceFragmentRef] = [
                 SourceFragmentRef(
                     fragment_id=anchor.fragment_id,
@@ -57,7 +62,8 @@ class RequirementReconstructor:
                     page=anchor.page,
                     section=anchor.section_number or anchor.section_id,
                     section_title=anchor.section_title,
-                    document_name=document_name or None,
+                    document_id=anchor.document_id,
+                    document_name=anchor_doc_name,
                     attribute=anchor.primary_attribute.value,
                 )
             ]
@@ -71,6 +77,9 @@ class RequirementReconstructor:
                 if not supp:
                     continue
                 scores.append(cand.score)
+                supp_doc_name = (
+                    doc_name_map.get(supp.document_id or "", document_name) or None
+                )
                 source_refs.append(
                     SourceFragmentRef(
                         fragment_id=supp.fragment_id,
@@ -78,7 +87,8 @@ class RequirementReconstructor:
                         page=supp.page,
                         section=supp.section_number or supp.section_id,
                         section_title=supp.section_title,
-                        document_name=document_name or None,
+                        document_id=supp.document_id,
+                        document_name=supp_doc_name,
                         attribute=supp.primary_attribute.value,
                     )
                 )

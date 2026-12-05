@@ -88,12 +88,15 @@ class CrossContextAssociator:
                     score += 0.30 * min(overlap_ratio * 3.0, 1.0)
                     reasons.append(f"shared terms: {', '.join(sorted(list(shared))[:4])}")
 
-                # 3. Coreference hint (e.g. "These reviews" -> anchor before it mentioning "review")
-                if frag.coref_hints and anchor.order_index < frag.order_index:
+                # 3. Coreference hint (prefer same-document antecedent, allow cross-doc fallback)
+                if frag.coref_hints and a_idx < f_idx:
+                    anchor_stems = {w[:5] for w in anchor_tokens if len(w) >= 4}
                     for hint in frag.coref_hints:
                         hint_words = _content_tokens(hint)
-                        if hint_words & anchor_tokens:
-                            score += 0.40
+                        hint_stems = {w[:5] for w in hint_words if len(w) >= 4}
+                        if (hint_words & anchor_tokens) or (hint_stems & anchor_stems):
+                            bonus = 0.40 if (frag.document_id == anchor.document_id) else 0.30
+                            score += bonus
                             reasons.append(f"coreference '{hint}' -> '{anchor.fragment_id}'")
                             break
 
@@ -108,6 +111,22 @@ class CrossContextAssociator:
                     if edge_data and edge_data.get("relation") == "REFERS_TO":
                         score += 0.40
                         reasons.append("explicit section reference")
+
+                # 5b. Shared accepted taxonomy concepts (supporting signal only, never sole criterion)
+                frag_concepts = {
+                    m.taxonomy_concept_id
+                    for m in frag.terminology_mappings
+                    if m.mapping_status.value == "accepted"
+                }
+                anchor_concepts = {
+                    m.taxonomy_concept_id
+                    for m in anchor.terminology_mappings
+                    if m.mapping_status.value == "accepted"
+                }
+                shared_concepts = frag_concepts & anchor_concepts
+                if shared_concepts:
+                    score += 0.25
+                    reasons.append(f"shared taxonomy concepts: {', '.join(sorted(shared_concepts))}")
 
                 # 6. Proximity bonus only (never penalize distant semantically related fragments)
                 dist = abs(frag.order_index - anchor.order_index)

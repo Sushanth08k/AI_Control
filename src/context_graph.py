@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List
-
 import networkx as nx
-
 from .models import ParsedDocument, RequirementFragment
 
 
@@ -34,9 +32,15 @@ class ContextGraphBuilder:
 
         prev_frag_id: str | None = None
         for frag in fragments:
+            accepted_concepts = [
+                m.taxonomy_concept_id
+                for m in frag.terminology_mappings
+                if m.mapping_status.value == "accepted"
+            ]
             g.add_node(
                 frag.fragment_id,
                 node_type="fragment",
+                document_id=frag.document_id,
                 text=frag.text,
                 page=frag.page,
                 section_id=frag.section_id,
@@ -44,6 +48,7 @@ class ContextGraphBuilder:
                 is_anchor=frag.is_anchor,
                 is_exception=frag.is_exception,
                 primary_attribute=frag.primary_attribute.value,
+                normalized_concepts=accepted_concepts,
             )
 
             if frag.section_id and g.has_node(frag.section_id):

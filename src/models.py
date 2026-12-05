@@ -62,8 +62,56 @@ class ParsedDocument(BaseModel):
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
+class DocumentStatus(str, Enum):
+    ACTIVE = "active"
+    DRAFT = "draft"
+    SUPERSEDED = "superseded"
+    ARCHIVED = "archived"
+
+
+class PolicyDocumentMetadata(BaseModel):
+    document_id: str
+    document_name: str
+    policy_name: Optional[str] = None
+    policy_type: Optional[str] = None
+    policy_category: Optional[str] = None
+    department: Optional[str] = None
+    version: Optional[str] = None
+    effective_date: Optional[str] = None
+    expiry_date: Optional[str] = None
+    applicable_scope: Optional[str] = None
+    document_status: DocumentStatus = DocumentStatus.ACTIVE
+    original_document_reference: str
+    upload_timestamp: str
+    previous_version_document_id: Optional[str] = None
+    metadata_extraction_confidence: float = 0.0
+    metadata_source: str = "automatically_extracted"
+    missing_fields: List[str] = Field(default_factory=list)
+    review_required: bool = False
+
+
+class MappingStatus(str, Enum):
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    PENDING_REVIEW = "pending_review"
+
+
+class TerminologyMapping(BaseModel):
+    original_term: str
+    suggested_canonical_term: str
+    taxonomy_concept_id: str
+    match_type: str = "exact"  # exact, synonym, lexical, embedding
+    lexical_similarity: float = 0.0
+    embedding_similarity: Optional[float] = None
+    contextual_validation_passed: bool = True
+    contextual_validation_reason: str = ""
+    mapping_confidence: float = 0.0
+    mapping_status: MappingStatus = MappingStatus.PENDING_REVIEW
+
+
 class RequirementFragment(BaseModel):
     fragment_id: str
+    document_id: Optional[str] = None
     text: str
     block_id: str
     section_id: Optional[str] = None
@@ -80,6 +128,7 @@ class RequirementFragment(BaseModel):
     noun_chunks: List[str] = Field(default_factory=list)
     references: List[str] = Field(default_factory=list)
     coref_hints: List[str] = Field(default_factory=list)
+    terminology_mappings: List[TerminologyMapping] = Field(default_factory=list)
 
 
 class ExtractionStatus(str, Enum):
@@ -128,6 +177,7 @@ class SourceFragmentRef(BaseModel):
     page: Optional[int] = None
     section: Optional[str] = None
     section_title: Optional[str] = None
+    document_id: Optional[str] = None
     document_name: Optional[str] = None
     extraction_method: str = "hybrid_nlp"
     attribute: str
@@ -189,9 +239,11 @@ class DependencyRelationType(str, Enum):
     PREREQUISITE_OF = "PREREQUISITE_OF"
     CONSTRAINS = "CONSTRAINS"
     EXCEPTION_TO = "EXCEPTION_TO"
+    RESTORES_TO = "RESTORES_TO"
     MODIFIES = "MODIFIES"
     CONFLICTS_WITH = "CONFLICTS_WITH"
     DUPLICATES = "DUPLICATES"
+    RELATED_TO = "RELATED_TO"
 
 
 class RequirementDependency(BaseModel):
@@ -200,13 +252,53 @@ class RequirementDependency(BaseModel):
     relationship_type: DependencyRelationType
     evidence: str
     source_fragment_id: Optional[str] = None
+    source_document_id: Optional[str] = None
+    source_document_name: Optional[str] = None
+    target_document_id: Optional[str] = None
+    target_document_name: Optional[str] = None
     confidence: float = 0.0
     review_required: bool = False
     explanation: str = ""
 
 
+class RetrievalMetrics(BaseModel):
+    k: int = 5
+    precision_at_k: Optional[float] = None
+    recall_at_k: Optional[float] = None
+    mrr: Optional[float] = None
+
+
+class SingleGraphEvaluation(BaseModel):
+    graph_name: str
+    num_nodes: int = 0
+    num_edges: int = 0
+    ground_truth_available: bool = False
+    precision: Optional[float] = None
+    recall: Optional[float] = None
+    f1_score: Optional[float] = None
+    incorrect_relationships_count: Optional[int] = None
+    incorrect_relationships_pct: Optional[float] = None
+    missing_relationships_count: Optional[int] = None
+    redundant_edges_count: int = 0
+    legitimate_multipath_count: int = 0
+    provenance_completeness: float = 1.0
+    relationship_errors: List[str] = Field(default_factory=list)
+    missing_connections: List[str] = Field(default_factory=list)
+    incorrect_connections: List[str] = Field(default_factory=list)
+
+
+class GraphQualityReport(BaseModel):
+    ground_truth_available: bool = False
+    context_graph: SingleGraphEvaluation
+    requirement_graph: SingleGraphEvaluation
+    retrieval_metrics: RetrievalMetrics = Field(default_factory=RetrievalMetrics)
+    limitations: List[str] = Field(default_factory=list)
+
+
 class ExtractionResult(BaseModel):
     metadata: ExtractionMetadata
+    policy_metadata: Optional[PolicyDocumentMetadata] = None
+    policy_metadata_list: List[PolicyDocumentMetadata] = Field(default_factory=list)
     sections: List[DocumentSection] = Field(default_factory=list)
     tables: List[ExtractedTable] = Field(default_factory=list)
     fragments: List[RequirementFragment] = Field(default_factory=list)
@@ -215,3 +307,4 @@ class ExtractionResult(BaseModel):
     unresolved_fragments: List[RequirementFragment] = Field(default_factory=list)
     graph_stats: Dict[str, Any] = Field(default_factory=dict)
     dependency_graph_stats: Dict[str, Any] = Field(default_factory=dict)
+    graph_quality_report: Optional[GraphQualityReport] = None
