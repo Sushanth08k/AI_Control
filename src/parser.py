@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import docx
 import pymupdf
 
-from .models import BlockType, DocumentBlock, DocumentSection, ParsedDocument
+from .models import BlockType, DocumentBlock, DocumentSection, ParsedDocument, TableCell
 
 HEADING_NUMBER_RE = re.compile(
     r"^(?:(?:Section|Article|Clause|Control)\s+)?(\d+(?:\.\d+)*)\s*[:.\-–]?\s+(.+)$",
@@ -17,6 +17,14 @@ HEADING_NUMBER_RE = re.compile(
 )
 MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
 LIST_ITEM_RE = re.compile(r"^(?:[-*•]|\d+[.)]|\([a-zA-Z0-9]+\)|[a-zA-Z][.)])\s+(.+)$")
+CAPTION_RE = re.compile(
+    r"^(?:Table|Figure|Exhibit|Schedule)\s+\d+(?:\.\d+)*(?:\s*\(cont(?:inued)?\.?\))?\s*(?:[:.\-–]\s*.*)?$",
+    re.IGNORECASE,
+)
+FOOTNOTE_RE = re.compile(
+    r"^(?:(?:\*+|†|‡)\s+\S+|Note\s*[:\-]\s+.+|Footnote\s*\d*\s*[:\-]\s+.+|\[\d+\]\s+.+)$",
+    re.IGNORECASE,
+)
 
 
 def _extract_heading_info(text: str) -> Tuple[Optional[str], str]:
@@ -30,11 +38,50 @@ def _is_likely_heading_line(line: str) -> bool:
     s = line.strip()
     if not s or len(s) > 120:
         return False
+    if CAPTION_RE.match(s) or FOOTNOTE_RE.match(s):
+        return False
     if HEADING_NUMBER_RE.match(s) and not s.endswith("."):
         return True
     if s.isupper() and len(s.split()) <= 10:
         return True
     return False
+
+
+def _section_hierarchy(section_stack: List[DocumentSection]) -> List[str]:
+    return [f"{s.number}. {s.title}" if s.number else s.title for s in section_stack]
+
+
+def _build_table_row_payload(
+    headers: List[str],
+    row_cells: List[str],
+    row_index: int,
+    merged_flags: Optional[List[bool]] = None,
+) -> Tuple[str, List[TableCell], bool]:
+    row_header = row_cells[0] if row_cells else None
+    cells: List[TableCell] = []
+    text_parts: List[str] = []
+    uncertain = len(row_cells) != len(headers) or any(not h for h in headers)
+    for col_idx, val in enumerate(row_cells):
+        hdr = headers[col_idx] if col_idx < len(headers) and headers[col_idx] else f"col_{col_idx + 1}"
+        is_m = merged_flags[col_idx] if merged_flags and col_idx < len(merged_flags) else False
+        if is_m:
+            uncertain = True
+        cells.append(
+            TableCell(
+                row_index=row_index,
+                col_index=col_idx,
+                header=hdr,
+                row_header=row_header,
+                value=val,
+                is_merged=is_m,
+            )
+        )
+        if val:
+            if col_idx < len(headers) and headers[col_idx]:
+                text_parts.append(f"{headers[col_idx]}: {val}")
+            else:
+                text_parts.append(val)
+    return "; ".join(text_parts), cells, uncertain
 
 
 class DocumentParser:
@@ -80,14 +127,22 @@ class DocumentParser:
         warnings: List[str] = []
         sections: List[DocumentSection] = []
         blocks: List[DocumentBlock] = []
+        captions: List[str] = []
+        footnotes: List[str] = []
+        table_metas: Dict[str, Dict[str, Any]] = {}
 
         meta = doc.metadata or {}
         title = meta.get("title") or Path(filename).stem
 
         current_section: Optional[DocumentSection] = None
         section_stack: List[DocumentSection] = []
+        list_stack: List[Tuple[int, str]] = []
         order_idx = 0
         sec_counter = 0
+        table_counter = 0
+        last_table_id: Optional[str] = None
+        pending_caption: Optional[str] = None
+        last_block_was_table = False
 
         for page_idx in range(len(doc)):
             page_num = page_idx + 1
@@ -110,16 +165,22 @@ class DocumentParser:
                             sec_counter += 1
                             num, stitle = _extract_heading_info(line_s)
                             level = len(num.split(".")) if num else 1
+                            while section_stack and section_stack[-1].level >= level:
+                                section_stack.pop()
+                            parent_id = section_stack[-1].section_id if section_stack else None
                             sec = DocumentSection(
                                 section_id=f"sec-{sec_counter}",
                                 title=stitle,
                                 number=num or str(sec_counter),
                                 level=level,
+                                parent_id=parent_id,
                                 page_start=page_num,
                                 page_end=page_num,
                             )
                             sections.append(sec)
+                            section_stack.append(sec)
                             current_section = sec
+                            list_stack.clear()
                             blocks.append(
                                 DocumentBlock(
                                     block_id=f"blk-{order_idx}",
@@ -128,19 +189,22 @@ class DocumentParser:
                                     section_id=sec.section_id,
                                     section_number=sec.number,
                                     section_title=sec.title,
+                                    section_hierarchy=_section_hierarchy(section_stack),
                                     page=page_num,
                                     order_index=order_idx,
                                 )
                             )
                         else:
+                            btype = BlockType.LIST_ITEM if LIST_ITEM_RE.match(line_s) else BlockType.PARAGRAPH
                             blocks.append(
                                 DocumentBlock(
                                     block_id=f"blk-{order_idx}",
-                                    block_type=BlockType.PARAGRAPH,
+                                    block_type=btype,
                                     text=line_s,
                                     section_id=current_section.section_id if current_section else None,
                                     section_number=current_section.number if current_section else None,
                                     section_title=current_section.title if current_section else None,
+                                    section_hierarchy=_section_hierarchy(section_stack),
                                     page=page_num,
                                     order_index=order_idx,
                                 )
@@ -148,21 +212,64 @@ class DocumentParser:
                     continue
 
             # Extract tables on page if supported
+            table_bboxes: List[Tuple[float, float, float, float]] = []
             try:
                 tables = page.find_tables()
                 for tbl in tables:
                     extracted = tbl.extract()
                     if extracted and len(extracted) >= 2:
+                        if getattr(tbl, "bbox", None):
+                            table_bboxes.append(tuple(tbl.bbox))
                         headers = [str(c or "").strip() for c in extracted[0]]
-                        for r_idx, row in enumerate(extracted[1:], start=1):
+                        prev_meta = table_metas.get(last_table_id) if last_table_id else None
+                        is_cont = bool(
+                            prev_meta
+                            and prev_meta.get("headers") == headers
+                            and prev_meta.get("page_end") == page_num - 1
+                        ) or bool(pending_caption and "cont" in pending_caption.lower())
+
+                        if is_cont and last_table_id:
+                            t_id = last_table_id
+                            table_metas[t_id]["page_end"] = page_num
+                            table_metas[t_id]["is_continuation"] = True
+                            row_start = int(table_metas[t_id]["row_count"])
+                        else:
+                            table_counter += 1
+                            t_id = f"tbl-{table_counter}"
+                            row_start = 0
+                            table_metas[t_id] = {
+                                "table_id": t_id,
+                                "caption": pending_caption,
+                                "headers": headers,
+                                "row_headers": [],
+                                "footnotes": [],
+                                "page": page_num,
+                                "page_end": page_num,
+                                "is_continuation": False,
+                                "uncertain": any(not h for h in headers),
+                                "uncertainty_reason": "Blank table column header(s) detected." if any(not h for h in headers) else None,
+                                "section_id": current_section.section_id if current_section else None,
+                                "section_number": current_section.number if current_section else None,
+                                "section_title": current_section.title if current_section else None,
+                                "row_count": 0,
+                            }
+                        pending_caption = None
+
+                        for r_offset, row in enumerate(extracted[1:], start=1):
                             row_cells = [str(c or "").strip() for c in row]
                             if not any(row_cells):
                                 continue
-                            row_text = "; ".join(
-                                f"{headers[i]}: {row_cells[i]}" if i < len(headers) and headers[i] else row_cells[i]
-                                for i in range(len(row_cells))
-                                if row_cells[i]
-                            )
+                            r_idx = row_start + r_offset
+                            row_text, cells, row_uncertain = _build_table_row_payload(headers, row_cells, r_idx)
+                            if row_uncertain:
+                                table_metas[t_id]["uncertain"] = True
+                                table_metas[t_id]["uncertainty_reason"] = (
+                                    table_metas[t_id].get("uncertainty_reason")
+                                    or "Irregular table row cell count or blank header."
+                                )
+                            if row_cells and row_cells[0]:
+                                table_metas[t_id]["row_headers"].append(row_cells[0])
+                            table_metas[t_id]["row_count"] = r_idx
                             order_idx += 1
                             blocks.append(
                                 DocumentBlock(
@@ -172,11 +279,18 @@ class DocumentParser:
                                     section_id=current_section.section_id if current_section else None,
                                     section_number=current_section.number if current_section else None,
                                     section_title=current_section.title if current_section else None,
+                                    section_hierarchy=_section_hierarchy(section_stack),
                                     page=page_num,
                                     order_index=order_idx,
+                                    table_id=t_id,
+                                    row_index=r_idx,
+                                    column_headers=headers,
+                                    cells=cells,
                                     table_data=[headers, row_cells],
                                 )
                             )
+                            last_table_id = t_id
+                            last_block_was_table = True
             except Exception:
                 pass
 
@@ -185,9 +299,17 @@ class DocumentParser:
             for b in page_dict.get("blocks", []):
                 if b.get("type") != 0:
                     continue
+                bbox = b.get("bbox")
+                if bbox and table_bboxes:
+                    cx = (bbox[0] + bbox[2]) / 2.0
+                    cy = (bbox[1] + bbox[3]) / 2.0
+                    if any(tb[0] - 2 <= cx <= tb[2] + 2 and tb[1] - 2 <= cy <= tb[3] + 2 for tb in table_bboxes):
+                        continue
+
                 lines_text = []
                 max_font_size = 0.0
                 is_bold = False
+                first_x0 = float(bbox[0]) if bbox else 0.0
                 for line in b.get("lines", []):
                     spans = line.get("spans", [])
                     line_str = "".join(s.get("text", "") for s in spans).strip()
@@ -202,6 +324,47 @@ class DocumentParser:
                 if not block_text:
                     continue
 
+                if CAPTION_RE.match(block_text):
+                    order_idx += 1
+                    captions.append(block_text)
+                    pending_caption = block_text
+                    last_block_was_table = False
+                    blocks.append(
+                        DocumentBlock(
+                            block_id=f"blk-{order_idx}",
+                            block_type=BlockType.CAPTION,
+                            text=block_text,
+                            section_id=current_section.section_id if current_section else None,
+                            section_number=current_section.number if current_section else None,
+                            section_title=current_section.title if current_section else None,
+                            section_hierarchy=_section_hierarchy(section_stack),
+                            page=page_num,
+                            order_index=order_idx,
+                        )
+                    )
+                    continue
+
+                if FOOTNOTE_RE.match(block_text):
+                    order_idx += 1
+                    footnotes.append(block_text)
+                    if last_block_was_table and last_table_id and last_table_id in table_metas:
+                        table_metas[last_table_id]["footnotes"].append(block_text)
+                    blocks.append(
+                        DocumentBlock(
+                            block_id=f"blk-{order_idx}",
+                            block_type=BlockType.FOOTNOTE,
+                            text=block_text,
+                            section_id=current_section.section_id if current_section else None,
+                            section_number=current_section.number if current_section else None,
+                            section_title=current_section.title if current_section else None,
+                            section_hierarchy=_section_hierarchy(section_stack),
+                            page=page_num,
+                            order_index=order_idx,
+                            table_id=last_table_id if last_block_was_table else None,
+                        )
+                    )
+                    continue
+
                 is_heading = False
                 if len(block_text) < 120 and (
                     (is_bold and max_font_size >= 11.5 and not block_text.endswith("."))
@@ -211,6 +374,7 @@ class DocumentParser:
 
                 order_idx += 1
                 if is_heading:
+                    last_block_was_table = False
                     num, stitle = _extract_heading_info(block_text)
                     # Treat unnumbered first heading on page 1 as document title, not Section 1
                     if num is None and sec_counter == 0 and page_num == 1:
@@ -233,6 +397,7 @@ class DocumentParser:
                     sections.append(sec)
                     section_stack.append(sec)
                     current_section = sec
+                    list_stack.clear()
                     blocks.append(
                         DocumentBlock(
                             block_id=f"blk-{order_idx}",
@@ -241,14 +406,27 @@ class DocumentParser:
                             section_id=sec.section_id,
                             section_number=sec.number,
                             section_title=sec.title,
+                            section_hierarchy=_section_hierarchy(section_stack),
                             page=page_num,
                             order_index=order_idx,
                         )
                     )
                 else:
+                    last_block_was_table = False
                     if current_section:
                         current_section.page_end = page_num
-                    btype = BlockType.LIST_ITEM if LIST_ITEM_RE.match(block_text) else BlockType.PARAGRAPH
+                    is_list = bool(LIST_ITEM_RE.match(block_text))
+                    btype = BlockType.LIST_ITEM if is_list else BlockType.PARAGRAPH
+                    list_lvl = None
+                    parent_blk_id = None
+                    if is_list:
+                        list_lvl = max(0, int((first_x0 - 72.0) // 18.0)) if first_x0 > 72.0 else 0
+                        while list_stack and list_stack[-1][0] >= list_lvl:
+                            list_stack.pop()
+                        parent_blk_id = list_stack[-1][1] if list_stack else None
+                        list_stack.append((list_lvl, f"blk-{order_idx}"))
+                    else:
+                        list_stack.clear()
                     blocks.append(
                         DocumentBlock(
                             block_id=f"blk-{order_idx}",
@@ -257,11 +435,16 @@ class DocumentParser:
                             section_id=current_section.section_id if current_section else None,
                             section_number=current_section.number if current_section else None,
                             section_title=current_section.title if current_section else None,
+                            section_hierarchy=_section_hierarchy(section_stack),
                             page=page_num,
                             order_index=order_idx,
+                            parent_block_id=parent_blk_id,
+                            list_level=list_lvl,
                         )
                     )
 
+        meta_out = dict(meta)
+        meta_out["tables"] = list(table_metas.values())
         return ParsedDocument(
             document_name=filename,
             file_type="pdf",
@@ -269,8 +452,10 @@ class DocumentParser:
             num_pages=len(doc),
             sections=sections,
             blocks=blocks,
+            captions=captions,
+            footnotes=footnotes,
             warnings=warnings,
-            metadata=meta,
+            metadata=meta_out,
         )
 
     def _try_ocr_page(self, page: Any, page_num: int) -> Tuple[str, Optional[str]]:
@@ -296,17 +481,26 @@ class DocumentParser:
         doc = docx.Document(io.BytesIO(data))
         sections: List[DocumentSection] = []
         blocks: List[DocumentBlock] = []
+        captions: List[str] = []
+        footnotes: List[str] = []
+        table_metas: Dict[str, Dict[str, Any]] = {}
         section_stack: List[DocumentSection] = []
+        list_stack: List[Tuple[int, str]] = []
         current_section: Optional[DocumentSection] = None
         order_idx = 0
         sec_counter = 0
+        table_counter = 0
+        last_table_id: Optional[str] = None
+        pending_caption: Optional[str] = None
+        last_block_was_table = False
 
         # Iterate body elements in reading order (paragraphs & tables)
-        from docx.document import Document as DocxDoc
         from docx.oxml.table import CT_Tbl
         from docx.oxml.text.paragraph import CT_P
         from docx.table import Table
         from docx.text.paragraph import Paragraph
+
+        title = (doc.core_properties.title if doc.core_properties and doc.core_properties.title else None) or Path(filename).stem
 
         for child in doc.element.body.iterchildren():
             if isinstance(child, CT_P):
@@ -315,10 +509,51 @@ class DocumentParser:
                 if not text:
                     continue
                 style_name = (para.style.name or "").lower() if para.style else ""
+
+                if CAPTION_RE.match(text) or style_name.startswith("caption"):
+                    order_idx += 1
+                    captions.append(text)
+                    pending_caption = text
+                    last_block_was_table = False
+                    blocks.append(
+                        DocumentBlock(
+                            block_id=f"blk-{order_idx}",
+                            block_type=BlockType.CAPTION,
+                            text=text,
+                            section_id=current_section.section_id if current_section else None,
+                            section_number=current_section.number if current_section else None,
+                            section_title=current_section.title if current_section else None,
+                            section_hierarchy=_section_hierarchy(section_stack),
+                            order_index=order_idx,
+                        )
+                    )
+                    continue
+
+                if FOOTNOTE_RE.match(text) or "footnote" in style_name:
+                    order_idx += 1
+                    footnotes.append(text)
+                    if last_block_was_table and last_table_id and last_table_id in table_metas:
+                        table_metas[last_table_id]["footnotes"].append(text)
+                    blocks.append(
+                        DocumentBlock(
+                            block_id=f"blk-{order_idx}",
+                            block_type=BlockType.FOOTNOTE,
+                            text=text,
+                            section_id=current_section.section_id if current_section else None,
+                            section_number=current_section.number if current_section else None,
+                            section_title=current_section.title if current_section else None,
+                            section_hierarchy=_section_hierarchy(section_stack),
+                            order_index=order_idx,
+                            table_id=last_table_id if last_block_was_table else None,
+                        )
+                    )
+                    continue
+
                 is_heading = style_name.startswith("heading") or _is_likely_heading_line(text)
                 order_idx += 1
 
                 if is_heading:
+                    last_block_was_table = False
                     sec_counter += 1
                     num, stitle = _extract_heading_info(text)
                     level = 1
@@ -344,6 +579,7 @@ class DocumentParser:
                     sections.append(sec)
                     section_stack.append(sec)
                     current_section = sec
+                    list_stack.clear()
                     blocks.append(
                         DocumentBlock(
                             block_id=f"blk-{order_idx}",
@@ -352,15 +588,36 @@ class DocumentParser:
                             section_id=sec.section_id,
                             section_number=sec.number,
                             section_title=sec.title,
+                            section_hierarchy=_section_hierarchy(section_stack),
                             order_index=order_idx,
                         )
                     )
                 else:
-                    btype = (
-                        BlockType.LIST_ITEM
-                        if ("list" in style_name or LIST_ITEM_RE.match(text))
-                        else BlockType.PARAGRAPH
-                    )
+                    last_block_was_table = False
+                    p_pr = para._element.pPr
+                    has_num_pr = p_pr is not None and p_pr.numPr is not None
+                    is_list = "list" in style_name or has_num_pr or bool(LIST_ITEM_RE.match(text))
+                    btype = BlockType.LIST_ITEM if is_list else BlockType.PARAGRAPH
+                    list_lvl = None
+                    parent_blk_id = None
+                    if is_list:
+                        list_lvl = 0
+                        if has_num_pr and p_pr.numPr.ilvl is not None:
+                            try:
+                                list_lvl = int(p_pr.numPr.ilvl.val)
+                            except Exception:
+                                list_lvl = 0
+                        elif "list" in style_name:
+                            m_lvl = re.search(r"(\d+)$", style_name)
+                            if m_lvl:
+                                list_lvl = max(int(m_lvl.group(1)) - 1, 0)
+                        while list_stack and list_stack[-1][0] >= list_lvl:
+                            list_stack.pop()
+                        parent_blk_id = list_stack[-1][1] if list_stack else None
+                        list_stack.append((list_lvl, f"blk-{order_idx}"))
+                    else:
+                        list_stack.clear()
+
                     blocks.append(
                         DocumentBlock(
                             block_id=f"blk-{order_idx}",
@@ -369,23 +626,71 @@ class DocumentParser:
                             section_id=current_section.section_id if current_section else None,
                             section_number=current_section.number if current_section else None,
                             section_title=current_section.title if current_section else None,
+                            section_hierarchy=_section_hierarchy(section_stack),
                             order_index=order_idx,
+                            parent_block_id=parent_blk_id,
+                            list_level=list_lvl,
                         )
                     )
             elif isinstance(child, CT_Tbl):
+                list_stack.clear()
                 table = Table(child, doc)
                 rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
                 if not rows:
                     continue
                 headers = rows[0]
-                for row in rows[1:]:
+                seen_tcs: set[int] = set()
+                is_cont = bool(pending_caption and "cont" in pending_caption.lower()) or bool(
+                    last_table_id
+                    and table_metas.get(last_table_id, {}).get("headers") == headers
+                    and last_block_was_table
+                )
+                if is_cont and last_table_id:
+                    t_id = last_table_id
+                    table_metas[t_id]["is_continuation"] = True
+                    row_start = int(table_metas[t_id]["row_count"])
+                else:
+                    table_counter += 1
+                    t_id = f"tbl-{table_counter}"
+                    row_start = 0
+                    table_metas[t_id] = {
+                        "table_id": t_id,
+                        "caption": pending_caption,
+                        "headers": headers,
+                        "row_headers": [],
+                        "footnotes": [],
+                        "page": None,
+                        "page_end": None,
+                        "is_continuation": False,
+                        "uncertain": any(not h for h in headers),
+                        "uncertainty_reason": "Blank table column header(s) detected." if any(not h for h in headers) else None,
+                        "section_id": current_section.section_id if current_section else None,
+                        "section_number": current_section.number if current_section else None,
+                        "section_title": current_section.title if current_section else None,
+                        "row_count": 0,
+                    }
+                pending_caption = None
+
+                for r_offset, row_obj in enumerate(table.rows[1:], start=1):
+                    row = [cell.text.strip() for cell in row_obj.cells]
                     if not any(row):
                         continue
-                    row_text = "; ".join(
-                        f"{headers[i]}: {row[i]}" if i < len(headers) and headers[i] else row[i]
-                        for i in range(len(row))
-                        if row[i]
+                    merged_flags: List[bool] = []
+                    for cell_obj in row_obj.cells:
+                        tc_id = id(cell_obj._tc)
+                        merged_flags.append(tc_id in seen_tcs)
+                        seen_tcs.add(tc_id)
+                    r_idx = row_start + r_offset
+                    row_text, cells, row_uncertain = _build_table_row_payload(
+                        headers, row, r_idx, merged_flags=merged_flags
                     )
+                    if row_uncertain:
+                        table_metas[t_id]["uncertain"] = True
+                        if any(merged_flags):
+                            table_metas[t_id]["uncertainty_reason"] = "Merged table cells detected; verify cell alignment."
+                    if row and row[0]:
+                        table_metas[t_id]["row_headers"].append(row[0])
+                    table_metas[t_id]["row_count"] = r_idx
                     order_idx += 1
                     blocks.append(
                         DocumentBlock(
@@ -395,17 +700,27 @@ class DocumentParser:
                             section_id=current_section.section_id if current_section else None,
                             section_number=current_section.number if current_section else None,
                             section_title=current_section.title if current_section else None,
+                            section_hierarchy=_section_hierarchy(section_stack),
                             order_index=order_idx,
+                            table_id=t_id,
+                            row_index=r_idx,
+                            column_headers=headers,
+                            cells=cells,
                             table_data=[headers, row],
                         )
                     )
+                    last_table_id = t_id
+                    last_block_was_table = True
 
         return ParsedDocument(
             document_name=filename,
             file_type="docx",
-            title=Path(filename).stem,
+            title=title,
             sections=sections,
             blocks=blocks,
+            captions=captions,
+            footnotes=footnotes,
+            metadata={"tables": list(table_metas.values())},
         )
 
     # ------------------------------------------------------------------
@@ -418,39 +733,78 @@ class DocumentParser:
     def _parse_text_content(self, text: str, filename: str, file_type: str) -> ParsedDocument:
         sections: List[DocumentSection] = []
         blocks: List[DocumentBlock] = []
+        captions: List[str] = []
+        footnotes: List[str] = []
+        table_metas: Dict[str, Dict[str, Any]] = {}
         section_stack: List[DocumentSection] = []
+        list_stack: List[Tuple[int, str]] = []
         current_section: Optional[DocumentSection] = None
         order_idx = 0
         sec_counter = 0
+        table_counter = 0
 
         lines = text.splitlines()
         char_offset = 0
         table_headers: Optional[List[str]] = None
+        active_table_id: Optional[str] = None
+        last_table_id: Optional[str] = None
+        pending_caption: Optional[str] = None
+        last_block_was_table = False
 
         for line in lines:
             raw_len = len(line) + 1
             s = line.strip()
             if not s:
                 table_headers = None
+                active_table_id = None
                 char_offset += raw_len
                 continue
 
             # Markdown table row
             if s.startswith("|") and s.endswith("|"):
-                cells = [c.strip() for c in s.strip("|").split("|")]
-                if all(re.match(r"^:?-+:?$", c) for c in cells if c):
+                cells_raw = [c.strip() for c in s.strip("|").split("|")]
+                if all(re.match(r"^:?-+:?$", c) for c in cells_raw if c):
                     char_offset += raw_len
                     continue
                 if table_headers is None:
-                    table_headers = cells
+                    table_headers = cells_raw
+                    is_cont = bool(pending_caption and "cont" in pending_caption.lower())
+                    if is_cont and last_table_id and table_metas.get(last_table_id, {}).get("headers") == table_headers:
+                        active_table_id = last_table_id
+                        table_metas[active_table_id]["is_continuation"] = True
+                    else:
+                        table_counter += 1
+                        active_table_id = f"tbl-{table_counter}"
+                        table_metas[active_table_id] = {
+                            "table_id": active_table_id,
+                            "caption": pending_caption,
+                            "headers": table_headers,
+                            "row_headers": [],
+                            "footnotes": [],
+                            "page": None,
+                            "page_end": None,
+                            "is_continuation": is_cont,
+                            "uncertain": any(not h for h in table_headers),
+                            "uncertainty_reason": "Blank table column header(s) detected." if any(not h for h in table_headers) else None,
+                            "section_id": current_section.section_id if current_section else None,
+                            "section_number": current_section.number if current_section else None,
+                            "section_title": current_section.title if current_section else None,
+                            "row_count": 0,
+                        }
+                    pending_caption = None
                 else:
-                    row_text = "; ".join(
-                        f"{table_headers[i]}: {cells[i]}"
-                        if i < len(table_headers) and table_headers[i]
-                        else cells[i]
-                        for i in range(len(cells))
-                        if cells[i]
-                    )
+                    t_id = active_table_id or f"tbl-{table_counter or 1}"
+                    r_idx = int(table_metas[t_id]["row_count"]) + 1
+                    row_text, cells, row_uncertain = _build_table_row_payload(table_headers, cells_raw, r_idx)
+                    if row_uncertain:
+                        table_metas[t_id]["uncertain"] = True
+                        table_metas[t_id]["uncertainty_reason"] = (
+                            table_metas[t_id].get("uncertainty_reason")
+                            or "Irregular table row cell count or blank header."
+                        )
+                    if cells_raw and cells_raw[0]:
+                        table_metas[t_id]["row_headers"].append(cells_raw[0])
+                    table_metas[t_id]["row_count"] = r_idx
                     order_idx += 1
                     blocks.append(
                         DocumentBlock(
@@ -460,22 +814,76 @@ class DocumentParser:
                             section_id=current_section.section_id if current_section else None,
                             section_number=current_section.number if current_section else None,
                             section_title=current_section.title if current_section else None,
+                            section_hierarchy=_section_hierarchy(section_stack),
                             order_index=order_idx,
                             char_start=char_offset,
                             char_end=char_offset + len(line),
-                            table_data=[table_headers, cells],
+                            table_id=t_id,
+                            row_index=r_idx,
+                            column_headers=table_headers,
+                            cells=cells,
+                            table_data=[table_headers, cells_raw],
                         )
                     )
+                    last_table_id = t_id
+                    last_block_was_table = True
                 char_offset += raw_len
                 continue
             else:
                 table_headers = None
+                active_table_id = None
+
+            if CAPTION_RE.match(s):
+                order_idx += 1
+                captions.append(s)
+                pending_caption = s
+                last_block_was_table = False
+                blocks.append(
+                    DocumentBlock(
+                        block_id=f"blk-{order_idx}",
+                        block_type=BlockType.CAPTION,
+                        text=s,
+                        section_id=current_section.section_id if current_section else None,
+                        section_number=current_section.number if current_section else None,
+                        section_title=current_section.title if current_section else None,
+                        section_hierarchy=_section_hierarchy(section_stack),
+                        order_index=order_idx,
+                        char_start=char_offset,
+                        char_end=char_offset + len(line),
+                    )
+                )
+                char_offset += raw_len
+                continue
+
+            if FOOTNOTE_RE.match(s):
+                order_idx += 1
+                footnotes.append(s)
+                if last_block_was_table and last_table_id and last_table_id in table_metas:
+                    table_metas[last_table_id]["footnotes"].append(s)
+                blocks.append(
+                    DocumentBlock(
+                        block_id=f"blk-{order_idx}",
+                        block_type=BlockType.FOOTNOTE,
+                        text=s,
+                        section_id=current_section.section_id if current_section else None,
+                        section_number=current_section.number if current_section else None,
+                        section_title=current_section.title if current_section else None,
+                        section_hierarchy=_section_hierarchy(section_stack),
+                        order_index=order_idx,
+                        char_start=char_offset,
+                        char_end=char_offset + len(line),
+                        table_id=last_table_id if last_block_was_table else None,
+                    )
+                )
+                char_offset += raw_len
+                continue
 
             md_m = MD_HEADING_RE.match(s)
             is_heading = bool(md_m) or _is_likely_heading_line(s)
 
             order_idx += 1
             if is_heading:
+                last_block_was_table = False
                 sec_counter += 1
                 if md_m:
                     level = len(md_m.group(1))
@@ -499,6 +907,7 @@ class DocumentParser:
                 sections.append(sec)
                 section_stack.append(sec)
                 current_section = sec
+                list_stack.clear()
                 blocks.append(
                     DocumentBlock(
                         block_id=f"blk-{order_idx}",
@@ -507,13 +916,27 @@ class DocumentParser:
                         section_id=sec.section_id,
                         section_number=sec.number,
                         section_title=sec.title,
+                        section_hierarchy=_section_hierarchy(section_stack),
                         order_index=order_idx,
                         char_start=char_offset,
                         char_end=char_offset + len(line),
                     )
                 )
             else:
-                btype = BlockType.LIST_ITEM if LIST_ITEM_RE.match(s) else BlockType.PARAGRAPH
+                last_block_was_table = False
+                is_list = bool(LIST_ITEM_RE.match(s))
+                btype = BlockType.LIST_ITEM if is_list else BlockType.PARAGRAPH
+                list_lvl = None
+                parent_blk_id = None
+                if is_list:
+                    leading_ws = len(line) - len(line.lstrip(" \t"))
+                    list_lvl = leading_ws // 2
+                    while list_stack and list_stack[-1][0] >= list_lvl:
+                        list_stack.pop()
+                    parent_blk_id = list_stack[-1][1] if list_stack else None
+                    list_stack.append((list_lvl, f"blk-{order_idx}"))
+                else:
+                    list_stack.clear()
                 blocks.append(
                     DocumentBlock(
                         block_id=f"blk-{order_idx}",
@@ -522,9 +945,12 @@ class DocumentParser:
                         section_id=current_section.section_id if current_section else None,
                         section_number=current_section.number if current_section else None,
                         section_title=current_section.title if current_section else None,
+                        section_hierarchy=_section_hierarchy(section_stack),
                         order_index=order_idx,
                         char_start=char_offset,
                         char_end=char_offset + len(line),
+                        parent_block_id=parent_blk_id,
+                        list_level=list_lvl,
                     )
                 )
 
@@ -536,4 +962,7 @@ class DocumentParser:
             title=Path(filename).stem,
             sections=sections,
             blocks=blocks,
+            captions=captions,
+            footnotes=footnotes,
+            metadata={"tables": list(table_metas.values())},
         )

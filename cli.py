@@ -43,8 +43,12 @@ def main() -> int:
         print(f"Extraction complete. Saved to {args.output}")
         print(
             f"Summary: {result.metadata.num_sections} sections, "
+            f"{len(result.tables)} tables, "
             f"{result.metadata.num_fragments} fragments, "
-            f"{result.metadata.num_requirements} requirements "
+            f"{result.metadata.num_requirements} requirements, "
+            f"{len(result.fragment_relationships)} fragment relationships, "
+            f"{len(result.dependencies)} dependencies, "
+            f"{len(result.validation_issues)} validation issues "
             f"({result.metadata.num_review_required} requiring review, "
             f"{result.metadata.num_unresolved_fragments} unresolved)."
         )

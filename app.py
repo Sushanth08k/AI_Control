@@ -69,10 +69,12 @@ def render_stage1() -> None:
             mime="application/json",
         )
 
-        tab_reqs, tab_deps, tab_meta, tab_tax, tab_gq, tab_review, tab_frags, tab_sections, tab_unresolved = st.tabs(
+        tab_reqs, tab_deps, tab_frag_rels, tab_tables, tab_meta, tab_tax, tab_gq, tab_review, tab_frags, tab_sections, tab_unresolved = st.tabs(
             [
                 f"Reconstructed Requirements ({meta.num_requirements})",
                 f"Requirement Dependencies ({len(result.dependencies)})",
+                f"Fragment Relationships ({len(result.fragment_relationships)})",
+                f"Tables ({len(result.tables)})",
                 "Policy Metadata",
                 "Terminology Normalization",
                 "Graph Quality",
@@ -91,21 +93,29 @@ def render_stage1() -> None:
                 badge = "⚠️ Review Required" if req.review_required else "✅ Verified"
                 with st.expander(f"{req.requirement_id} — {req.requirement_text[:100]} [{badge}]", expanded=True):
                     st.markdown(f"**Reconstructed Requirement:** {req.requirement_text}")
-                    c1, c2, c3, c4 = st.columns(4)
+                    if req.normalized_requirement_text and req.normalized_requirement_text != req.requirement_text:
+                        st.markdown(f"**Normalized Text:** {req.normalized_requirement_text}")
+                    c1, c2, c3, c4, c5 = st.columns(5)
                     c1.markdown(f"**Action:** `{req.action}`")
                     c2.markdown(f"**Actor:** `{req.actor}`")
-                    c3.markdown(f"**Scope:** `{req.scope}`")
-                    c4.markdown(f"**Frequency:** `{req.frequency}`")
+                    c3.markdown(f"**Object:** `{req.object}`")
+                    c4.markdown(f"**Scope:** `{req.scope}`")
+                    c5.markdown(f"**Frequency:** `{req.frequency}`")
 
-                    c5, c6, c7, c8 = st.columns(4)
-                    c5.markdown(f"**Condition:** `{req.condition}`")
-                    c6.markdown(f"**Deadline:** `{req.deadline}`")
-                    c7.markdown(f"**Exception:** `{req.exception}`")
-                    c8.markdown(f"**Confidence:** `{req.confidence}`")
+                    c6, c7, c8, c9 = st.columns(4)
+                    c6.markdown(f"**Condition:** `{req.condition}`")
+                    c7.markdown(f"**Deadline:** `{req.deadline}`")
+                    c8.markdown(f"**Exception:** `{req.exception}`")
+                    c9.markdown(f"**Confidence:** `{req.confidence}`")
 
+                    if req.retention_period:
+                        st.markdown(f"**Retention Period:** `{req.retention_period}` (Start: `{req.retention_start_point}`)")
                     if req.purpose:
                         st.markdown(f"**Purpose:** `{req.purpose}`")
                     st.markdown(f"**Stage 4 Association Explanation:** {req.association_explanation}")
+                    if req.contradictions:
+                        for contra in req.contradictions:
+                            st.error(f"Contradiction ({contra.attribute}): {' vs '.join(contra.values)} — {contra.explanation}")
                     if req.review_reasons:
                         st.warning("Review Reasons: " + "; ".join(req.review_reasons))
 
@@ -137,14 +147,29 @@ def render_stage1() -> None:
 
                     st.markdown("**Source Traceability:**")
                     for src in req.source_fragments:
+                        tbl_info = f", Table: `{src.table_id}` Row `{src.row_index}`" if src.table_id else ""
                         st.markdown(
-                            f"- `[{src.fragment_id}]` (Doc: `{src.document_name}`, Page: `{src.page}`, Section: `{src.section}`, "
+                            f"- `[{src.fragment_id}]` (Doc: `{src.document_name}`, Page: `{src.page}`, Section: `{src.section}`{tbl_info}, "
                             f"Attr: `{src.attribute}`): \"{src.text}\""
                         )
+                    if req.attribute_provenance:
+                        with st.expander("Attribute-Level Provenance", expanded=False):
+                            for attr_name, refs in req.attribute_provenance.items():
+                                ref_desc = "; ".join(
+                                    f"{r.fragment_id} (Doc: {r.document_name}, Sec: {r.section or 'N/A'}"
+                                    + (f", Table: {r.table_id} Row {r.row_index}" if r.table_id else "")
+                                    + ")"
+                                    for r in refs
+                                )
+                                st.markdown(f"- **{attr_name}**: {ref_desc}")
 
         with tab_deps:
             if not result.dependencies:
                 st.info("No inter-requirement dependencies were detected.")
+            conflicts = [d for d in result.dependencies if d.relationship_type.value == "CONFLICTS_WITH"]
+            dups = [d for d in result.dependencies if d.relationship_type.value == "DUPLICATES"]
+            if conflicts or dups:
+                st.markdown(f"**Summary:** `{len(conflicts)}` conflict(s), `{len(dups)}` duplicate(s)")
             for dep in result.dependencies:
                 badge = "⚠️ Review Required" if dep.review_required else "✅ Verified"
                 st.markdown(
@@ -155,6 +180,33 @@ def render_stage1() -> None:
                     f"  *Explanation:* {dep.explanation}  \n"
                     f"  *Evidence:* \"{dep.evidence}\""
                 )
+
+        with tab_frag_rels:
+            if not result.fragment_relationships:
+                st.info("No cross-fragment relationships recorded.")
+            for fr in result.fragment_relationships:
+                status_lbl = "✅ Resolved" if fr.resolved else "⚠️ Unresolved"
+                st.markdown(
+                    f"- **{fr.source_fragment_id}** `[{fr.relationship_type.value}]` **{fr.target_fragment_id}** "
+                    f"(Conf: `{fr.confidence}`, {status_lbl})  \n"
+                    f"  *Supporting:* {', '.join(fr.supporting_signals) or 'None'} | "
+                    f"*Contradictory:* {', '.join(fr.contradictory_signals) or 'None'}"
+                )
+
+        with tab_tables:
+            if not result.tables:
+                st.info("No structured tables were extracted.")
+            for tbl in result.tables:
+                st.markdown(
+                    f"### {tbl.table_id}" + (f": {tbl.caption}" if tbl.caption else "")
+                    + (f" *(Document: {tbl.document_name})*" if tbl.document_name else "")
+                )
+                if tbl.uncertain:
+                    st.warning(f"Table uncertainty: {tbl.uncertainty_reason}")
+                if tbl.rows:
+                    st.dataframe(tbl.rows, use_container_width=True)
+                if tbl.footnotes:
+                    st.caption("Footnotes: " + " | ".join(tbl.footnotes))
 
         with tab_meta:
             pm = result.policy_metadata
@@ -210,11 +262,15 @@ def render_stage1() -> None:
 
         with tab_review:
             review_reqs = [r for r in result.requirements if r.review_required]
-            if not review_reqs:
-                st.success("No requirements flagged for manual review.")
+            if not review_reqs and not result.validation_issues:
+                st.success("No requirements or validation issues flagged for manual review.")
             for req in review_reqs:
                 st.markdown(f"### {req.requirement_id}: {req.requirement_text}")
                 st.warning("; ".join(req.review_reasons))
+            if result.validation_issues:
+                st.markdown("### Validation Issues")
+                for vi in result.validation_issues:
+                    st.markdown(f"- `[{vi.category.value}]` ({vi.severity}): {vi.message}")
 
         with tab_frags:
             for f in result.fragments:

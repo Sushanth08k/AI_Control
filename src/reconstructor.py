@@ -1,19 +1,52 @@
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from dataclasses import dataclass
+import re
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from .associator import AssociationCandidate
+from .associator import AssociationCandidate, CrossContextAssociator
+from .context_graph import ContextGraphBuilder
+from .dependency_graph import RequirementDependencyBuilder
+from .graph_evaluation import GraphQualityEvaluator
 from .models import (
+    AttributeContradiction,
+    BlockType,
+    CompletenessReport,
     ConfidenceBreakdown,
     ControlRequirement,
+    ExtractedTable,
+    ExtractionMetadata,
+    ExtractionResult,
+    ExtractionStatus,
     ModalityType,
+    ParsedDocument,
+    PolicyDocumentMetadata,
     RequirementFragment,
     SourceFragmentRef,
+    TerminologyMapping,
+)
+from .validator import RequirementValidator
+
+SINGLE_ATTR_KEYS = (
+    "actor",
+    "object",
+    "scope",
+    "frequency",
+    "time_period",
+    "retention_period",
+    "retention_start_point",
+    "condition",
+    "deadline",
+    "exception",
+    "approval_requirement",
+    "evidence_requirement",
+    "dependency",
+    "purpose",
 )
 
 
 class RequirementReconstructor:
-    """Stage E: Anchor-based, constraint-aware requirement reconstruction."""
+    """Stage E: Anchor-based, constraint-aware, provenance-preserving requirement reconstruction."""
 
     def reconstruct(
         self,
@@ -21,9 +54,22 @@ class RequirementReconstructor:
         associations: Dict[str, List[AssociationCandidate]],
         document_name: str = "",
         doc_name_map: Optional[Dict[str, str]] = None,
+        promoted_anchors: Optional[List[RequirementFragment]] = None,
+        consolidated_anchor_ids: Optional[Set[str]] = None,
     ) -> List[ControlRequirement]:
         frag_map = {f.fragment_id: f for f in fragments}
-        anchors = [f for f in fragments if f.is_anchor]
+        consolidated_ids = consolidated_anchor_ids or set()
+        anchors = [
+            f for f in fragments if f.is_anchor and f.fragment_id not in consolidated_ids
+        ]
+        if promoted_anchors:
+            seen_anchor_ids = {a.fragment_id for a in anchors}
+            for pa in promoted_anchors:
+                if pa.fragment_id not in seen_anchor_ids:
+                    anchors.append(pa)
+                    seen_anchor_ids.add(pa.fragment_id)
+            anchors.sort(key=lambda f: f.order_index)
+
         requirements: List[ControlRequirement] = []
         doc_name_map = doc_name_map or {}
 
@@ -35,42 +81,41 @@ class RequirementReconstructor:
             except ValueError:
                 modality = ModalityType.MANDATORY
 
-            attrs: Dict[str, str | None] = {
+            attrs: Dict[str, Optional[str]] = {
                 "action": anchor.attributes.get("action") or anchor.text,
-                "actor": anchor.attributes.get("actor"),
-                "scope": anchor.attributes.get("scope"),
-                "frequency": anchor.attributes.get("frequency"),
-                "time_period": anchor.attributes.get("time_period"),
-                "retention_period": anchor.attributes.get("retention_period"),
-                "retention_start_point": anchor.attributes.get("retention_start_point"),
-                "condition": anchor.attributes.get("condition"),
-                "deadline": anchor.attributes.get("deadline"),
-                "exception": anchor.attributes.get("exception"),
-                "approval_requirement": anchor.attributes.get("approval_requirement"),
-                "evidence_requirement": anchor.attributes.get("evidence_requirement"),
-                "dependency": anchor.attributes.get("dependency"),
-                "purpose": anchor.attributes.get("purpose"),
             }
+            for k in SINGLE_ATTR_KEYS:
+                attrs[k] = anchor.attributes.get(k)
+
+            conditions_list: List[str] = [attrs["condition"]] if attrs.get("condition") else []
+            exceptions_list: List[str] = [attrs["exception"]] if attrs.get("exception") else []
 
             anchor_doc_name = (
-                doc_name_map.get(anchor.document_id or "", document_name) or None
+                anchor.document_name
+                or doc_name_map.get(anchor.document_id or "", document_name)
+                or None
             )
-            source_refs: List[SourceFragmentRef] = [
-                SourceFragmentRef(
-                    fragment_id=anchor.fragment_id,
-                    text=anchor.text,
-                    page=anchor.page,
-                    section=anchor.section_number or anchor.section_id,
-                    section_title=anchor.section_title,
-                    document_id=anchor.document_id,
-                    document_name=anchor_doc_name,
-                    attribute=anchor.primary_attribute.value,
-                )
-            ]
+            anchor_ref = self._make_source_ref(anchor, anchor_doc_name, anchor.primary_attribute.value)
+            source_refs: List[SourceFragmentRef] = [anchor_ref]
+
+            attribute_provenance: Dict[str, List[SourceFragmentRef]] = {}
+            for k, val in attrs.items():
+                if val:
+                    attribute_provenance.setdefault(k, []).append(
+                        self._make_source_ref(anchor, anchor_doc_name, k)
+                    )
+
+            term_mappings: List[TerminologyMapping] = list(anchor.terminology_mappings)
+            seen_term_keys = {(m.original_term.lower(), m.taxonomy_concept_id) for m in term_mappings}
+
+            doc_ids: List[str] = [anchor.document_id] if anchor.document_id else []
+            doc_names: List[str] = [anchor_doc_name] if anchor_doc_name else []
+            sec_hierarchy: List[str] = list(anchor.section_hierarchy)
 
             explanation_parts: List[str] = []
             review_reasons: List[str] = []
-            scores: List[float] = [anchor.obligation_strength]
+            contradictions: List[AttributeContradiction] = []
+            scores: List[float] = [anchor.obligation_strength or 0.85]
 
             for cand in associations.get(anchor.fragment_id, []):
                 supp = frag_map.get(cand.fragment_id)
@@ -78,45 +123,96 @@ class RequirementReconstructor:
                     continue
                 scores.append(cand.score)
                 supp_doc_name = (
-                    doc_name_map.get(supp.document_id or "", document_name) or None
+                    supp.document_name
+                    or doc_name_map.get(supp.document_id or "", document_name)
+                    or None
                 )
-                source_refs.append(
-                    SourceFragmentRef(
-                        fragment_id=supp.fragment_id,
-                        text=supp.text,
-                        page=supp.page,
-                        section=supp.section_number or supp.section_id,
-                        section_title=supp.section_title,
-                        document_id=supp.document_id,
-                        document_name=supp_doc_name,
-                        attribute=supp.primary_attribute.value,
-                    )
-                )
+                supp_ref = self._make_source_ref(supp, supp_doc_name, supp.primary_attribute.value)
+                source_refs.append(supp_ref)
+
+                if supp.document_id and supp.document_id not in doc_ids:
+                    doc_ids.append(supp.document_id)
+                if supp_doc_name and supp_doc_name not in doc_names:
+                    doc_names.append(supp_doc_name)
+                for sh in supp.section_hierarchy:
+                    if sh not in sec_hierarchy:
+                        sec_hierarchy.append(sh)
+
+                for tm in supp.terminology_mappings:
+                    key_tm = (tm.original_term.lower(), tm.taxonomy_concept_id)
+                    if key_tm not in seen_term_keys:
+                        term_mappings.append(tm)
+                        seen_term_keys.add(key_tm)
+
                 explanation_parts.append(
-                    f"Fragment {supp.fragment_id} (section {supp.section_number or supp.section_id or 'N/A'}) "
+                    f"Fragment {supp.fragment_id} ({cand.relationship_type.value}, section {supp.section_number or supp.section_id or 'N/A'}) "
                     f"associated via {', '.join(cand.reasons)}."
                 )
+                if cand.contradictory_signals:
+                    review_reasons.extend(cand.contradictory_signals)
 
                 # Attach compatible attributes without overwriting conflicts
-                for key in (
-                    "actor", "scope", "frequency", "time_period", "retention_period",
-                    "retention_start_point", "condition", "deadline", "exception",
-                    "approval_requirement", "evidence_requirement", "dependency", "purpose",
-                ):
+                for key in SINGLE_ATTR_KEYS:
                     val = supp.attributes.get(key)
                     if not val:
                         continue
+                    if key == "condition":
+                        if val not in conditions_list:
+                            conditions_list.append(val)
+                        if attrs["condition"] is None:
+                            attrs["condition"] = val
+                        attribute_provenance.setdefault(key, []).append(
+                            self._make_source_ref(supp, supp_doc_name, key)
+                        )
+                        continue
+                    if key == "exception":
+                        if val not in exceptions_list:
+                            exceptions_list.append(val)
+                        if attrs["exception"] is None:
+                            attrs["exception"] = val
+                        attribute_provenance.setdefault(key, []).append(
+                            self._make_source_ref(supp, supp_doc_name, key)
+                        )
+                        continue
+
                     if attrs[key] is None:
                         attrs[key] = val
+                        attribute_provenance.setdefault(key, []).append(
+                            self._make_source_ref(supp, supp_doc_name, key)
+                        )
                     elif attrs[key].lower() != val.lower():
+                        # Preserve contradiction explicitly without silently overwriting
+                        attribute_provenance.setdefault(key, []).append(
+                            self._make_source_ref(supp, supp_doc_name, key)
+                        )
+                        existing_c = next((c for c in contradictions if c.attribute == key), None)
+                        if existing_c:
+                            if val not in existing_c.values:
+                                existing_c.values.append(val)
+                            if supp.fragment_id not in existing_c.source_fragment_ids:
+                                existing_c.source_fragment_ids.append(supp.fragment_id)
+                            if supp.document_id and supp.document_id not in existing_c.document_ids:
+                                existing_c.document_ids.append(supp.document_id)
+                        else:
+                            contradictions.append(
+                                AttributeContradiction(
+                                    attribute=key,
+                                    values=[attrs[key], val],
+                                    source_fragment_ids=[anchor.fragment_id, supp.fragment_id],
+                                    document_ids=[d for d in (anchor.document_id, supp.document_id) if d],
+                                    explanation=f"Conflicting {key}: '{attrs[key]}' vs '{val}'.",
+                                )
+                            )
                         review_reasons.append(
                             f"Conflicting {key}: '{attrs[key]}' vs '{val}' (from {supp.fragment_id})."
                         )
 
             req_text = self._build_requirement_text(anchor.text, attrs)
+            norm_text = self._build_normalized_text(req_text, term_mappings)
+
             actor_conf = 0.9 if attrs["actor"] else 0.4
             action_conf = 0.9 if attrs["action"] else 0.3
-            scope_conf = 0.9 if attrs["scope"] else 0.4
+            scope_conf = 0.9 if (attrs["scope"] or attrs["object"]) else 0.4
             freq_conf = 0.9 if attrs["frequency"] else 0.5
             cond_conf = round(min(scores[1:] or [1.0]), 3)
             exc_conf = 0.9 if attrs["exception"] else 1.0
@@ -139,36 +235,50 @@ class RequirementReconstructor:
                 action_identification=action_conf,
                 scope_identification=scope_conf,
                 frequency_identification=freq_conf,
-                requirement_classification=anchor.obligation_strength,
+                requirement_classification=anchor.obligation_strength or 0.8,
                 condition_association=cond_conf,
                 exception_classification=exc_conf,
                 overall=calibrated_conf,
             )
 
+            # Deduplicate review_reasons while preserving order
+            dedup_reasons = list(dict.fromkeys(review_reasons))
+
             requirements.append(
                 ControlRequirement(
                     requirement_id=req_id,
                     requirement_text=req_text,
+                    original_requirement_text=anchor.text,
+                    normalized_requirement_text=norm_text,
                     modality=modality,
                     action=attrs["action"],
                     actor=attrs["actor"],
+                    object=attrs["object"],
                     scope=attrs["scope"],
                     frequency=attrs["frequency"],
                     time_period=attrs["time_period"],
                     retention_period=attrs["retention_period"],
                     retention_start_point=attrs["retention_start_point"],
                     condition=attrs["condition"],
+                    conditions=conditions_list,
                     deadline=attrs["deadline"],
                     exception=attrs["exception"],
+                    exceptions=exceptions_list,
                     approval_requirement=attrs["approval_requirement"],
                     evidence_requirement=attrs["evidence_requirement"],
                     dependency=attrs["dependency"],
                     purpose=attrs["purpose"],
+                    terminology_mappings=term_mappings,
                     confidence=calibrated_conf,
                     confidence_breakdown=breakdown,
-                    review_required=bool(review_reasons),
-                    review_reasons=review_reasons,
+                    review_required=bool(dedup_reasons),
+                    review_reasons=dedup_reasons,
                     source_fragments=source_refs,
+                    attribute_provenance=attribute_provenance,
+                    contradictions=contradictions,
+                    document_ids=doc_ids,
+                    document_names=doc_names,
+                    section_hierarchy=sec_hierarchy,
                     association_explanation=" ".join(explanation_parts)
                     if explanation_parts
                     else "Single-fragment requirement; no cross-section associations needed.",
@@ -178,13 +288,45 @@ class RequirementReconstructor:
         return requirements
 
     @staticmethod
-    def _build_requirement_text(anchor_text: str, attrs: Dict[str, str | None]) -> str:
-        # Start from anchor text, append key cross-section attributes if not already present
+    def _make_source_ref(
+        frag: RequirementFragment,
+        doc_name: Optional[str],
+        attribute: str,
+    ) -> SourceFragmentRef:
+        col_hdr: Optional[str] = None
+        if frag.column_headers and attribute:
+            for hdr in frag.column_headers:
+                if attribute.split("_")[0] in hdr.lower():
+                    col_hdr = hdr
+                    break
+        return SourceFragmentRef(
+            fragment_id=frag.fragment_id,
+            text=frag.text,
+            page=frag.page,
+            section=frag.section_number or frag.section_id,
+            section_title=frag.section_title,
+            section_hierarchy=list(frag.section_hierarchy),
+            document_id=frag.document_id,
+            document_name=doc_name,
+            block_id=frag.block_id,
+            table_id=frag.table_id,
+            row_index=frag.row_index,
+            col_index=frag.col_index,
+            column_header=col_hdr,
+            attribute=attribute,
+        )
+
+    @staticmethod
+    def _build_requirement_text(anchor_text: str, attrs: Dict[str, Optional[str]]) -> str:
         parts = [anchor_text.rstrip(".")]
         lower_anchor = anchor_text.lower()
 
+        if attrs.get("actor") and attrs["actor"].lower() not in lower_anchor:
+            parts.append(f"Actor: {attrs['actor']}")
         if attrs.get("frequency") and attrs["frequency"].lower() not in lower_anchor:
             parts.append(f"Frequency: {attrs['frequency']}")
+        if attrs.get("retention_period") and attrs["retention_period"].lower() not in lower_anchor:
+            parts.append(f"Retention: {attrs['retention_period']}")
         if attrs.get("deadline") and attrs["deadline"].lower() not in lower_anchor:
             parts.append(f"Deadline: {attrs['deadline']}")
         if attrs.get("condition") and attrs["condition"].lower() not in lower_anchor:
@@ -195,3 +337,286 @@ class RequirementReconstructor:
         if len(parts) == 1:
             return anchor_text
         return ". ".join(parts) + "."
+
+    @staticmethod
+    def _build_normalized_text(req_text: str, mappings: List[TerminologyMapping]) -> str:
+        norm = req_text
+        for m in mappings:
+            if m.mapping_status.value == "accepted" and m.original_term and m.suggested_canonical_term:
+                norm = re.sub(
+                    rf"\b{re.escape(m.original_term)}\b",
+                    m.suggested_canonical_term,
+                    norm,
+                    flags=re.IGNORECASE,
+                )
+        return norm
+
+
+@dataclass
+class DocumentExtractionPackage:
+    """Per-document extraction artifacts preserved prior to cross-document reconstruction."""
+
+    policy_metadata: PolicyDocumentMetadata
+    parsed_doc: ParsedDocument
+    fragments: List[RequirementFragment]
+    single_doc_result: Optional[ExtractionResult] = None
+
+
+def build_extracted_tables(
+    parsed_doc: ParsedDocument,
+    doc_name_map: Optional[Dict[str, str]] = None,
+) -> List[ExtractedTable]:
+    """Construct rich ExtractedTable records preserving headers, cell coordinates, captions, and footnotes."""
+    doc_name_map = doc_name_map or {}
+    meta_by_key: Dict[Tuple[Optional[str], Optional[str]], Dict[str, Any]] = {}
+    for tm in (parsed_doc.metadata or {}).get("tables", []):
+        meta_by_key[(tm.get("document_id"), tm.get("table_id"))] = tm
+
+    tables: List[ExtractedTable] = []
+    table_groups: Dict[Tuple[Any, ...], ExtractedTable] = {}
+    for blk in parsed_doc.blocks:
+        if blk.block_type != BlockType.TABLE_ROW:
+            continue
+        headers = blk.column_headers or (blk.table_data[0] if blk.table_data and len(blk.table_data) >= 1 else [])
+        row_vals = blk.table_data[1] if blk.table_data and len(blk.table_data) >= 2 else [c.value for c in blk.cells]
+        if not headers and not row_vals:
+            continue
+
+        tbl_id = blk.table_id or f"tbl-{len(table_groups) + 1}"
+        key = (blk.document_id, blk.table_id) if blk.table_id else (blk.document_id, blk.section_id, blk.page, tuple(headers))
+        tm = meta_by_key.get((blk.document_id, blk.table_id)) or meta_by_key.get((None, blk.table_id), {})
+        if key not in table_groups:
+            tbl = ExtractedTable(
+                table_id=tbl_id,
+                caption=tm.get("caption"),
+                headers=headers,
+                row_headers=[],
+                rows=[],
+                cells=[],
+                footnotes=list(tm.get("footnotes", [])),
+                section_id=blk.section_id,
+                section_number=blk.section_number,
+                section_title=blk.section_title,
+                page=tm.get("page") if tm.get("page") is not None else blk.page,
+                page_end=tm.get("page_end") if tm.get("page_end") is not None else blk.page,
+                is_continuation=bool(tm.get("is_continuation", False)),
+                document_id=blk.document_id,
+                document_name=blk.document_name or doc_name_map.get(blk.document_id or "", parsed_doc.document_name),
+                uncertain=bool(tm.get("uncertain", False)),
+                uncertainty_reason=tm.get("uncertainty_reason"),
+            )
+            table_groups[key] = tbl
+            tables.append(tbl)
+
+        row_dict = {
+            headers[i] if i < len(headers) and headers[i] else f"col_{i+1}": row_vals[i]
+            for i in range(len(row_vals))
+        }
+        tbl_obj = table_groups[key]
+        tbl_obj.rows.append(row_dict)
+        if row_vals and row_vals[0]:
+            tbl_obj.row_headers.append(row_vals[0])
+        if blk.cells:
+            tbl_obj.cells.extend(blk.cells)
+        if blk.page is not None and (tbl_obj.page_end is None or blk.page > tbl_obj.page_end):
+            tbl_obj.page_end = blk.page
+
+    return tables
+
+
+class MultiDocumentRequirementReconstructor:
+    """
+    Phase 5 Orchestrator: Accepts independently extracted per-document packages,
+    preserves individual document metadata and boundaries, evaluates cross-document
+    relationships, and reconstructs unified requirements with full provenance.
+    """
+
+    def __init__(
+        self,
+        graph_builder: Optional[ContextGraphBuilder] = None,
+        associator: Optional[CrossContextAssociator] = None,
+        reconstructor: Optional[RequirementReconstructor] = None,
+        validator: Optional[RequirementValidator] = None,
+        dependency_builder: Optional[RequirementDependencyBuilder] = None,
+        graph_evaluator: Optional[GraphQualityEvaluator] = None,
+    ) -> None:
+        self.graph_builder = graph_builder or ContextGraphBuilder()
+        self.associator = associator or CrossContextAssociator()
+        self.reconstructor = reconstructor or RequirementReconstructor()
+        self.validator = validator or RequirementValidator()
+        self.dependency_builder = dependency_builder or RequirementDependencyBuilder()
+        self.graph_evaluator = graph_evaluator or GraphQualityEvaluator()
+
+    def reconstruct_documents(
+        self,
+        packages: Sequence[DocumentExtractionPackage],
+    ) -> ExtractionResult:
+        if not packages:
+            raise ValueError("At least one DocumentExtractionPackage must be provided.")
+
+        policy_meta_list: List[PolicyDocumentMetadata] = []
+        doc_name_map: Dict[str, str] = {}
+        all_sections = []
+        all_blocks = []
+        all_fragments: List[RequirementFragment] = []
+        all_table_metas: List[Dict[str, Any]] = []
+        doc_summaries: List[Dict[str, Any]] = []
+        warnings: List[str] = []
+        total_pages = 0
+        has_pages = False
+        order_offset = 0
+
+        for idx, pkg in enumerate(packages, start=1):
+            p_meta = pkg.policy_metadata.model_copy(deep=True)
+            if p_meta.document_id in doc_name_map:
+                p_meta.document_id = f"{p_meta.document_id}-{idx}"
+            policy_meta_list.append(p_meta)
+            doc_name_map[p_meta.document_id] = pkg.parsed_doc.document_name
+            warnings.extend(pkg.parsed_doc.warnings)
+            if pkg.parsed_doc.num_pages is not None:
+                total_pages += pkg.parsed_doc.num_pages
+                has_pages = True
+
+            sec_id_map: Dict[str, str] = {}
+            for sec in pkg.parsed_doc.sections:
+                new_sec_id = f"{p_meta.document_id}:{sec.section_id}"
+                sec_id_map[sec.section_id] = new_sec_id
+                sec_copy = sec.model_copy(deep=True)
+                sec_copy.section_id = new_sec_id
+                if sec_copy.parent_id and sec_copy.parent_id in sec_id_map:
+                    sec_copy.parent_id = sec_id_map[sec_copy.parent_id]
+                all_sections.append(sec_copy)
+
+            for tm in (pkg.parsed_doc.metadata or {}).get("tables", []):
+                tm_copy = dict(tm)
+                tm_copy["document_id"] = p_meta.document_id
+                tm_copy["document_name"] = pkg.parsed_doc.document_name
+                all_table_metas.append(tm_copy)
+
+            for blk in pkg.parsed_doc.blocks:
+                blk_copy = blk.model_copy(deep=True)
+                blk_copy.block_id = f"{p_meta.document_id}:{blk.block_id}"
+                blk_copy.order_index = blk.order_index + order_offset
+                blk_copy.document_id = p_meta.document_id
+                blk_copy.document_name = pkg.parsed_doc.document_name
+                if blk_copy.section_id and blk_copy.section_id in sec_id_map:
+                    blk_copy.section_id = sec_id_map[blk_copy.section_id]
+                all_blocks.append(blk_copy)
+
+            for frag in pkg.fragments:
+                f_copy = frag.model_copy(deep=True)
+                f_copy.fragment_id = f"{p_meta.document_id}:{frag.fragment_id}"
+                f_copy.block_id = f"{p_meta.document_id}:{frag.block_id}"
+                f_copy.document_id = p_meta.document_id
+                f_copy.document_name = pkg.parsed_doc.document_name
+                f_copy.order_index = frag.order_index + order_offset
+                if f_copy.section_id and f_copy.section_id in sec_id_map:
+                    f_copy.section_id = sec_id_map[f_copy.section_id]
+                all_fragments.append(f_copy)
+
+            doc_summaries.append(
+                {
+                    "document_id": p_meta.document_id,
+                    "document_name": pkg.parsed_doc.document_name,
+                    "version": p_meta.version,
+                    "document_status": p_meta.document_status.value,
+                    "num_sections": len(pkg.parsed_doc.sections),
+                    "num_fragments": len(pkg.fragments),
+                    "num_single_doc_requirements": (
+                        len(pkg.single_doc_result.requirements) if pkg.single_doc_result else 0
+                    ),
+                }
+            )
+            order_offset += len(pkg.parsed_doc.blocks) + 100
+
+        combined_parsed = ParsedDocument(
+            document_name=", ".join(p.parsed_doc.document_name for p in packages),
+            file_type="multi_document",
+            num_pages=total_pages if has_pages else None,
+            sections=all_sections,
+            blocks=all_blocks,
+            warnings=warnings,
+            metadata={"tables": all_table_metas},
+        )
+
+        # Build context graph & evaluate cross-document fragment relationships
+        graph = self.graph_builder.build(combined_parsed, all_fragments)
+        associations, unresolved, frag_rels, promoted_anchors = self.associator.associate_detailed(
+            all_fragments, graph
+        )
+        self.graph_builder.add_fragment_relationships(graph, frag_rels)
+        graph_stats = self.graph_builder.get_stats(graph)
+
+        # Reconstruct requirements across documents
+        requirements = self.reconstructor.reconstruct(
+            all_fragments,
+            associations,
+            document_name=combined_parsed.document_name,
+            doc_name_map=doc_name_map,
+            promoted_anchors=promoted_anchors,
+            consolidated_anchor_ids=self.associator.consolidated_anchor_ids,
+        )
+
+        # Requirement interdependencies (cross-document duplicates, conflicts, exceptions, prerequisites)
+        req_graph, dependencies, dep_graph_stats = self.dependency_builder.build(
+            requirements, combined_parsed.sections
+        )
+
+        # Validation including cross-doc conflict & version ambiguity checks
+        requirements, val_warnings, validation_issues = self.validator.validate_all(
+            requirements=requirements,
+            unresolved_fragments=unresolved,
+            fragment_relationships=frag_rels,
+            dependencies=dependencies,
+            policy_metadata_list=policy_meta_list,
+            parsed_doc=combined_parsed,
+        )
+        completeness = self.validator.validate_completeness(combined_parsed, requirements)
+        if any(r.review_required for r in requirements) and completeness.extraction_status == ExtractionStatus.SUCCESSFULLY_EXTRACTED:
+            completeness.extraction_status = ExtractionStatus.REVIEW_REQUIRED
+
+        graph_quality = self.graph_evaluator.evaluate(
+            context_graph=graph,
+            requirement_graph=req_graph,
+            fragments=all_fragments,
+            requirements=requirements,
+            dependencies=dependencies,
+        )
+        warnings.extend(val_warnings)
+        warnings.extend(completeness.issues)
+
+        tables = build_extracted_tables(combined_parsed, doc_name_map=doc_name_map)
+        review_count = sum(1 for r in requirements if r.review_required)
+
+        metadata = ExtractionMetadata(
+            document_name=combined_parsed.document_name,
+            file_type=combined_parsed.file_type,
+            extraction_status=completeness.extraction_status,
+            num_pages=combined_parsed.num_pages,
+            num_sections=len(combined_parsed.sections),
+            num_fragments=len(all_fragments),
+            num_requirements=len(requirements),
+            num_unresolved_fragments=len(unresolved),
+            num_review_required=review_count,
+            completeness=completeness,
+            warnings=warnings,
+            errors=[],
+        )
+
+        return ExtractionResult(
+            metadata=metadata,
+            policy_metadata=policy_meta_list[0] if policy_meta_list else None,
+            policy_metadata_list=policy_meta_list,
+            sections=combined_parsed.sections,
+            tables=tables,
+            fragments=all_fragments,
+            fragment_relationships=frag_rels,
+            requirements=requirements,
+            dependencies=dependencies,
+            unresolved_fragments=unresolved,
+            validation_issues=validation_issues,
+            document_results=doc_summaries,
+            graph_stats=graph_stats,
+            dependency_graph_stats=dep_graph_stats,
+            graph_quality_report=graph_quality,
+        )

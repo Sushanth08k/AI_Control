@@ -10,8 +10,51 @@ from .models import (
     DependencyRelationType,
     DocumentSection,
     ModalityType,
+    RelatedRequirementRef,
     RequirementDependency,
 )
+
+ACTION_SYNONYM_GROUPS = (
+    {"classify", "classified", "categorize", "categorized", "label", "labeled"},
+    {"remediate", "remediated", "resolve", "resolved", "fix", "fixed", "mitigate", "mitigated", "patch", "patched"},
+    {"review", "reviewed", "recertify", "recertified", "verify", "verified", "audit", "audited", "examine", "examined"},
+    {"retain", "retained", "archive", "archived", "store", "stored", "keep", "kept"},
+    {"encrypt", "encrypted", "protect", "protected"},
+    {"log", "logged", "record", "recorded"},
+    {"perform", "performed", "execute", "executed", "conduct", "conducted", "run"},
+    {"approve", "approved", "authorize", "authorized"},
+    {"backup", "backed", "back"},
+)
+
+
+def _actions_equivalent(a1: Optional[str], a2: Optional[str]) -> bool:
+    s1 = (a1 or "").strip().lower()
+    s2 = (a2 or "").strip().lower()
+    if not s1 or not s2:
+        return False
+    if s1 == s2:
+        return True
+    t1 = set(re.findall(r"[a-z]{3,}", s1))
+    t2 = set(re.findall(r"[a-z]{3,}", s2))
+    if t1 & t2:
+        return True
+    for grp in ACTION_SYNONYM_GROUPS:
+        if (t1 & grp) and (t2 & grp):
+            return True
+    return False
+
+
+def _normalized_scope_tokens(req: ControlRequirement) -> Set[str]:
+    text = (req.normalized_requirement_text or req.scope or req.object or "").lower()
+    scope_part = (req.scope or req.object or "").lower()
+    for m in req.terminology_mappings:
+        if m.mapping_status.value == "accepted" and m.original_term and m.suggested_canonical_term:
+            scope_part = re.sub(
+                rf"\b{re.escape(m.original_term.lower())}\b",
+                m.suggested_canonical_term.lower(),
+                scope_part,
+            )
+    return {t for t in re.findall(r"[a-zA-Z0-9]{3,}", scope_part or text) if t not in STOPWORDS}
 
 STOPWORDS = {
     "the", "a", "an", "and", "or", "of", "to", "in", "for", "on", "with", "by",
@@ -148,35 +191,68 @@ class RequirementDependencyBuilder:
                         (r2.exception or "").strip().lower(),
                         (r2.approval_requirement or "").strip().lower(),
                     )
-                    if any(sig1[1:]) and sig1 == sig2:
+                    exact_dup = any(sig1[1:]) and sig1 == sig2
+
+                    # Semantic / terminology-normalized duplicate (e.g. different phrasing across documents)
+                    norm_t1 = _normalized_scope_tokens(r1)
+                    norm_t2 = _normalized_scope_tokens(r2)
+                    norm_scope_sim = _jaccard(norm_t1, norm_t2)
+                    r1_concepts = {m.taxonomy_concept_id for m in r1.terminology_mappings if m.mapping_status.value == "accepted"}
+                    r2_concepts = {m.taxonomy_concept_id for m in r2.terminology_mappings if m.mapping_status.value == "accepted"}
+                    constraints_match = (
+                        r1.modality == r2.modality
+                        and (r1.frequency or "").lower() == (r2.frequency or "").lower()
+                        and (r1.deadline or "").lower() == (r2.deadline or "").lower()
+                        and (r1.retention_period or "").lower() == (r2.retention_period or "").lower()
+                        and (r1.condition or "").lower() == (r2.condition or "").lower()
+                        and (r1.exception or "").lower() == (r2.exception or "").lower()
+                    )
+                    semantic_dup = (
+                        constraints_match
+                        and _actions_equivalent(r1.action, r2.action)
+                        and norm_scope_sim >= 0.55
+                        and (bool(r1_concepts & r2_concepts) or norm_scope_sim >= 0.75)
+                        and ("exception" in norm_t1) == ("exception" in norm_t2)
+                    )
+
+                    if exact_dup or semantic_dup:
                         add_dep(
                             RequirementDependency(
                                 source_requirement_id=r2.requirement_id,
                                 target_requirement_id=r1.requirement_id,
                                 relationship_type=DependencyRelationType.DUPLICATES,
-                                evidence=r2.requirement_text,
+                                evidence=f"{r1.original_requirement_text or r1.requirement_text} | {r2.original_requirement_text or r2.requirement_text}",
                                 source_fragment_id=r2.source_fragments[0].fragment_id if r2.source_fragments else None,
-                                confidence=0.95,
+                                confidence=0.95 if exact_dup else 0.86,
                                 review_required=True,
-                                explanation=f"{r2.requirement_id} has identical modality, action, scope, and constraints as {r1.requirement_id}.",
+                                explanation=(
+                                    f"{r2.requirement_id} has identical modality, action, scope, and constraints as {r1.requirement_id}."
+                                    if exact_dup
+                                    else f"{r2.requirement_id} expresses the same obligation as {r1.requirement_id} using normalized terminology."
+                                ),
                             )
                         )
                         continue
 
                 # 2. CONFLICTS_WITH (emit once for i < j)
-                if i < j and (scope_sim >= 0.45 or full_sim >= 0.45):
+                norm_scope_sim = _jaccard(_normalized_scope_tokens(r1), _normalized_scope_tokens(r2))
+                effective_scope_sim = max(scope_sim, norm_scope_sim)
+                if i < j and (effective_scope_sim >= 0.45 or full_sim >= 0.45):
                     modality_conflict = (
                         (r1.modality == ModalityType.PROHIBITION and r2.modality == ModalityType.MANDATORY)
                         or (r2.modality == ModalityType.PROHIBITION and r1.modality == ModalityType.MANDATORY)
                     )
+                    r1_exc_topic = bool(re.search(r"\bexceptions?\b", (r1.scope or r1.requirement_text).lower()))
+                    r2_exc_topic = bool(re.search(r"\bexceptions?\b", (r2.scope or r2.requirement_text).lower()))
                     freq_conflict = (
                         r1.frequency
                         and r2.frequency
                         and r1.frequency.lower() != r2.frequency.lower()
                         and not r1.exception
                         and not r2.exception
-                        and (r1.action or "").lower() == (r2.action or "").lower()
-                        and scope_sim >= 0.6
+                        and (r1_exc_topic == r2_exc_topic)
+                        and _actions_equivalent(r1.action, r2.action)
+                        and effective_scope_sim >= 0.55
                     )
                     if modality_conflict or freq_conflict:
                         reason = (
@@ -331,6 +407,30 @@ class RequirementDependencyBuilder:
         rel_counts: Dict[str, int] = {}
         for d in dependencies:
             rel_counts[d.relationship_type.value] = rel_counts.get(d.relationship_type.value, 0) + 1
+            src_r = req_map.get(d.source_requirement_id)
+            tgt_r = req_map.get(d.target_requirement_id)
+            if src_r is not None:
+                src_r.related_requirements.append(
+                    RelatedRequirementRef(
+                        requirement_id=d.target_requirement_id,
+                        relationship_type=d.relationship_type,
+                        document_id=d.target_document_id,
+                        document_name=d.target_document_name,
+                        confidence=d.confidence,
+                        explanation=d.explanation,
+                    )
+                )
+            if tgt_r is not None:
+                tgt_r.related_requirements.append(
+                    RelatedRequirementRef(
+                        requirement_id=d.source_requirement_id,
+                        relationship_type=d.relationship_type,
+                        document_id=d.source_document_id,
+                        document_name=d.source_document_name,
+                        confidence=d.confidence,
+                        explanation=d.explanation,
+                    )
+                )
 
         stats = {
             "total_requirement_nodes": g.number_of_nodes(),

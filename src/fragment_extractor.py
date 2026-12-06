@@ -73,7 +73,7 @@ DEADLINE_RE = re.compile(
 CONDITION_RE = re.compile(
     r"\b(if\s+[^,.;]+|when\s+[^,.;]+|whenever\s+[^,.;]+|where\s+[^,.;]+|"
     r"in\s+the\s+event\s+(?:of|that)\s+[^,.;]+|upon\s+[^,.;]+|following\s+[^,.;]+|"
-    r"provided\s+that\s+[^,.;]+)\b",
+    r"provided\s+that\s+[^,.;]+|(?:is|are)\s+subject\s+to\s+[^.;]+)\b",
     re.IGNORECASE,
 )
 
@@ -112,6 +112,38 @@ COREF_RE = re.compile(
 )
 
 
+DESCRIPTIVE_INTRO_RE = re.compile(
+    r"^(?:this\s+(?:policy|standard|document|guideline|section)\s+"
+    r"(?:defines|describes|outlines|establishes|applies\s+to|sets\s+forth|provides\s+an?\s+overview)|"
+    r"the\s+purpose\s+of\s+this\s+(?:policy|standard|document)\s+is)\b",
+    re.IGNORECASE,
+)
+
+TABLE_HEADER_MAP = {
+    "actor": ("actor", "owner", "responsible role", "responsible", "role", "assigned to", "team", "custodian", "control owner"),
+    "frequency": ("frequency", "cadence", "schedule", "review cycle", "interval"),
+    "retention_period": ("retention", "retention period", "retention duration", "archival period"),
+    "retention_start_point": ("start point", "retention start", "commencement", "trigger"),
+    "deadline": ("deadline", "sla", "timeframe", "due", "resolution time"),
+    "condition": ("condition", "conditions", "applicability", "criteria"),
+    "exception": ("exception", "exceptions", "exemption", "exclusion"),
+    "approval_requirement": ("approval", "approver", "authorization"),
+    "evidence_requirement": ("evidence", "artifact", "proof", "audit trail"),
+    "scope": ("scope", "system", "asset", "target", "applies to", "tier", "category", "record category"),
+    "action": ("control", "requirement", "control objective", "obligation", "description", "activity", "action"),
+}
+
+
+def _map_table_header(header: str) -> Optional[str]:
+    h = re.sub(r"\s+", " ", header.strip().lower())
+    if not h:
+        return None
+    for attr, aliases in TABLE_HEADER_MAP.items():
+        if h in aliases or any(alias == h or h.startswith(alias + " ") for alias in aliases):
+            return attr
+    return None
+
+
 def _load_spacy():
     try:
         return spacy.load("en_core_web_sm")
@@ -143,6 +175,9 @@ class FragmentExtractor:
                 current_role_heading = None
                 last_section_id = block.section_id
 
+            if block.block_type == BlockType.CAPTION:
+                continue
+
             if block.block_type == BlockType.HEADING:
                 # Check if heading itself names a role
                 m_role = ACTOR_RE.search(block.text)
@@ -160,18 +195,34 @@ class FragmentExtractor:
                     current_role_heading = candidate_role
                     continue
 
-            if block.block_type != BlockType.LIST_ITEM and block.block_type != BlockType.PARAGRAPH:
+            if block.block_type not in (BlockType.LIST_ITEM, BlockType.PARAGRAPH):
                 current_role_heading = None
 
             if block.block_type == BlockType.TABLE_ROW:
-                sentences = [block.text]
-            else:
-                doc = self.nlp(block.text)
-                sentences = [s.text.strip() for s in doc.sents if s.text.strip()]
+                frag = self._analyze_table_row(
+                    block=block,
+                    document_id=document_id,
+                    document_name=parsed_doc.document_name,
+                )
+                if frag is not None:
+                    frag_counter += 1
+                    frag.fragment_id = f"frag-{frag_counter}"
+                    frag.terminology_mappings = self.normalizer.normalize_fragment(
+                        text=frag.text,
+                        candidate_terms=frag.noun_chunks,
+                        section_title=frag.section_title,
+                    )
+                    fragments.append(frag)
+                continue
+
+            doc = self.nlp(block.text)
+            sentences = [s.text.strip() for s in doc.sents if s.text.strip()]
 
             for raw_sent in sentences:
                 for sent in self._split_compound_obligations(raw_sent):
                     if len(sent) < 8:
+                        continue
+                    if DESCRIPTIVE_INTRO_RE.match(sent) and not OBLIGATION_RE.search(sent):
                         continue
                     frag = self._analyze_sentence(
                         sent=sent,
@@ -188,6 +239,9 @@ class FragmentExtractor:
                         frag_counter += 1
                         frag.fragment_id = f"frag-{frag_counter}"
                         frag.document_id = document_id
+                        frag.document_name = parsed_doc.document_name
+                        frag.section_hierarchy = list(block.section_hierarchy)
+                        frag.table_id = block.table_id
                         frag.terminology_mappings = self.normalizer.normalize_fragment(
                             text=frag.text,
                             candidate_terms=frag.noun_chunks,
@@ -196,6 +250,149 @@ class FragmentExtractor:
                         fragments.append(frag)
 
         return fragments
+
+    def _analyze_table_row(
+        self,
+        block,
+        document_id: Optional[str],
+        document_name: str,
+    ) -> Optional[RequirementFragment]:
+        """Extract a structured RequirementFragment from a parsed TABLE_ROW preserving header-value mapping."""
+        cell_attrs: Dict[str, str] = {}
+        prose_candidates: List[str] = []
+        row_header: Optional[str] = None
+
+        if block.cells:
+            for cell in block.cells:
+                val = cell.value.strip()
+                if not val:
+                    continue
+                if cell.col_index == 0 and cell.row_header:
+                    row_header = cell.row_header
+                mapped = _map_table_header(cell.header or "")
+                if mapped:
+                    if mapped == "action":
+                        prose_candidates.append(val)
+                        if mapped not in cell_attrs:
+                            cell_attrs[mapped] = val
+                    else:
+                        cell_attrs[mapped] = val
+                else:
+                    prose_candidates.append(val)
+        elif block.table_data and len(block.table_data) >= 2:
+            headers, row_vals = block.table_data[0], block.table_data[1]
+            row_header = row_vals[0] if row_vals else None
+            for i, val in enumerate(row_vals):
+                val_s = val.strip()
+                if not val_s:
+                    continue
+                hdr = headers[i] if i < len(headers) else ""
+                mapped = _map_table_header(hdr)
+                if mapped:
+                    if mapped == "action":
+                        prose_candidates.append(val_s)
+                        if mapped not in cell_attrs:
+                            cell_attrs[mapped] = val_s
+                    else:
+                        cell_attrs[mapped] = val_s
+                else:
+                    prose_candidates.append(val_s)
+
+        # Run sentence-level analysis on prose cell (if any) or full row text
+        base_frag = self._analyze_sentence(
+            sent=block.text,
+            block_id=block.block_id,
+            block_type=block.block_type,
+            section_id=block.section_id,
+            section_number=block.section_number,
+            section_title=block.section_title,
+            page=block.page,
+            order_index=block.order_index,
+        )
+        # If prose cell itself contains an explicit obligation, analyze it for cleaner action/object/scope
+        prose_frag = None
+        for cand in prose_candidates:
+            if OBLIGATION_RE.search(cand):
+                prose_frag = self._analyze_sentence(
+                    sent=cand,
+                    block_id=block.block_id,
+                    block_type=block.block_type,
+                    section_id=block.section_id,
+                    section_number=block.section_number,
+                    section_title=block.section_title,
+                    page=block.page,
+                    order_index=block.order_index,
+                )
+                if prose_frag:
+                    break
+
+        chosen = prose_frag or base_frag
+        if chosen is None and not cell_attrs:
+            return None
+
+        if chosen is None:
+            # Structured table row without modal verb (e.g. Control | Responsible Role | Frequency | Retention)
+            doc = self.nlp(block.text)
+            entities = list({e.text.strip() for e in getattr(doc, "ents", []) if e.text.strip()})
+            noun_chunks = (
+                [nc.text.strip() for nc in doc.noun_chunks if len(nc.text.strip()) > 2]
+                if doc.has_annotation("DEP")
+                else []
+            )
+            primary_attr = AttributeType.ACTION
+            if "frequency" in cell_attrs and "action" not in cell_attrs:
+                primary_attr = AttributeType.FREQUENCY
+            elif "scope" in cell_attrs and "action" not in cell_attrs:
+                primary_attr = AttributeType.SCOPE
+            chosen = RequirementFragment(
+                fragment_id="",
+                text=block.text,
+                block_id=block.block_id,
+                block_type=block.block_type,
+                section_id=block.section_id,
+                section_number=block.section_number,
+                section_title=block.section_title,
+                page=block.page,
+                order_index=block.order_index,
+                is_anchor=False,
+                is_exception="exception" in cell_attrs,
+                obligation_strength=0.0,
+                primary_attribute=primary_attr,
+                attributes={"modality": "must"},
+                entities=entities,
+                noun_chunks=noun_chunks,
+            )
+
+        # Merge explicit table-column attributes (header-mapped attributes are authoritative for their cell)
+        if not prose_frag and cell_attrs:
+            chosen.attributes.pop("object", None)
+            chosen.attributes.pop("scope", None)
+        for k, v in cell_attrs.items():
+            if k == "action" and prose_frag and prose_frag.attributes.get("action"):
+                # Keep parsed verb action and store nominal control name as object/scope if missing
+                chosen.attributes.setdefault("object", v)
+                chosen.attributes.setdefault("scope", v)
+            elif k == "action":
+                chosen.attributes["action"] = v
+                chosen.attributes["object"] = v
+                chosen.attributes["scope"] = v
+            else:
+                chosen.attributes[k] = v
+
+        # Ensure table text preserves full row context while keeping prose_frag NLP extractions
+        chosen.text = block.text
+        chosen.document_id = document_id
+        chosen.document_name = document_name
+        chosen.block_type = BlockType.TABLE_ROW
+        chosen.section_hierarchy = list(block.section_hierarchy)
+        chosen.table_id = block.table_id
+        chosen.row_index = block.row_index
+        chosen.column_headers = list(block.column_headers or (block.table_data[0] if block.table_data else []))
+        chosen.row_header = row_header
+        if "exception" in cell_attrs and not OBLIGATION_RE.search(block.text):
+            chosen.is_exception = True
+            chosen.is_anchor = False
+        return chosen
 
     @staticmethod
     def _split_compound_obligations(sent: str) -> List[str]:
@@ -320,12 +517,23 @@ class FragmentExtractor:
                     attributes["action"] = action_str
                 if scope_str:
                     attributes["scope"] = scope_str
+                    attributes["object"] = self._extract_object_head(doc, scope_str)
+            elif noun_chunks:
+                attributes.setdefault("object", noun_chunks[0])
         else:
             if ob_match:
                 attributes["action"] = sent.strip()
 
         is_exception = bool(exc_match) and not bool(ob_match)
-        starts_with_coref = bool(coref_matches) and sent.lower().startswith(coref_matches[0].lower())
+        starts_with_coref = bool(coref_matches) and (
+            sent.lower().startswith(coref_matches[0].lower())
+            or bool(
+                re.match(
+                    r"^(?:evidence|records?|approval|retention|documentation|copies)\s+(?:of|for|from)\s+(?:these|such|those|the\s+above)\b",
+                    sent.lower(),
+                )
+            )
+        )
         is_anchor = bool(ob_match) and not is_exception and not starts_with_coref
 
         # Determine primary attribute
@@ -362,6 +570,7 @@ class FragmentExtractor:
             fragment_id="",
             text=sent,
             block_id=block_id,
+            block_type=block_type,
             section_id=section_id,
             section_number=section_number,
             section_title=section_title,
@@ -505,3 +714,14 @@ class FragmentExtractor:
 
         scope = scope_parts[0] if scope_parts else None
         return action, scope
+
+    @staticmethod
+    def _extract_object_head(doc, scope_str: str) -> str:
+        """Extract a concise target object noun phrase from the dependency parse or scope string."""
+        for nc in doc.noun_chunks:
+            nc_txt = nc.text.strip().replace(" - ", "-")
+            if nc_txt.lower() in scope_str.lower().replace(" - ", "-") and len(nc_txt) >= 3:
+                # Prefer direct object / passive subject noun chunks
+                if nc.root.dep_ in ("dobj", "nsubjpass", "pobj", "attr"):
+                    return nc_txt
+        return scope_str.replace(" - ", "-")
