@@ -116,7 +116,25 @@ class CrossContextAssociator:
         uncertain_role_rels: List[FragmentRelationship] = []
         self.consolidated_anchor_ids = set()
 
+        # Pre-check table-referencing role anchors (e.g. "The Compliance Officer is responsible for ... Table 1 ...")
+        table_ref_role_anchors: Dict[str, RequirementFragment] = {}
+        table_rows_all = [f for f in raw_non_anchors if f.block_type == BlockType.TABLE_ROW]
         for role_cand in raw_anchors:
+            if not role_cand.attributes.get("actor"):
+                continue
+            m_tbl = re.search(r"\btable\s+(\d+)\b", role_cand.text, re.IGNORECASE)
+            if m_tbl and table_rows_all:
+                target_tbl_id = f"tbl-{m_tbl.group(1)}"
+                matching_rows = [r for r in table_rows_all if r.table_id == target_tbl_id]
+                if not matching_rows:
+                    matching_rows = table_rows_all
+                if matching_rows and self._is_pure_role_assignment_anchor(role_cand):
+                    self.consolidated_anchor_ids.add(role_cand.fragment_id)
+                    table_ref_role_anchors[target_tbl_id] = role_cand
+
+        for role_cand in raw_anchors:
+            if role_cand.fragment_id in self.consolidated_anchor_ids:
+                continue
             if not self._is_pure_role_assignment_anchor(role_cand):
                 continue
             rc_obj_tokens = _content_tokens(
@@ -243,6 +261,24 @@ class CrossContextAssociator:
             sim_matrix = None
 
         for frag in non_anchors:
+            if frag.block_type == BlockType.TABLE_ROW and self._is_self_contained_table_row(frag):
+                role_for_tbl = table_ref_role_anchors.get(frag.table_id or "") or (
+                    next(iter(table_ref_role_anchors.values()), None)
+                )
+                if role_for_tbl is not None:
+                    promoted_table_anchors.append(frag)
+                    associations.setdefault(frag.fragment_id, [])
+                    associations[frag.fragment_id].append(
+                        AssociationCandidate(
+                            anchor_id=frag.fragment_id,
+                            fragment_id=role_for_tbl.fragment_id,
+                            score=0.90,
+                            reasons=[f"explicit table reference to {frag.table_id or 'table'}"],
+                            relationship_type=FragmentRelationType.REFERS_TO,
+                            decision_category=AssociationDecisionCategory.EXPLICITLY_SUPPORTED,
+                        )
+                    )
+                    continue
             best_anchor: Optional[RequirementFragment] = None
             best_score = 0.0
             best_reasons: List[str] = []
@@ -310,6 +346,14 @@ class CrossContextAssociator:
 
                 # 4. Coreference hint (prefer same-document antecedent)
                 coref_matched = False
+                if (
+                    same_doc
+                    and a_idx == f_idx - 1
+                    and re.match(r"^(?:this\s+(?:requirement|rule|control)?\s*(?:applies|does\s+not\s+apply)\s+to|applies\s+to\s+)", frag.text.lower())
+                ):
+                    score += 0.45
+                    reasons.append(f"anaphoric scope/condition qualifier for {anchor.fragment_id}")
+                    coref_matched = True
                 if frag.coref_hints and a_idx < f_idx:
                     anchor_stems = {w[:5] for w in anchor_tokens if len(w) >= 4}
                     for hint in frag.coref_hints:
@@ -462,6 +506,26 @@ class CrossContextAssociator:
                 if is_table_row and self._is_self_contained_table_row(frag):
                     promoted_table_anchors.append(frag)
                 else:
+                    # If fragment is a footnote/note tied to a table_id, attach to all promoted rows of that table
+                    attached_to_table = False
+                    if frag.table_id and promoted_table_anchors:
+                        for p_row in promoted_table_anchors:
+                            if p_row.table_id == frag.table_id:
+                                associations.setdefault(p_row.fragment_id, []).append(
+                                    AssociationCandidate(
+                                        anchor_id=p_row.fragment_id,
+                                        fragment_id=frag.fragment_id,
+                                        score=0.90,
+                                        reasons=[f"table footnote/note for {frag.table_id}"],
+                                        relationship_type=FragmentRelationType.EXCEPTION_TO
+                                        if (frag.is_exception or frag.primary_attribute == AttributeType.EXCEPTION)
+                                        else FragmentRelationType.QUALIFIES,
+                                        decision_category=AssociationDecisionCategory.EXPLICITLY_SUPPORTED,
+                                    )
+                                )
+                                attached_to_table = True
+                    if attached_to_table:
+                        continue
                     unresolved.append(frag)
                     if best_anchor is not None and best_score >= 0.15:
                         relationships.append(

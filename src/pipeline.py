@@ -189,7 +189,7 @@ class ControlExtractionPipeline:
             policy_metadata_list=meta_list,
             parsed_doc=parsed_doc,
         )
-        completeness = self.validator.validate_completeness(parsed_doc, requirements)
+        completeness = self.validator.validate_completeness(parsed_doc, requirements, fragments=fragments)
         if (
             any(r.review_required for r in requirements)
             and completeness.extraction_status == ExtractionStatus.SUCCESSFULLY_EXTRACTED

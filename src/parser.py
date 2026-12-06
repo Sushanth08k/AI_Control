@@ -25,6 +25,10 @@ FOOTNOTE_RE = re.compile(
     r"^(?:(?:\*+|†|‡)\s+\S+|Note\s*[:\-]\s+.+|Footnote\s*\d*\s*[:\-]\s+.+|\[\d+\]\s+.+)$",
     re.IGNORECASE,
 )
+MODAL_GUARD_RE = re.compile(
+    r"\b(must|shall|should|may|required\s+to|expected\s+to|is\s+responsible\s+for)\b",
+    re.IGNORECASE,
+)
 
 
 def _extract_heading_info(text: str) -> Tuple[Optional[str], str]:
@@ -36,7 +40,7 @@ def _extract_heading_info(text: str) -> Tuple[Optional[str], str]:
 
 def _is_likely_heading_line(line: str) -> bool:
     s = line.strip()
-    if not s or len(s) > 120:
+    if not s or len(s) > 120 or MODAL_GUARD_RE.search(s):
         return False
     if CAPTION_RE.match(s) or FOOTNOTE_RE.match(s):
         return False
@@ -45,6 +49,46 @@ def _is_likely_heading_line(line: str) -> bool:
     if s.isupper() and len(s.split()) <= 10:
         return True
     return False
+
+
+def _flatten_multirow_headers(raw_rows: List[List[str]]) -> Tuple[List[str], int]:
+    """
+    Normalize whitespace, flatten 2-row merged headers (e.g. 'Retention' + 'Online'/'Archive'
+    -> 'Retention / Online', 'Retention / Archive'), and deduplicate remaining duplicate headers.
+    Returns (headers, data_start_index).
+    """
+    if not raw_rows:
+        return [], 0
+    row0 = [re.sub(r"\s+", " ", c).strip() for c in raw_rows[0]]
+    data_start = 1
+    if len(raw_rows) >= 2:
+        row1 = [re.sub(r"\s+", " ", c).strip() for c in raw_rows[1]]
+        is_sub_hdr = (
+            len(row1) == len(row0)
+            and row1[0] == ""
+            and any(row1[1:])
+            and all(
+                (not c) or (len(c.split()) <= 3 and not any(ch.isdigit() for ch in c))
+                for c in row1[1:]
+            )
+        )
+        if is_sub_hdr:
+            row0 = [
+                f"{h} / {sub}" if (h and sub and h.lower() != sub.lower()) else (sub or h)
+                for h, sub in zip(row0, row1)
+            ]
+            data_start = 2
+
+    seen_counts: Dict[str, int] = {}
+    unique_headers: List[str] = []
+    for h in row0:
+        if not h:
+            unique_headers.append(h)
+            continue
+        cnt = seen_counts.get(h, 0) + 1
+        seen_counts[h] = cnt
+        unique_headers.append(h if cnt == 1 else f"{h}_{cnt}")
+    return unique_headers, data_start
 
 
 def _section_hierarchy(section_stack: List[DocumentSection]) -> List[str]:
@@ -635,10 +679,10 @@ class DocumentParser:
             elif isinstance(child, CT_Tbl):
                 list_stack.clear()
                 table = Table(child, doc)
-                rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
+                rows = [[re.sub(r"\s+", " ", cell.text).strip() for cell in row.cells] for row in table.rows]
                 if not rows:
                     continue
-                headers = rows[0]
+                headers, data_start_idx = _flatten_multirow_headers(rows)
                 seen_tcs: set[Any] = set()
                 is_cont = bool(pending_caption and "cont" in pending_caption.lower()) or bool(
                     last_table_id
@@ -671,10 +715,15 @@ class DocumentParser:
                     }
                 pending_caption = None
 
-                for r_offset, row_obj in enumerate(table.rows[1:], start=1):
-                    row = [cell.text.strip() for cell in row_obj.cells]
+                prev_col0 = ""
+                for r_offset, row_obj in enumerate(table.rows[data_start_idx:], start=1):
+                    row = [re.sub(r"\s+", " ", cell.text).strip() for cell in row_obj.cells]
                     if not any(row):
                         continue
+                    if row and row[0] == "" and prev_col0:
+                        row[0] = prev_col0
+                    elif row and row[0]:
+                        prev_col0 = row[0]
                     merged_flags: List[bool] = []
                     seen_row_tcs: set[Any] = set()
                     for cell_obj in row_obj.cells:
@@ -765,11 +814,38 @@ class DocumentParser:
         last_table_id: Optional[str] = None
         pending_caption: Optional[str] = None
         last_block_was_table = False
+        para_buf: List[str] = []
+        para_start: Optional[int] = None
+
+        def flush_para(end_offset: int) -> None:
+            nonlocal order_idx, para_buf, para_start
+            if not para_buf:
+                return
+            joined = " ".join(para_buf).strip()
+            order_idx += 1
+            list_stack.clear()
+            blocks.append(
+                DocumentBlock(
+                    block_id=f"blk-{order_idx}",
+                    block_type=BlockType.PARAGRAPH,
+                    text=joined,
+                    section_id=current_section.section_id if current_section else None,
+                    section_number=current_section.number if current_section else None,
+                    section_title=current_section.title if current_section else None,
+                    section_hierarchy=_section_hierarchy(section_stack),
+                    order_index=order_idx,
+                    char_start=para_start,
+                    char_end=end_offset,
+                )
+            )
+            para_buf = []
+            para_start = None
 
         for line in lines:
             raw_len = len(line) + 1
             s = line.strip()
             if not s:
+                flush_para(char_offset)
                 table_headers = None
                 active_table_id = None
                 char_offset += raw_len
@@ -777,6 +853,7 @@ class DocumentParser:
 
             # Markdown table row
             if s.startswith("|") and s.endswith("|"):
+                flush_para(char_offset)
                 cells_raw = [c.strip() for c in s.strip("|").split("|")]
                 if all(re.match(r"^:?-+:?$", c) for c in cells_raw if c):
                     char_offset += raw_len
@@ -849,6 +926,7 @@ class DocumentParser:
                 active_table_id = None
 
             if CAPTION_RE.match(s):
+                flush_para(char_offset)
                 order_idx += 1
                 captions.append(s)
                 pending_caption = s
@@ -871,6 +949,7 @@ class DocumentParser:
                 continue
 
             if FOOTNOTE_RE.match(s):
+                flush_para(char_offset)
                 order_idx += 1
                 footnotes.append(s)
                 if last_block_was_table and last_table_id and last_table_id in table_metas:
@@ -894,10 +973,11 @@ class DocumentParser:
                 continue
 
             md_m = MD_HEADING_RE.match(s)
-            is_heading = bool(md_m) or _is_likely_heading_line(s)
+            is_heading = (bool(md_m) and not MODAL_GUARD_RE.search(s)) or _is_likely_heading_line(s)
 
-            order_idx += 1
             if is_heading:
+                flush_para(char_offset)
+                order_idx += 1
                 last_block_was_table = False
                 sec_counter += 1
                 if md_m:
@@ -940,7 +1020,15 @@ class DocumentParser:
             else:
                 last_block_was_table = False
                 is_list = bool(LIST_ITEM_RE.match(s))
-                btype = BlockType.LIST_ITEM if is_list else BlockType.PARAGRAPH
+                if not is_list:
+                    if para_start is None:
+                        para_start = char_offset
+                    para_buf.append(s)
+                    char_offset += raw_len
+                    continue
+                flush_para(char_offset)
+                order_idx += 1
+                btype = BlockType.LIST_ITEM
                 list_lvl = None
                 parent_blk_id = None
                 if is_list:
@@ -971,6 +1059,7 @@ class DocumentParser:
 
             char_offset += raw_len
 
+        flush_para(char_offset)
         return ParsedDocument(
             document_name=filename,
             file_type=file_type,

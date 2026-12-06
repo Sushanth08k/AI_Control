@@ -119,6 +119,11 @@ class RequirementReconstructor:
                 supp = frag_map.get(cand.fragment_id)
                 if not supp:
                     continue
+                if modality == ModalityType.UNKNOWN and supp.attributes.get("modality") in ("must", "should", "may", "must_not"):
+                    try:
+                        modality = ModalityType(supp.attributes["modality"])
+                    except ValueError:
+                        pass
                 scores.append(cand.score)
                 supp_doc_name = (
                     supp.document_name
@@ -150,7 +155,10 @@ class RequirementReconstructor:
                     review_reasons.extend(cand.contradictory_signals)
 
                 # Attach compatible attributes without overwriting conflicts
+                is_cond_or_exc = supp.is_exception or supp.primary_attribute.value in ("condition", "exception")
                 for key in SINGLE_ATTR_KEYS:
+                    if is_cond_or_exc and key in ("object", "scope", "action", "actor"):
+                        continue
                     val = supp.attributes.get(key)
                     if not val:
                         continue
@@ -214,7 +222,7 @@ class RequirementReconstructor:
                     + 0.20 * action_conf
                     + 0.15 * scope_conf
                     + 0.10 * cond_conf,
-                    1.0,
+                    0.80 if attrs["actor"] is None else 1.0,
                 ),
                 3,
             )
@@ -231,12 +239,58 @@ class RequirementReconstructor:
                 overall=calibrated_conf,
             )
 
+            # Coreference fallback: inherit actor & object context from previous requirement in same section
+            if (
+                attrs["actor"] is None
+                and requirements
+                and anchor.coref_hints
+                and anchor.section_id
+                and any(s.section == (anchor.section_number or anchor.section_id) for s in requirements[-1].source_fragments)
+                and requirements[-1].actor
+            ):
+                prev_req = requirements[-1]
+                attrs["actor"] = prev_req.actor
+                review_reasons.append(f"actor inherited from {prev_req.requirement_id}")
+                self._add_attribute_provenance(
+                    attribute_provenance,
+                    "actor",
+                    frag_map.get(prev_req.source_fragments[0].fragment_id, anchor),
+                    prev_req.source_fragments[0].document_name,
+                )
+                if prev_req.source_fragments and prev_req.source_fragments[0].fragment_id not in {s.fragment_id for s in source_refs}:
+                    source_refs.append(prev_req.source_fragments[0])
+                explanation_parts.append(f"actor inherited from {prev_req.requirement_id}")
+                if re.match(r"^the\s+results?\b", (attrs.get("scope") or "").lower()) and prev_req.scope:
+                    attrs["scope"] = f"{prev_req.scope.lower()} review results"
+                    attrs["object"] = attrs["scope"]
+
+            # Build structured retention_periods dict from attribute_cells (e.g. {"online": "12 months", "archive": "7 years"})
+            retention_periods: Dict[str, str] = {}
+            for cell in anchor.attribute_cells.get("retention_period", []):
+                hdr = cell.header or ""
+                key_lbl = hdr.split("/")[-1].strip().lower() if "/" in hdr else hdr.strip().lower()
+                if key_lbl and cell.value:
+                    retention_periods[key_lbl] = cell.value
+
+            # Build readable requirement_text for structured table rows without mutating original_requirement_text
+            if anchor.block_type and anchor.block_type.value == "table_row" and retention_periods and (attrs.get("scope") or attrs.get("object")):
+                subj = attrs.get("scope") or attrs.get("object")
+                mod_verb = "must be" if modality == ModalityType.MANDATORY else "should be"
+                ret_str = " and ".join(f"{v} {k}" for k, v in retention_periods.items())
+                req_text = f"{subj} {mod_verb} retained {ret_str}."
+                if attrs.get("actor"):
+                    req_text = f"{req_text.rstrip('.')}. Actor: {attrs['actor']}."
+                if attrs.get("exception"):
+                    req_text = f"{req_text.rstrip('.')}. Exception: {attrs['exception'].rstrip('.')}."
+                norm_text = self._build_normalized_text(req_text, term_mappings)
+
             # Deduplicate review_reasons while preserving order
             dedup_reasons = list(dict.fromkeys(review_reasons))
 
             requirements.append(
                 ControlRequirement(
                     requirement_id=req_id,
+                    clause_id=anchor.clause_id,
                     requirement_text=req_text,
                     original_requirement_text=anchor.text,
                     normalized_requirement_text=norm_text,
@@ -248,6 +302,7 @@ class RequirementReconstructor:
                     frequency=attrs["frequency"],
                     time_period=attrs["time_period"],
                     retention_period=attrs["retention_period"],
+                    retention_periods=retention_periods,
                     retention_start_point=attrs["retention_start_point"],
                     condition=attrs["condition"],
                     conditions=conditions_list,
@@ -375,9 +430,9 @@ class RequirementReconstructor:
         if attrs.get("deadline") and attrs["deadline"].lower() not in lower_anchor:
             parts.append(f"Deadline: {attrs['deadline']}")
         if attrs.get("condition") and attrs["condition"].lower() not in lower_anchor:
-            parts.append(f"Condition: {attrs['condition']}")
+            parts.append(f"Condition: {attrs['condition'].rstrip('.')}")
         if attrs.get("exception") and attrs["exception"].lower() not in lower_anchor:
-            parts.append(f"Exception: {attrs['exception']}")
+            parts.append(f"Exception: {attrs['exception'].rstrip('.')}")
 
         if len(parts) == 1:
             return anchor_text

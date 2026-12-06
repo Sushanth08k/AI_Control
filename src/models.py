@@ -137,6 +137,7 @@ class RequirementFragment(BaseModel):
     fragment_id: str
     document_id: Optional[str] = None
     document_name: Optional[str] = None
+    clause_id: Optional[str] = None
     text: str
     block_id: str
     block_type: Optional[BlockType] = None
@@ -177,6 +178,7 @@ class ModalityType(str, Enum):
     RECOMMENDED = "should"
     OPTIONAL = "may"
     PROHIBITION = "must_not"
+    UNKNOWN = "unknown"
 
 
 class ConfidenceBreakdown(BaseModel):
@@ -308,6 +310,7 @@ class ValidationIssue(BaseModel):
 
 class ControlRequirement(BaseModel):
     requirement_id: str
+    clause_id: Optional[str] = None
     requirement_text: str
     original_requirement_text: Optional[str] = None
     normalized_requirement_text: Optional[str] = None
@@ -319,6 +322,7 @@ class ControlRequirement(BaseModel):
     frequency: Optional[str] = None
     time_period: Optional[str] = None
     retention_period: Optional[str] = None
+    retention_periods: Dict[str, str] = Field(default_factory=dict)
     retention_start_point: Optional[str] = None
     condition: Optional[str] = None
     conditions: List[str] = Field(default_factory=list)

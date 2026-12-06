@@ -1,0 +1,8 @@
+ACCESS MANAGEMENT NOTES
+
+5.1.2 Privileged access must be reviewed by the IT Security Team
+every quarter. The results must be retained for seven years.
+
+5.1.3 Emergency access must be approved by the CISO before it is
+granted.
+Break-glass accounts are exempt from this approval.

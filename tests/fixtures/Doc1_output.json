@@ -1,0 +1,1019 @@
+{
+  "metadata": {
+    "document_name": "Doc1 Access Notes.txt",
+    "file_type": "txt",
+    "extraction_status": "review_required",
+    "num_pages": null,
+    "num_sections": 1,
+    "num_fragments": 4,
+    "num_requirements": 3,
+    "num_unresolved_fragments": 0,
+    "num_review_required": 1,
+    "completeness": {
+      "pages_total": null,
+      "pages_processed": 1,
+      "sections_identified": 1,
+      "paragraphs_extracted": 2,
+      "tables_extracted": 0,
+      "lists_extracted": 0,
+      "total_blocks": 3,
+      "accounted_blocks": 3,
+      "extraction_status": "review_required",
+      "issues": []
+    },
+    "warnings": [],
+    "errors": []
+  },
+  "policy_metadata": {
+    "document_id": "DOC-AC9A8F41",
+    "document_name": "Doc1 Access Notes.txt",
+    "policy_name": "ACCESS MANAGEMENT NOTES",
+    "policy_type": null,
+    "policy_category": "Security",
+    "department": null,
+    "version": null,
+    "effective_date": null,
+    "expiry_date": null,
+    "applicable_scope": null,
+    "document_status": "active",
+    "original_document_reference": "tests\\fixtures\\Doc1 Access Notes.txt",
+    "upload_timestamp": "2026-12-06T14:20:27.791800+00:00",
+    "previous_version_document_id": null,
+    "metadata_extraction_confidence": 0.2,
+    "metadata_source": "automatically_extracted",
+    "missing_fields": [
+      "policy_type",
+      "department",
+      "version",
+      "effective_date"
+    ],
+    "review_required": true
+  },
+  "policy_metadata_list": [
+    {
+      "document_id": "DOC-AC9A8F41",
+      "document_name": "Doc1 Access Notes.txt",
+      "policy_name": "ACCESS MANAGEMENT NOTES",
+      "policy_type": null,
+      "policy_category": "Security",
+      "department": null,
+      "version": null,
+      "effective_date": null,
+      "expiry_date": null,
+      "applicable_scope": null,
+      "document_status": "active",
+      "original_document_reference": "tests\\fixtures\\Doc1 Access Notes.txt",
+      "upload_timestamp": "2026-12-06T14:20:27.791800+00:00",
+      "previous_version_document_id": null,
+      "metadata_extraction_confidence": 0.2,
+      "metadata_source": "automatically_extracted",
+      "missing_fields": [
+        "policy_type",
+        "department",
+        "version",
+        "effective_date"
+      ],
+      "review_required": true
+    }
+  ],
+  "sections": [
+    {
+      "section_id": "sec-1",
+      "title": "ACCESS MANAGEMENT NOTES",
+      "level": 1,
+      "number": "1",
+      "parent_id": null,
+      "page_start": null,
+      "page_end": null
+    }
+  ],
+  "tables": [],
+  "fragments": [
+    {
+      "fragment_id": "frag-1",
+      "document_id": "DOC-AC9A8F41",
+      "document_name": "Doc1 Access Notes.txt",
+      "clause_id": "5.1.2",
+      "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+      "block_id": "blk-2",
+      "block_type": "paragraph",
+      "section_id": "sec-1",
+      "section_number": "1",
+      "section_title": "ACCESS MANAGEMENT NOTES",
+      "section_hierarchy": [
+        "1. ACCESS MANAGEMENT NOTES"
+      ],
+      "page": null,
+      "order_index": 2,
+      "table_id": null,
+      "row_index": null,
+      "col_index": null,
+      "column_headers": [],
+      "row_header": null,
+      "attribute_cells": {},
+      "extraction_method": "hybrid_nlp",
+      "is_anchor": true,
+      "is_exception": false,
+      "obligation_strength": 1.0,
+      "primary_attribute": "action_and_scope",
+      "attributes": {
+        "modality": "must",
+        "frequency": "every quarter",
+        "actor": "IT Security Team",
+        "action": "reviewed",
+        "scope": "Privileged access",
+        "object": "Privileged access"
+      },
+      "entities": [],
+      "noun_chunks": [
+        "Privileged access",
+        "the IT Security Team"
+      ],
+      "references": [],
+      "coref_hints": [],
+      "terminology_mappings": []
+    },
+    {
+      "fragment_id": "frag-2",
+      "document_id": "DOC-AC9A8F41",
+      "document_name": "Doc1 Access Notes.txt",
+      "clause_id": null,
+      "text": "The results must be retained for seven years.",
+      "block_id": "blk-2",
+      "block_type": "paragraph",
+      "section_id": "sec-1",
+      "section_number": "1",
+      "section_title": "ACCESS MANAGEMENT NOTES",
+      "section_hierarchy": [
+        "1. ACCESS MANAGEMENT NOTES"
+      ],
+      "page": null,
+      "order_index": 2,
+      "table_id": null,
+      "row_index": null,
+      "col_index": null,
+      "column_headers": [],
+      "row_header": null,
+      "attribute_cells": {},
+      "extraction_method": "hybrid_nlp",
+      "is_anchor": true,
+      "is_exception": false,
+      "obligation_strength": 1.0,
+      "primary_attribute": "action_and_scope",
+      "attributes": {
+        "modality": "must",
+        "retention_period": "retained for seven years",
+        "action": "retained",
+        "scope": "The results",
+        "object": "The results"
+      },
+      "entities": [
+        "seven years"
+      ],
+      "noun_chunks": [
+        "The results",
+        "seven years"
+      ],
+      "references": [],
+      "coref_hints": [
+        "The results"
+      ],
+      "terminology_mappings": []
+    },
+    {
+      "fragment_id": "frag-3",
+      "document_id": "DOC-AC9A8F41",
+      "document_name": "Doc1 Access Notes.txt",
+      "clause_id": "5.1.3",
+      "text": "Emergency access must be approved by the CISO before it is granted.",
+      "block_id": "blk-3",
+      "block_type": "paragraph",
+      "section_id": "sec-1",
+      "section_number": "1",
+      "section_title": "ACCESS MANAGEMENT NOTES",
+      "section_hierarchy": [
+        "1. ACCESS MANAGEMENT NOTES"
+      ],
+      "page": null,
+      "order_index": 3,
+      "table_id": null,
+      "row_index": null,
+      "col_index": null,
+      "column_headers": [],
+      "row_header": null,
+      "attribute_cells": {},
+      "extraction_method": "hybrid_nlp",
+      "is_anchor": true,
+      "is_exception": false,
+      "obligation_strength": 1.0,
+      "primary_attribute": "action_and_scope",
+      "attributes": {
+        "modality": "must",
+        "approval_requirement": "must be approved by the CISO before it is granted",
+        "dependency": "before it is granted",
+        "action": "approved",
+        "scope": "Emergency access",
+        "object": "Emergency access"
+      },
+      "entities": [],
+      "noun_chunks": [
+        "Emergency access",
+        "the CISO"
+      ],
+      "references": [],
+      "coref_hints": [],
+      "terminology_mappings": []
+    },
+    {
+      "fragment_id": "frag-4",
+      "document_id": "DOC-AC9A8F41",
+      "document_name": "Doc1 Access Notes.txt",
+      "clause_id": null,
+      "text": "Break-glass accounts are exempt from this approval.",
+      "block_id": "blk-3",
+      "block_type": "paragraph",
+      "section_id": "sec-1",
+      "section_number": "1",
+      "section_title": "ACCESS MANAGEMENT NOTES",
+      "section_hierarchy": [
+        "1. ACCESS MANAGEMENT NOTES"
+      ],
+      "page": null,
+      "order_index": 3,
+      "table_id": null,
+      "row_index": null,
+      "col_index": null,
+      "column_headers": [],
+      "row_header": null,
+      "attribute_cells": {},
+      "extraction_method": "hybrid_nlp",
+      "is_anchor": false,
+      "is_exception": true,
+      "obligation_strength": 0.0,
+      "primary_attribute": "exception",
+      "attributes": {
+        "modality": "unknown",
+        "exception": "Break-glass accounts are exempt from this approval.",
+        "object": "Break-glass accounts"
+      },
+      "entities": [],
+      "noun_chunks": [
+        "Break-glass accounts",
+        "this approval"
+      ],
+      "references": [],
+      "coref_hints": [],
+      "terminology_mappings": []
+    }
+  ],
+  "fragment_relationships": [
+    {
+      "source_fragment_id": "frag-4",
+      "target_fragment_id": "frag-3",
+      "relationship_type": "EXCEPTION_TO",
+      "decision_category": "contextually_supported",
+      "supporting_signals": [
+        "same section (1)",
+        "adjacent exception qualifying preceding anchor in same section"
+      ],
+      "contradictory_signals": [],
+      "confidence": 0.5,
+      "source_document_id": "DOC-AC9A8F41",
+      "target_document_id": "DOC-AC9A8F41",
+      "source_reference": {
+        "fragment_id": "frag-4",
+        "text": "Break-glass accounts are exempt from this approval.",
+        "page": null,
+        "section": "1",
+        "section_title": "ACCESS MANAGEMENT NOTES",
+        "section_hierarchy": [
+          "1. ACCESS MANAGEMENT NOTES"
+        ],
+        "document_id": "DOC-AC9A8F41",
+        "document_name": "Doc1 Access Notes.txt",
+        "block_id": "blk-3",
+        "table_id": null,
+        "row_index": null,
+        "col_index": null,
+        "column_header": null,
+        "extraction_method": "hybrid_nlp",
+        "attribute": "exception"
+      },
+      "target_reference": {
+        "fragment_id": "frag-3",
+        "text": "Emergency access must be approved by the CISO before it is granted.",
+        "page": null,
+        "section": "1",
+        "section_title": "ACCESS MANAGEMENT NOTES",
+        "section_hierarchy": [
+          "1. ACCESS MANAGEMENT NOTES"
+        ],
+        "document_id": "DOC-AC9A8F41",
+        "document_name": "Doc1 Access Notes.txt",
+        "block_id": "blk-3",
+        "table_id": null,
+        "row_index": null,
+        "col_index": null,
+        "column_header": null,
+        "extraction_method": "hybrid_nlp",
+        "attribute": "action_and_scope"
+      },
+      "review_required": false,
+      "resolved": true,
+      "explanation": "frag-4 -[EXCEPTION_TO]-> frag-3: same section (1), adjacent exception qualifying preceding anchor in same section."
+    }
+  ],
+  "requirements": [
+    {
+      "requirement_id": "REQ-001",
+      "clause_id": "5.1.2",
+      "requirement_text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+      "original_requirement_text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+      "normalized_requirement_text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+      "modality": "must",
+      "action": "reviewed",
+      "actor": "IT Security Team",
+      "object": "Privileged access",
+      "scope": "Privileged access",
+      "frequency": "every quarter",
+      "time_period": null,
+      "retention_period": null,
+      "retention_start_point": null,
+      "condition": null,
+      "conditions": [],
+      "deadline": null,
+      "exception": null,
+      "exceptions": [],
+      "approval_requirement": null,
+      "evidence_requirement": null,
+      "dependency": null,
+      "purpose": null,
+      "terminology_mappings": [],
+      "confidence": 0.945,
+      "confidence_breakdown": {
+        "text_extraction": 1.0,
+        "table_extraction": 1.0,
+        "actor_identification": 0.9,
+        "action_identification": 0.9,
+        "scope_identification": 0.9,
+        "frequency_identification": 0.9,
+        "requirement_classification": 1.0,
+        "condition_association": 1.0,
+        "exception_classification": 1.0,
+        "overall": 0.945
+      },
+      "review_required": false,
+      "review_reasons": [],
+      "source_fragments": [
+        {
+          "fragment_id": "frag-1",
+          "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+          "page": null,
+          "section": "1",
+          "section_title": "ACCESS MANAGEMENT NOTES",
+          "section_hierarchy": [
+            "1. ACCESS MANAGEMENT NOTES"
+          ],
+          "document_id": "DOC-AC9A8F41",
+          "document_name": "Doc1 Access Notes.txt",
+          "block_id": "blk-2",
+          "table_id": null,
+          "row_index": null,
+          "col_index": null,
+          "column_header": null,
+          "extraction_method": "hybrid_nlp",
+          "attribute": "action_and_scope"
+        }
+      ],
+      "attribute_provenance": {
+        "action": [
+          {
+            "fragment_id": "frag-1",
+            "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "action"
+          }
+        ],
+        "actor": [
+          {
+            "fragment_id": "frag-1",
+            "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "actor"
+          }
+        ],
+        "object": [
+          {
+            "fragment_id": "frag-1",
+            "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "object"
+          }
+        ],
+        "scope": [
+          {
+            "fragment_id": "frag-1",
+            "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "scope"
+          }
+        ],
+        "frequency": [
+          {
+            "fragment_id": "frag-1",
+            "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "frequency"
+          }
+        ]
+      },
+      "related_requirements": [],
+      "contradictions": [],
+      "document_ids": [
+        "DOC-AC9A8F41"
+      ],
+      "document_names": [
+        "Doc1 Access Notes.txt"
+      ],
+      "section_hierarchy": [
+        "1. ACCESS MANAGEMENT NOTES"
+      ],
+      "association_explanation": "Single-fragment requirement; no cross-section associations needed."
+    },
+    {
+      "requirement_id": "REQ-002",
+      "clause_id": null,
+      "requirement_text": "The results must be retained for seven years.",
+      "original_requirement_text": "The results must be retained for seven years.",
+      "normalized_requirement_text": "The results must be retained for seven years.",
+      "modality": "must",
+      "action": "retained",
+      "actor": "IT Security Team",
+      "object": "privileged access review results",
+      "scope": "privileged access review results",
+      "frequency": null,
+      "time_period": null,
+      "retention_period": "retained for seven years",
+      "retention_start_point": null,
+      "condition": null,
+      "conditions": [],
+      "deadline": null,
+      "exception": null,
+      "exceptions": [],
+      "approval_requirement": null,
+      "evidence_requirement": null,
+      "dependency": null,
+      "purpose": null,
+      "terminology_mappings": [],
+      "confidence": 0.8,
+      "confidence_breakdown": {
+        "text_extraction": 1.0,
+        "table_extraction": 1.0,
+        "actor_identification": 0.4,
+        "action_identification": 0.9,
+        "scope_identification": 0.9,
+        "frequency_identification": 0.5,
+        "requirement_classification": 1.0,
+        "condition_association": 1.0,
+        "exception_classification": 1.0,
+        "overall": 0.8
+      },
+      "review_required": true,
+      "review_reasons": [
+        "actor inherited from REQ-001"
+      ],
+      "source_fragments": [
+        {
+          "fragment_id": "frag-2",
+          "text": "The results must be retained for seven years.",
+          "page": null,
+          "section": "1",
+          "section_title": "ACCESS MANAGEMENT NOTES",
+          "section_hierarchy": [
+            "1. ACCESS MANAGEMENT NOTES"
+          ],
+          "document_id": "DOC-AC9A8F41",
+          "document_name": "Doc1 Access Notes.txt",
+          "block_id": "blk-2",
+          "table_id": null,
+          "row_index": null,
+          "col_index": null,
+          "column_header": null,
+          "extraction_method": "hybrid_nlp",
+          "attribute": "action_and_scope"
+        },
+        {
+          "fragment_id": "frag-1",
+          "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+          "page": null,
+          "section": "1",
+          "section_title": "ACCESS MANAGEMENT NOTES",
+          "section_hierarchy": [
+            "1. ACCESS MANAGEMENT NOTES"
+          ],
+          "document_id": "DOC-AC9A8F41",
+          "document_name": "Doc1 Access Notes.txt",
+          "block_id": "blk-2",
+          "table_id": null,
+          "row_index": null,
+          "col_index": null,
+          "column_header": null,
+          "extraction_method": "hybrid_nlp",
+          "attribute": "action_and_scope"
+        }
+      ],
+      "attribute_provenance": {
+        "action": [
+          {
+            "fragment_id": "frag-2",
+            "text": "The results must be retained for seven years.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "action"
+          }
+        ],
+        "object": [
+          {
+            "fragment_id": "frag-2",
+            "text": "The results must be retained for seven years.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "object"
+          }
+        ],
+        "scope": [
+          {
+            "fragment_id": "frag-2",
+            "text": "The results must be retained for seven years.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "scope"
+          }
+        ],
+        "retention_period": [
+          {
+            "fragment_id": "frag-2",
+            "text": "The results must be retained for seven years.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "retention_period"
+          }
+        ],
+        "actor": [
+          {
+            "fragment_id": "frag-1",
+            "text": "Privileged access must be reviewed by the IT Security Team every quarter.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-2",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "actor"
+          }
+        ]
+      },
+      "related_requirements": [],
+      "contradictions": [],
+      "document_ids": [
+        "DOC-AC9A8F41"
+      ],
+      "document_names": [
+        "Doc1 Access Notes.txt"
+      ],
+      "section_hierarchy": [
+        "1. ACCESS MANAGEMENT NOTES"
+      ],
+      "association_explanation": "Single-fragment requirement; no cross-section associations needed."
+    },
+    {
+      "requirement_id": "REQ-003",
+      "clause_id": "5.1.3",
+      "requirement_text": "Emergency access must be approved by the CISO before it is granted. Exception: Break-glass accounts are exempt from this approval.",
+      "original_requirement_text": "Emergency access must be approved by the CISO before it is granted.",
+      "normalized_requirement_text": "Emergency access must be approved by the CISO before it is granted. Exception: Break-glass accounts are exempt from this approval.",
+      "modality": "must",
+      "action": "approved",
+      "actor": null,
+      "object": "Emergency access",
+      "scope": "Emergency access",
+      "frequency": null,
+      "time_period": null,
+      "retention_period": null,
+      "retention_start_point": null,
+      "condition": null,
+      "conditions": [],
+      "deadline": null,
+      "exception": "Break-glass accounts are exempt from this approval.",
+      "exceptions": [
+        "Break-glass accounts are exempt from this approval."
+      ],
+      "approval_requirement": "must be approved by the CISO before it is granted",
+      "evidence_requirement": null,
+      "dependency": "before it is granted",
+      "purpose": null,
+      "terminology_mappings": [],
+      "confidence": 0.708,
+      "confidence_breakdown": {
+        "text_extraction": 1.0,
+        "table_extraction": 1.0,
+        "actor_identification": 0.4,
+        "action_identification": 0.9,
+        "scope_identification": 0.9,
+        "frequency_identification": 0.5,
+        "requirement_classification": 1.0,
+        "condition_association": 0.5,
+        "exception_classification": 0.9,
+        "overall": 0.708
+      },
+      "review_required": false,
+      "review_reasons": [],
+      "source_fragments": [
+        {
+          "fragment_id": "frag-3",
+          "text": "Emergency access must be approved by the CISO before it is granted.",
+          "page": null,
+          "section": "1",
+          "section_title": "ACCESS MANAGEMENT NOTES",
+          "section_hierarchy": [
+            "1. ACCESS MANAGEMENT NOTES"
+          ],
+          "document_id": "DOC-AC9A8F41",
+          "document_name": "Doc1 Access Notes.txt",
+          "block_id": "blk-3",
+          "table_id": null,
+          "row_index": null,
+          "col_index": null,
+          "column_header": null,
+          "extraction_method": "hybrid_nlp",
+          "attribute": "action_and_scope"
+        },
+        {
+          "fragment_id": "frag-4",
+          "text": "Break-glass accounts are exempt from this approval.",
+          "page": null,
+          "section": "1",
+          "section_title": "ACCESS MANAGEMENT NOTES",
+          "section_hierarchy": [
+            "1. ACCESS MANAGEMENT NOTES"
+          ],
+          "document_id": "DOC-AC9A8F41",
+          "document_name": "Doc1 Access Notes.txt",
+          "block_id": "blk-3",
+          "table_id": null,
+          "row_index": null,
+          "col_index": null,
+          "column_header": null,
+          "extraction_method": "hybrid_nlp",
+          "attribute": "exception"
+        }
+      ],
+      "attribute_provenance": {
+        "action": [
+          {
+            "fragment_id": "frag-3",
+            "text": "Emergency access must be approved by the CISO before it is granted.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-3",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "action"
+          }
+        ],
+        "object": [
+          {
+            "fragment_id": "frag-3",
+            "text": "Emergency access must be approved by the CISO before it is granted.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-3",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "object"
+          }
+        ],
+        "scope": [
+          {
+            "fragment_id": "frag-3",
+            "text": "Emergency access must be approved by the CISO before it is granted.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-3",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "scope"
+          }
+        ],
+        "approval_requirement": [
+          {
+            "fragment_id": "frag-3",
+            "text": "Emergency access must be approved by the CISO before it is granted.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-3",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "approval_requirement"
+          }
+        ],
+        "dependency": [
+          {
+            "fragment_id": "frag-3",
+            "text": "Emergency access must be approved by the CISO before it is granted.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-3",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "dependency"
+          }
+        ],
+        "exception": [
+          {
+            "fragment_id": "frag-4",
+            "text": "Break-glass accounts are exempt from this approval.",
+            "page": null,
+            "section": "1",
+            "section_title": "ACCESS MANAGEMENT NOTES",
+            "section_hierarchy": [
+              "1. ACCESS MANAGEMENT NOTES"
+            ],
+            "document_id": "DOC-AC9A8F41",
+            "document_name": "Doc1 Access Notes.txt",
+            "block_id": "blk-3",
+            "table_id": null,
+            "row_index": null,
+            "col_index": null,
+            "column_header": null,
+            "extraction_method": "hybrid_nlp",
+            "attribute": "exception"
+          }
+        ]
+      },
+      "related_requirements": [],
+      "contradictions": [],
+      "document_ids": [
+        "DOC-AC9A8F41"
+      ],
+      "document_names": [
+        "Doc1 Access Notes.txt"
+      ],
+      "section_hierarchy": [
+        "1. ACCESS MANAGEMENT NOTES"
+      ],
+      "association_explanation": "Fragment frag-4 (EXCEPTION_TO, section 1) associated via same section (1), adjacent exception qualifying preceding anchor in same section."
+    }
+  ],
+  "dependencies": [],
+  "unresolved_fragments": [],
+  "validation_issues": [],
+  "document_results": [
+    {
+      "document_id": "DOC-AC9A8F41",
+      "document_name": "Doc1 Access Notes.txt",
+      "version": null,
+      "document_status": "active",
+      "num_sections": 1,
+      "num_fragments": 4,
+      "num_single_doc_requirements": 3
+    }
+  ],
+  "graph_stats": {
+    "total_nodes": 7,
+    "total_edges": 10,
+    "node_types": {
+      "section": 1,
+      "fragment": 4,
+      "actor": 1,
+      "entity": 1
+    },
+    "edge_types": {
+      "BELONGS_TO_SECTION": 4,
+      "SPECIFIES_ACTOR": 1,
+      "PRECEDES": 3,
+      "MENTIONS_ENTITY": 1,
+      "EXCEPTION_TO": 1
+    }
+  },
+  "dependency_graph_stats": {
+    "total_requirement_nodes": 3,
+    "total_dependency_edges": 0,
+    "relationship_counts": {},
+    "review_required_dependencies": 0
+  },
+  "graph_quality_report": {
+    "ground_truth_available": false,
+    "context_graph": {
+      "graph_name": "Context Graph",
+      "num_nodes": 7,
+      "num_edges": 10,
+      "ground_truth_available": false,
+      "precision": null,
+      "recall": null,
+      "f1_score": null,
+      "incorrect_relationships_count": null,
+      "incorrect_relationships_pct": null,
+      "missing_relationships_count": null,
+      "redundant_edges_count": 0,
+      "legitimate_multipath_count": 0,
+      "provenance_completeness": 1.0,
+      "relationship_errors": [],
+      "missing_connections": [],
+      "incorrect_connections": []
+    },
+    "requirement_graph": {
+      "graph_name": "Requirement Graph",
+      "num_nodes": 3,
+      "num_edges": 0,
+      "ground_truth_available": false,
+      "precision": null,
+      "recall": null,
+      "f1_score": null,
+      "incorrect_relationships_count": null,
+      "incorrect_relationships_pct": null,
+      "missing_relationships_count": null,
+      "redundant_edges_count": 0,
+      "legitimate_multipath_count": 0,
+      "provenance_completeness": 1.0,
+      "relationship_errors": [],
+      "missing_connections": [],
+      "incorrect_connections": []
+    },
+    "retrieval_metrics": {
+      "k": 5,
+      "precision_at_k": null,
+      "recall_at_k": null,
+      "mrr": null
+    },
+    "limitations": [
+      "No ground-truth edge annotations supplied; precision, recall, and F1 are omitted (null)."
+    ]
+  }
+}

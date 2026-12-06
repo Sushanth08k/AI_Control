@@ -66,6 +66,12 @@ STOPWORDS = {
     "pol", "exc", "req", "001", "002", "003", "004", "005", "006",
 }
 
+GENERIC_POLICY_TOKENS = {
+    "access", "exception", "exceptions", "requirement", "requirements", "policy",
+    "policies", "control", "controls", "data", "system", "systems", "record", "records",
+    "account", "accounts", "retained", "retain", "years", "months", "days",
+}
+
 EXCEPTION_META_TERMS = {
     "exception", "exceptions", "approved", "approve", "emergency", "bypass",
     "excluded", "exempt", "temporarily", "normal", "cycle",
@@ -375,9 +381,20 @@ class RequirementDependencyBuilder:
                     )
 
                 # 4. CONSTRAINS: r1 is a legal hold / prohibition / approval gate constraining r2
-                if LEGAL_HOLD_OR_CONSTRAINT_RE.search(r1.requirement_text) and len(shared_domain) >= 2:
+                # Require >= 2 specific non-generic shared domain tokens AND shared object/scope or actor
+                r1_obj_actor = (_tokens(r1.object or r1.scope or "") | _tokens(r1.actor or "")) - GENERIC_POLICY_TOKENS
+                r2_obj_actor = (_tokens(r2.object or r2.scope or "") | _tokens(r2.actor or "")) - GENERIC_POLICY_TOKENS
+                specific_shared = shared_domain - GENERIC_POLICY_TOKENS
+                has_entity_link = bool(r1_obj_actor & r2_obj_actor)
+                same_doc_sec = bool(
+                    {(s.document_id, s.section) for s in r1.source_fragments if s.section}
+                    & {(s.document_id, s.section) for s in r2.source_fragments if s.section}
+                )
+                if LEGAL_HOLD_OR_CONSTRAINT_RE.search(r1.requirement_text) and len(specific_shared) >= 2 and (has_entity_link or same_doc_sec):
                     if not LEGAL_HOLD_OR_CONSTRAINT_RE.search(r2.requirement_text):
-                        conf = round(min(0.55 + 0.1 * len(shared_domain), 0.90), 3)
+                        conf = round(min(0.55 + 0.1 * len(specific_shared), 0.90), 3)
+                        if not has_entity_link:
+                            conf = min(conf, 0.55)
                         add_dep(
                             RequirementDependency(
                                 source_requirement_id=r1.requirement_id,
@@ -387,7 +404,7 @@ class RequirementDependencyBuilder:
                                 source_fragment_id=r1_src_frag,
                                 confidence=conf,
                                 review_required=conf < 0.65,
-                                explanation=f"{r1.requirement_id} imposes a hold/constraint affecting {r2.requirement_id} ({', '.join(sorted(list(shared_domain))[:4])}).",
+                                explanation=f"{r1.requirement_id} imposes a hold/constraint affecting {r2.requirement_id} ({', '.join(sorted(list(specific_shared))[:4])}).",
                             )
                         )
 

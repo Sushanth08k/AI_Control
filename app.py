@@ -153,7 +153,7 @@ def render_stage1() -> None:
                             f"Attr: `{src.attribute}`): \"{src.text}\""
                         )
                     if req.attribute_provenance:
-                        with st.expander("Attribute-Level Provenance", expanded=False):
+                        if st.checkbox("Show Attribute-Level Provenance", key=f"prov_{req.requirement_id}"):
                             for attr_name, refs in req.attribute_provenance.items():
                                 ref_desc = "; ".join(
                                     f"{r.fragment_id} (Doc: {r.document_name}, Sec: {r.section or 'N/A'}"

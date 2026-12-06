@@ -27,13 +27,25 @@ class RequirementValidator:
         self,
         parsed_doc: ParsedDocument,
         requirements: List[ControlRequirement],
+        fragments: Optional[List[RequirementFragment]] = None,
     ) -> CompletenessReport:
         paragraphs = sum(1 for b in parsed_doc.blocks if b.block_type == BlockType.PARAGRAPH)
         tables = sum(1 for b in parsed_doc.blocks if b.block_type == BlockType.TABLE_ROW)
         lists = sum(1 for b in parsed_doc.blocks if b.block_type == BlockType.LIST_ITEM)
         pages_seen = {b.page for b in parsed_doc.blocks if b.page is not None}
 
+        frag_block_ids = {f.block_id for f in (fragments or [])}
+        cue_re = re.compile(r"\b(must|shall|should|may|only|applies\s+to|except|unless|limited\s+to|excluding)\b", re.IGNORECASE)
+        accounted = 0
         issues: List[str] = []
+        for blk in parsed_doc.blocks:
+            if blk.block_type in (BlockType.HEADING, BlockType.CAPTION, BlockType.FOOTNOTE) or blk.block_id in frag_block_ids:
+                accounted += 1
+            elif fragments is not None and cue_re.search(blk.text):
+                issues.append(f"Block {blk.block_id} contains obligation/scope cue but yielded no fragment.")
+            else:
+                accounted += 1
+
         if parsed_doc.num_pages and len(pages_seen) < parsed_doc.num_pages:
             issues.append(
                 f"Only {len(pages_seen)} of {parsed_doc.num_pages} pages yielded extractable blocks."
@@ -72,7 +84,7 @@ class RequirementValidator:
             tables_extracted=tables,
             lists_extracted=lists,
             total_blocks=len(parsed_doc.blocks),
-            accounted_blocks=len(parsed_doc.blocks),
+            accounted_blocks=accounted,
             extraction_status=status,
             issues=issues,
         )
@@ -114,7 +126,14 @@ class RequirementValidator:
 
         ambiguous_pronouns = {"it", "they", "this", "that", "these", "those", "such"}
 
+        stopword_actors = {"the", "a", "an", "it", "they", "this", "that", "these", "those"}
+
         for req in requirements:
+            if req.actor and req.actor.strip().lower() in stopword_actors:
+                req.actor = None
+                req.review_required = True
+                req.review_reasons.append("Extracted actor was a stopword and has been cleared for review.")
+
             if not req.action:
                 req.review_required = True
                 msg = "Missing identifiable action or obligation."

@@ -19,9 +19,9 @@ PERMISSION_RE = re.compile(
 )
 
 RETENTION_RE = re.compile(
-    r"\b((?:retain(?:ed)?(?:\s+\w+){0,4}\s+(?:for\s+)?(?:at\s+least\s+)?|(?:minimum\s+)?retention\s+(?:period\s+)?(?:of\s+)?)"
-    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty)[-\s]+(?:days?|weeks?|months?|years?)|"
-    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)[-\s]+year\s+(?:minimum\s+)?retention)\b",
+    r"\b((?:retain(?:ed)?(?:\s+\w+){0,4}\s+(?:for\s+)?(?:at\s+least\s+)?|(?:minimum\s+)?retention\s+(?:period\s+)?(?:of\s+)?|for\s+at\s+least\s+)"
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty-four|thirty-six)[-\s]+(?:days?|weeks?|months?|years?)|"
+    r"(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)[-\s]+year\s+(?:minimum\s+)?retention)\b",
     re.IGNORECASE,
 )
 
@@ -55,7 +55,7 @@ OBLIGATION_RE = re.compile(
 )
 
 FREQUENCY_RE = re.compile(
-    r"\b(every\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+(?:calendar\s+|business\s+)?(?:days?|weeks?|months?|years?|hours?)|"
+    r"\b((?:every|each)\s+(?:(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s+)?(?:calendar\s+|business\s+)?(?:days?|weeks?|months?|quarter|years?|hours?)|"
     r"at\s+least\s+(?:once|twice)\s+(?:a|per|every)\s+(?:(?:\d+|one|two|three|four|five|six)\s+)?(?:day|week|month|quarter|year|months|years)|"
     r"daily|weekly|bi-?weekly|monthly|quarterly|semi-?annually|annually|yearly|periodically|"
     r"on\s+a\s+(?:daily|weekly|monthly|quarterly|annual|regular|periodic)\s+basis|"
@@ -78,7 +78,7 @@ CONDITION_RE = re.compile(
 )
 
 EXCEPTION_RE = re.compile(
-    r"\b(except(?:\s+for|\s+when|\s+where)?|excluded\s+from|exempt(?:ed)?\s+from|"
+    r"\b(except(?:ed)?(?:\s+for|\s+when|\s+where)?|excluding|excluded\s+from|exempt(?:ed)?\s+from|"
     r"does\s+not\s+apply|do\s+not\s+apply|not\s+applicable|unless\s+|"
     r"outside\s+the\s+(?:normal|standard))\b",
     re.IGNORECASE,
@@ -106,10 +106,17 @@ ACTOR_RE = re.compile(
 )
 
 COREF_RE = re.compile(
-    r"\b(these\s+\w+|such\s+\w+|those\s+\w+|the\s+request|that\s+request|"
+    r"\b(these\s+\w+|such\s+\w+|those\s+\w+|the\s+(?:request|results?|records?|reviews?|evidence)|that\s+request|"
     r"this\s+(?:control|requirement|review|process|policy|standard|access|record)|the\s+above)\b",
     re.IGNORECASE,
 )
+
+APPLIES_TO_RE = re.compile(
+    r"^(?:this\s+(?:requirement\s+|rule\s+|control\s+)?(?:applies|does\s+not\s+apply)\s+to|applies\s+to\s+.+?\s+only)\b",
+    re.IGNORECASE,
+)
+
+CLAUSE_PREFIX_RE = re.compile(r"^\s*(\d+\.\d+(?:\.\d+)*)\s+(.+)$")
 
 
 DESCRIPTIVE_INTRO_RE = re.compile(
@@ -126,13 +133,13 @@ TABLE_HEADER_MAP = {
     "retention_start_point": ("start point", "retention start", "commencement", "trigger"),
     "actor": ("actor", "owner", "responsible role", "responsible", "role", "assigned to", "team", "custodian", "control owner"),
     "frequency": ("frequency", "cadence", "schedule", "review cycle", "interval"),
-    "retention_period": ("retention", "retention period", "retention duration", "archival period"),
+    "retention_period": ("retention", "retention period", "retention duration", "archival period", "retention / online", "retention / archive"),
     "deadline": ("deadline", "sla", "timeframe", "due", "resolution time"),
     "condition": ("condition", "conditions", "applicability", "criteria"),
     "exception": ("exception", "exceptions", "exemption", "exclusion"),
     "approval_requirement": ("approval", "approver", "authorization"),
     "evidence_requirement": ("evidence", "artifact", "proof", "audit trail"),
-    "scope": ("scope", "system", "asset", "target", "applies to", "tier", "category", "record category"),
+    "scope": ("scope", "system", "asset", "target", "applies to", "tier", "category", "record category", "record type", "document type", "data type", "artifact type"),
     "action": ("control", "requirement", "control objective", "obligation", "description", "activity", "action"),
 }
 
@@ -306,8 +313,14 @@ class FragmentExtractor:
         for attr_k, pairs in cell_attr_pairs.items():
             if len(pairs) == 1:
                 cell_attrs[attr_k] = pairs[0][1]
+            elif attr_k == "retention_period":
+                # Keep clean joined display string without raw header prefixes inside values
+                sub_parts = []
+                for h, v in pairs:
+                    sub_lbl = h.split("/")[-1].strip().lower() if "/" in h else ""
+                    sub_parts.append(f"{v} {sub_lbl}".strip() if sub_lbl else v)
+                cell_attrs[attr_k] = " and ".join(sub_parts)
             else:
-                # Preserve multiple columns (e.g. Normal Frequency vs Emergency Frequency) with header labels
                 cell_attrs[attr_k] = "; ".join(f"{h}: {v}" if h else v for h, v in pairs)
 
         # Run sentence-level analysis on prose cell (if any) or full row text
@@ -372,7 +385,7 @@ class FragmentExtractor:
                 is_exception="exception" in cell_attrs,
                 obligation_strength=0.0,
                 primary_attribute=primary_attr,
-                attributes={"modality": "must"},
+                attributes={"modality": "unknown"},
                 entities=entities,
                 noun_chunks=noun_chunks,
             )
@@ -387,8 +400,14 @@ class FragmentExtractor:
         if not prose_frag and cell_attrs:
             chosen.attributes.pop("object", None)
             chosen.attributes.pop("scope", None)
+            chosen.attributes.pop("action", None)
             if "actor" not in cell_attrs:
                 chosen.attributes.pop("actor", None)
+            if "retention_period" in cell_attrs and "action" not in cell_attrs:
+                chosen.attributes["action"] = "retain"
+                if row_header:
+                    chosen.attributes["object"] = row_header
+                    chosen.attributes["scope"] = row_header
         for k, v in cell_attrs.items():
             cells_for_k = cell_attr_cells.get(k, [])
             if k == "action" and prose_frag and prose_frag.attributes.get("action"):
@@ -455,11 +474,18 @@ class FragmentExtractor:
         inherited_actor: Optional[str] = None,
     ) -> Optional[RequirementFragment]:
         attributes: Dict[str, str] = {}
+        clause_id: Optional[str] = None
+        if block_type != BlockType.TABLE_ROW:
+            cm = CLAUSE_PREFIX_RE.match(sent)
+            if cm:
+                clause_id = cm.group(1).strip()
+                sent = cm.group(2).strip()
 
         ob_match = OBLIGATION_RE.search(sent)
         freq_match = FREQUENCY_RE.search(sent)
         dead_match = DEADLINE_RE.search(sent)
         cond_match = CONDITION_RE.search(sent)
+        applies_match = APPLIES_TO_RE.match(sent)
         exc_match = EXCEPTION_RE.search(sent)
         purp_match = PURPOSE_RE.search(sent)
         ref_matches = REFERENCE_RE.findall(sent)
@@ -471,13 +497,13 @@ class FragmentExtractor:
         ret_match = RETENTION_RE.search(sent)
         ret_start_match = RETENTION_START_RE.search(sent)
         appr_match = APPROVAL_RE.search(sent)
-        evid_match = EVIDENCE_RE.search(sent)
+        evid_match = EVIDENCE_RE.search(sent) if block_type != BlockType.TABLE_ROW else None
         dep_match = DEPENDENCY_RE.search(sent)
 
         # Keep only sentences that have at least one requirement-bearing signal
         has_signal = any(
             [
-                ob_match, freq_match, dead_match, cond_match, exc_match,
+                ob_match, freq_match, dead_match, cond_match, applies_match, exc_match,
                 purp_match, ref_matches, ret_match, appr_match, evid_match, dep_match,
             ]
         )
@@ -490,8 +516,10 @@ class FragmentExtractor:
             attributes["modality"] = "may"
         elif ob_match and "should" in ob_match.group(0).lower():
             attributes["modality"] = "should"
-        else:
+        elif ob_match:
             attributes["modality"] = "must"
+        else:
+            attributes["modality"] = "unknown"
 
         if freq_match:
             attributes["frequency"] = freq_match.group(0).strip()
@@ -510,11 +538,27 @@ class FragmentExtractor:
             attributes["dependency"] = dep_match.group(0).strip()
         if cond_match:
             attributes["condition"] = cond_match.group(0).strip()
+        elif applies_match:
+            cleaned_cond = re.sub(
+                r"^(?:this\s+(?:requirement\s+|rule\s+|control\s+)?(?:applies|does\s+not\s+apply)\s+to|applies\s+to)\s+",
+                "",
+                sent.strip(),
+                flags=re.IGNORECASE,
+            ).rstrip(".")
+            attributes["condition"] = cleaned_cond
         if exc_match:
-            attributes["exception"] = sent.strip()
+            cleaned_exc = re.sub(
+                r"^(?:(?:note|footnote\s*\d*)\s*[:\-]\s*|\*+\s*)",
+                "",
+                sent.strip(),
+                flags=re.IGNORECASE,
+            )
+            attributes["exception"] = cleaned_exc
         if purp_match:
             attributes["purpose"] = purp_match.group(0).strip()
-        if actor_match:
+        if actor_match and not (
+            appr_match and appr_match.start() <= actor_match.start() and actor_match.end() <= appr_match.end()
+        ):
             attributes["actor"] = actor_match.group(0).strip()
         elif inherited_actor:
             attributes["actor"] = inherited_actor
@@ -529,7 +573,13 @@ class FragmentExtractor:
             }
         )
         noun_chunks = []
-        if doc.has_annotation("DEP"):
+        # Do not extract object/scope/action/actor from pure qualifier/exception fragments
+        if applies_match or (exc_match and not ob_match):
+            attributes.pop("actor", None)
+            attributes.pop("object", None)
+            attributes.pop("scope", None)
+            attributes.pop("action", None)
+        elif doc.has_annotation("DEP"):
             noun_chunks = [
                 nc.text.strip()
                 for nc in doc.noun_chunks
@@ -571,11 +621,16 @@ class FragmentExtractor:
                 )
             )
         )
-        is_anchor = bool(ob_match) and not is_exception and not starts_with_coref
+        is_distinct_results_retention = bool(
+            ret_match and re.match(r"^the\s+results?\b", sent.lower())
+        )
+        is_anchor = bool(ob_match) and not is_exception and (not starts_with_coref or is_distinct_results_retention)
 
         # Determine primary attribute
         if is_exception:
             primary_attr = AttributeType.EXCEPTION
+        elif applies_match:
+            primary_attr = AttributeType.CONDITION
         elif ob_match and "scope" in attributes:
             primary_attr = AttributeType.ACTION_AND_SCOPE
         elif ob_match:
@@ -605,6 +660,7 @@ class FragmentExtractor:
 
         return RequirementFragment(
             fragment_id="",
+            clause_id=clause_id,
             text=sent,
             block_id=block_id,
             block_type=block_type,
@@ -644,9 +700,9 @@ class FragmentExtractor:
 
     def _extract_actor_from_dep(self, doc) -> Optional[str]:
         pronouns = {"it", "they", "this", "that", "these", "those", "which", "who"}
-        # 1. Passive agent: "by the Change Advisory Board"
+        # 1. Passive agent: "by the Change Advisory Board" (skip if under "approve" -> belongs in approval_requirement)
         for tok in doc:
-            if tok.dep_ == "agent":
+            if tok.dep_ == "agent" and tok.head.lemma_ != "approve":
                 for child in tok.children:
                     if child.dep_ == "pobj":
                         subtree = sorted(child.subtree, key=lambda t: t.i)
