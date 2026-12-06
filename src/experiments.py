@@ -13,6 +13,8 @@ from .graph_evaluation import (
     GraphQualityEvaluator,
     GroundTruthCase,
     GroundTruthRequirement,
+    load_external_evaluation_dataset,
+    run_external_evaluation,
 )
 from .parser import DocumentParser
 from .pipeline import ControlExtractionPipeline
@@ -52,6 +54,7 @@ def build_annotated_ground_truth_cases() -> List[GroundTruthCase]:
                 GroundTruthRequirement(
                     expected_id="GT-1",
                     category="single_section",
+                    expected_text="Administrators must enable MFA for all privileged accounts.",
                     anchor_substring="enable MFA",
                     expected_attributes={
                         "actor": "Administrators",
@@ -60,6 +63,7 @@ def build_annotated_ground_truth_cases() -> List[GroundTruthCase]:
                         "modality": "must",
                     },
                     expected_source_substrings=["Administrators must enable MFA"],
+                    expected_review_required=False,
                 )
             ],
         ),
@@ -126,6 +130,11 @@ def build_annotated_ground_truth_cases() -> List[GroundTruthCase]:
                         "retention_period": "90 days",
                     },
                     expected_source_substrings=["Control: Database Backup"],
+                    expected_provenance=[
+                        {"attribute": "actor", "table_id": "tbl-1", "row_index": 1, "col_index": 1, "column_header": "Responsible Role"},
+                        {"attribute": "frequency", "table_id": "tbl-1", "row_index": 1, "col_index": 2, "column_header": "Frequency"},
+                        {"attribute": "retention_period", "table_id": "tbl-1", "row_index": 1, "col_index": 3, "column_header": "Retention"},
+                    ],
                 ),
                 GroundTruthRequirement(
                     expected_id="GT-3B",
@@ -264,6 +273,7 @@ def build_annotated_ground_truth_cases() -> List[GroundTruthCase]:
                     anchor_substring="every 30 days",
                     expected_attributes={"frequency": "every 30 days"},
                     expected_source_substrings=["every 30 days"],
+                    expected_review_required=True,
                 ),
                 GroundTruthRequirement(
                     expected_id="GT-7B",
@@ -271,6 +281,7 @@ def build_annotated_ground_truth_cases() -> List[GroundTruthCase]:
                     anchor_substring="every 90 days",
                     expected_attributes={"frequency": "every 90 days"},
                     expected_source_substrings=["every 90 days"],
+                    expected_review_required=True,
                 ),
             ],
         ),

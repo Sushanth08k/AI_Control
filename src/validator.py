@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Optional, Set, Tuple
 
 from .models import (
@@ -198,6 +199,7 @@ class RequirementValidator:
 
             sig = (
                 req.modality.value,
+                (req.actor or "").strip().lower(),
                 (req.action or "").strip().lower(),
                 (req.scope or "").strip().lower(),
                 (req.frequency or "").strip().lower(),
@@ -219,6 +221,23 @@ class RequirementValidator:
                 )
             else:
                 seen_signatures.add(sig)
+
+            # Dangling / incomplete explicit section references
+            if parsed_doc is not None:
+                known_secs = {s.number for s in parsed_doc.sections if s.number}
+                for ref_num in re.findall(r"\b(?:section|clause|article)\s+(\d+(?:\.\d+)*)\b", req.requirement_text, re.IGNORECASE):
+                    if ref_num not in known_secs:
+                        req.review_required = True
+                        ref_msg = f"Unresolved external or missing reference: Section {ref_num}."
+                        if ref_msg not in req.review_reasons:
+                            req.review_reasons.append(ref_msg)
+                        issues.append(
+                            ValidationIssue(
+                                category=ValidationIssueCategory.ASSOCIATION_UNCERTAINTY,
+                                requirement_id=req.requirement_id,
+                                message=ref_msg,
+                            )
+                        )
 
         # Unresolved fragments & uncertain fragment relationships
         if unresolved_fragments:

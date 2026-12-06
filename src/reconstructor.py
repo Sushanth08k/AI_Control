@@ -101,9 +101,7 @@ class RequirementReconstructor:
             attribute_provenance: Dict[str, List[SourceFragmentRef]] = {}
             for k, val in attrs.items():
                 if val:
-                    attribute_provenance.setdefault(k, []).append(
-                        self._make_source_ref(anchor, anchor_doc_name, k)
-                    )
+                    self._add_attribute_provenance(attribute_provenance, k, anchor, anchor_doc_name)
 
             term_mappings: List[TerminologyMapping] = list(anchor.terminology_mappings)
             seen_term_keys = {(m.original_term.lower(), m.taxonomy_concept_id) for m in term_mappings}
@@ -161,30 +159,22 @@ class RequirementReconstructor:
                             conditions_list.append(val)
                         if attrs["condition"] is None:
                             attrs["condition"] = val
-                        attribute_provenance.setdefault(key, []).append(
-                            self._make_source_ref(supp, supp_doc_name, key)
-                        )
+                        self._add_attribute_provenance(attribute_provenance, key, supp, supp_doc_name)
                         continue
                     if key == "exception":
                         if val not in exceptions_list:
                             exceptions_list.append(val)
                         if attrs["exception"] is None:
                             attrs["exception"] = val
-                        attribute_provenance.setdefault(key, []).append(
-                            self._make_source_ref(supp, supp_doc_name, key)
-                        )
+                        self._add_attribute_provenance(attribute_provenance, key, supp, supp_doc_name)
                         continue
 
                     if attrs[key] is None:
                         attrs[key] = val
-                        attribute_provenance.setdefault(key, []).append(
-                            self._make_source_ref(supp, supp_doc_name, key)
-                        )
+                        self._add_attribute_provenance(attribute_provenance, key, supp, supp_doc_name)
                     elif attrs[key].lower() != val.lower():
                         # Preserve contradiction explicitly without silently overwriting
-                        attribute_provenance.setdefault(key, []).append(
-                            self._make_source_ref(supp, supp_doc_name, key)
-                        )
+                        self._add_attribute_provenance(attribute_provenance, key, supp, supp_doc_name)
                         existing_c = next((c for c in contradictions if c.attribute == key), None)
                         if existing_c:
                             if val not in existing_c.values:
@@ -287,6 +277,54 @@ class RequirementReconstructor:
 
         return requirements
 
+    @classmethod
+    def _add_attribute_provenance(
+        cls,
+        provenance: Dict[str, List[SourceFragmentRef]],
+        attribute: str,
+        frag: RequirementFragment,
+        doc_name: Optional[str],
+    ) -> None:
+        refs = cls._make_attribute_refs(frag, doc_name, attribute)
+        bucket = provenance.setdefault(attribute, [])
+        existing_keys = {(r.fragment_id, r.col_index, r.text) for r in bucket}
+        for ref in refs:
+            key = (ref.fragment_id, ref.col_index, ref.text)
+            if key not in existing_keys:
+                bucket.append(ref)
+                existing_keys.add(key)
+
+    @classmethod
+    def _make_attribute_refs(
+        cls,
+        frag: RequirementFragment,
+        doc_name: Optional[str],
+        attribute: str,
+    ) -> List[SourceFragmentRef]:
+        cells = frag.attribute_cells.get(attribute)
+        if cells:
+            return [
+                SourceFragmentRef(
+                    fragment_id=frag.fragment_id,
+                    text=cell.value,
+                    page=frag.page,
+                    section=frag.section_number or frag.section_id,
+                    section_title=frag.section_title,
+                    section_hierarchy=list(frag.section_hierarchy),
+                    document_id=frag.document_id,
+                    document_name=doc_name,
+                    block_id=frag.block_id,
+                    table_id=frag.table_id,
+                    row_index=cell.row_index,
+                    col_index=cell.col_index,
+                    column_header=cell.header,
+                    extraction_method=frag.extraction_method,
+                    attribute=attribute,
+                )
+                for cell in cells
+            ]
+        return [cls._make_source_ref(frag, doc_name, attribute)]
+
     @staticmethod
     def _make_source_ref(
         frag: RequirementFragment,
@@ -294,10 +332,16 @@ class RequirementReconstructor:
         attribute: str,
     ) -> SourceFragmentRef:
         col_hdr: Optional[str] = None
-        if frag.column_headers and attribute:
-            for hdr in frag.column_headers:
+        col_idx: Optional[int] = frag.col_index
+        cells = frag.attribute_cells.get(attribute)
+        if cells:
+            col_hdr = cells[0].header
+            col_idx = cells[0].col_index
+        elif frag.column_headers and attribute:
+            for idx, hdr in enumerate(frag.column_headers):
                 if attribute.split("_")[0] in hdr.lower():
                     col_hdr = hdr
+                    col_idx = idx
                     break
         return SourceFragmentRef(
             fragment_id=frag.fragment_id,
@@ -311,8 +355,9 @@ class RequirementReconstructor:
             block_id=frag.block_id,
             table_id=frag.table_id,
             row_index=frag.row_index,
-            col_index=frag.col_index,
+            col_index=col_idx,
             column_header=col_hdr,
+            extraction_method=frag.extraction_method,
             attribute=attribute,
         )
 
@@ -559,7 +604,9 @@ class MultiDocumentRequirementReconstructor:
 
         # Requirement interdependencies (cross-document duplicates, conflicts, exceptions, prerequisites)
         req_graph, dependencies, dep_graph_stats = self.dependency_builder.build(
-            requirements, combined_parsed.sections
+            requirements,
+            combined_parsed.sections,
+            policy_metadata_list=policy_meta_list,
         )
 
         # Validation including cross-doc conflict & version ambiguity checks

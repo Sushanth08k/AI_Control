@@ -9,6 +9,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from .models import (
+    AssociationDecisionCategory,
     AttributeType,
     BlockType,
     FragmentRelationship,
@@ -63,6 +64,7 @@ class AssociationCandidate:
     score: float
     reasons: List[str]
     relationship_type: FragmentRelationType = FragmentRelationType.SUPPORTS
+    decision_category: AssociationDecisionCategory = AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED
     contradictory_signals: List[str] = field(default_factory=list)
     review_required: bool = False
 
@@ -110,7 +112,8 @@ class CrossContextAssociator:
 
         # Pass 1: Consolidate pure role-responsibility anchors (no frequency/deadline/retention)
         # into complementary modal anchors missing an actor on the same object/scope.
-        consolidated_role_map: Dict[str, Tuple[RequirementFragment, List[str]]] = {}
+        consolidated_role_map: Dict[str, Tuple[RequirementFragment, List[str], AssociationDecisionCategory]] = {}
+        uncertain_role_rels: List[FragmentRelationship] = []
         self.consolidated_anchor_ids = set()
 
         for role_cand in raw_anchors:
@@ -123,6 +126,7 @@ class CrossContextAssociator:
                 continue
             best_target: Optional[RequirementFragment] = None
             best_overlap = 0.0
+            best_cat = AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED
             for tgt in raw_anchors:
                 if tgt.fragment_id == role_cand.fragment_id:
                     continue
@@ -138,9 +142,35 @@ class CrossContextAssociator:
                 )
                 shared = rc_obj_tokens & tgt_obj_tokens
                 overlap = len(shared) / max(min(len(rc_obj_tokens), len(tgt_obj_tokens)), 1)
-                if len(shared) >= 2 and overlap >= 0.5 and overlap > best_overlap:
-                    best_overlap = overlap
-                    best_target = tgt
+                if len(shared) >= 2 and overlap >= 0.5:
+                    compat_cat, compat_reason = self._evaluate_role_action_compatibility(role_cand, tgt)
+                    if compat_cat == AssociationDecisionCategory.INSUFFICIENT_EVIDENCE:
+                        uncertain_role_rels.append(
+                            FragmentRelationship(
+                                source_fragment_id=role_cand.fragment_id,
+                                target_fragment_id=tgt.fragment_id,
+                                relationship_type=FragmentRelationType.SUPPORTS,
+                                decision_category=AssociationDecisionCategory.INSUFFICIENT_EVIDENCE,
+                                supporting_signals=[f"shared object/scope ({', '.join(sorted(shared)[:4])})"],
+                                contradictory_signals=[compat_reason],
+                                confidence=round(min(0.45 * overlap, 0.49), 3),
+                                source_document_id=role_cand.document_id,
+                                target_document_id=tgt.document_id,
+                                source_reference=_to_source_ref(role_cand),
+                                target_reference=_to_source_ref(tgt),
+                                review_required=True,
+                                resolved=False,
+                                explanation=(
+                                    f"Uncertain cross-context role link {role_cand.fragment_id} -> {tgt.fragment_id}: "
+                                    f"{compat_reason}; preserved for human review without assigning actor."
+                                ),
+                            )
+                        )
+                        continue
+                    if overlap > best_overlap:
+                        best_overlap = overlap
+                        best_target = tgt
+                        best_cat = compat_cat
             if best_target is not None:
                 self.consolidated_anchor_ids.add(role_cand.fragment_id)
                 consolidated_role_map[role_cand.fragment_id] = (
@@ -149,17 +179,18 @@ class CrossContextAssociator:
                         "complementary actor role assignment",
                         f"shared object/scope ({', '.join(sorted(rc_obj_tokens & _content_tokens(best_target.attributes.get('object') or best_target.attributes.get('scope') or best_target.text))[:4])})",
                     ],
+                    best_cat,
                 )
 
         anchors = [f for f in raw_anchors if f.fragment_id not in self.consolidated_anchor_ids]
         non_anchors = list(raw_non_anchors)
 
         associations: Dict[str, List[AssociationCandidate]] = {a.fragment_id: [] for a in anchors}
-        relationships: List[FragmentRelationship] = []
+        relationships: List[FragmentRelationship] = list(uncertain_role_rels)
         unresolved: List[RequirementFragment] = []
         promoted_table_anchors: List[RequirementFragment] = []
 
-        for role_id, (tgt_anchor, role_reasons) in consolidated_role_map.items():
+        for role_id, (tgt_anchor, role_reasons, role_cat) in consolidated_role_map.items():
             role_frag = next(f for f in raw_anchors if f.fragment_id == role_id)
             associations[tgt_anchor.fragment_id].append(
                 AssociationCandidate(
@@ -168,6 +199,7 @@ class CrossContextAssociator:
                     score=0.85,
                     reasons=role_reasons,
                     relationship_type=FragmentRelationType.SUPPORTS,
+                    decision_category=role_cat,
                 )
             )
             relationships.append(
@@ -175,6 +207,7 @@ class CrossContextAssociator:
                     source_fragment_id=role_frag.fragment_id,
                     target_fragment_id=tgt_anchor.fragment_id,
                     relationship_type=FragmentRelationType.SUPPORTS,
+                    decision_category=role_cat,
                     supporting_signals=role_reasons,
                     confidence=0.85,
                     source_document_id=role_frag.document_id,
@@ -388,6 +421,13 @@ class CrossContextAssociator:
                     continue
 
                 review_req = bool(best_contras) or best_score < 0.50
+                if best_contras:
+                    decision_cat = AssociationDecisionCategory.CONTRADICTORY
+                elif any("explicit" in r or "coreference" in r for r in best_reasons):
+                    decision_cat = AssociationDecisionCategory.EXPLICITLY_SUPPORTED
+                else:
+                    decision_cat = AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED
+
                 associations[best_anchor.fragment_id].append(
                     AssociationCandidate(
                         anchor_id=best_anchor.fragment_id,
@@ -395,6 +435,7 @@ class CrossContextAssociator:
                         score=round(best_score, 3),
                         reasons=best_reasons,
                         relationship_type=best_rel_type,
+                        decision_category=decision_cat,
                         contradictory_signals=best_contras,
                         review_required=review_req,
                     )
@@ -404,6 +445,7 @@ class CrossContextAssociator:
                         source_fragment_id=frag.fragment_id,
                         target_fragment_id=best_anchor.fragment_id,
                         relationship_type=best_rel_type,
+                        decision_category=decision_cat,
                         supporting_signals=best_reasons,
                         contradictory_signals=best_contras,
                         confidence=round(min(max(best_score, 0.0), 1.0), 3),
@@ -427,6 +469,11 @@ class CrossContextAssociator:
                                 source_fragment_id=frag.fragment_id,
                                 target_fragment_id=best_anchor.fragment_id,
                                 relationship_type=best_rel_type,
+                                decision_category=(
+                                    AssociationDecisionCategory.CONTRADICTORY
+                                    if best_contras
+                                    else AssociationDecisionCategory.INSUFFICIENT_EVIDENCE
+                                ),
                                 supporting_signals=best_reasons,
                                 contradictory_signals=best_contras or ["insufficient association evidence"],
                                 confidence=round(max(best_score, 0.0), 3),
@@ -441,6 +488,62 @@ class CrossContextAssociator:
                         )
 
         return associations, unresolved, relationships, promoted_table_anchors
+
+    @staticmethod
+    def _normalize_verb_stem(word: str) -> str:
+        w = re.sub(r"[^a-z]", "", word.lower())
+        for suffix in ("ing", "ed", "es", "s"):
+            if len(w) > len(suffix) + 3 and w.endswith(suffix):
+                w = w[: -len(suffix)]
+                break
+        if w.endswith("i"):
+            w = w[:-1] + "y"
+        return w
+
+    @classmethod
+    def _evaluate_role_action_compatibility(
+        cls,
+        role_frag: RequirementFragment,
+        target_frag: RequirementFragment,
+    ) -> Tuple[AssociationDecisionCategory, str]:
+        """
+        Evaluate whether a role-responsibility clause ('responsible for <verb> ...') supports
+        the target obligation's action. Distinguishes explicit match, contextual operational
+        stewardship match, and insufficient evidence (preserved for review without assuming independence).
+        """
+        role_act = (role_frag.attributes.get("action") or role_frag.text).lower()
+        tgt_act = (target_frag.attributes.get("action") or "").lower()
+        if not tgt_act:
+            return AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED, "target action unspecified; contextually supported"
+
+        # Extract governed verb after 'responsible for <verb>' or last content verb
+        m_resp = re.search(r"\bresponsible\s+for\s+([a-z]+)", role_act)
+        if not m_resp:
+            m_resp = re.search(r"\bresponsible\s+for\s+([a-z]+)", role_frag.text.lower())
+        role_raw_verb = m_resp.group(1) if m_resp else (role_act.split()[-1] if role_act.split() else "responsible")
+        tgt_tokens = [t for t in re.findall(r"[a-z]+", tgt_act) if t not in {"be", "must", "shall", "should", "may", "not"}]
+        tgt_raw_verb = tgt_tokens[-1] if tgt_tokens else tgt_act
+
+        role_stem = cls._normalize_verb_stem(role_raw_verb)
+        tgt_stem = cls._normalize_verb_stem(tgt_raw_verb)
+
+        operational_exec_stems = {"perform", "execut", "conduct", "run", "complet", "operat", "implement"}
+        stewardship_stems = {"responsible", "manag", "overse", "administ", "handl", "ensur", "maintain", "operat"} | operational_exec_stems
+
+        if role_stem == tgt_stem or (role_stem in operational_exec_stems and tgt_stem in operational_exec_stems):
+            return (
+                AssociationDecisionCategory.EXPLICITLY_SUPPORTED,
+                f"role verb '{role_raw_verb}' directly aligns with target action '{tgt_raw_verb}'",
+            )
+        if role_stem in stewardship_stems and tgt_stem in (operational_exec_stems | {"maintain", "operat"}):
+            return (
+                AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED,
+                f"stewardship role '{role_raw_verb}' contextually supports operational execution '{tgt_raw_verb}'",
+            )
+        return (
+            AssociationDecisionCategory.INSUFFICIENT_EVIDENCE,
+            f"role responsibility '{role_raw_verb}' does not confirm ownership of distinct action '{tgt_raw_verb}'",
+        )
 
     @staticmethod
     def _is_pure_role_assignment_anchor(frag: RequirementFragment) -> bool:

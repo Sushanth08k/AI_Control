@@ -151,9 +151,10 @@ class RequirementFragment(BaseModel):
     col_index: Optional[int] = None
     column_headers: List[str] = Field(default_factory=list)
     row_header: Optional[str] = None
+    attribute_cells: Dict[str, List[TableCell]] = Field(default_factory=dict)
+    extraction_method: str = "hybrid_nlp"
     is_anchor: bool = False
     is_exception: bool = False
-    is_descriptive: bool = False
     obligation_strength: float = 0.0
     primary_attribute: AttributeType
     attributes: Dict[str, str] = Field(default_factory=dict)
@@ -232,10 +233,18 @@ class FragmentRelationType(str, Enum):
     CONFLICTS_WITH = "CONFLICTS_WITH"
 
 
+class AssociationDecisionCategory(str, Enum):
+    EXPLICITLY_SUPPORTED = "explicitly_supported"
+    CONTEXTUALLY_SUPPORTED = "contextually_supported"
+    CONTRADICTORY = "contradictory"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+
+
 class FragmentRelationship(BaseModel):
     source_fragment_id: str
     target_fragment_id: str
     relationship_type: FragmentRelationType
+    decision_category: Optional[AssociationDecisionCategory] = None
     supporting_signals: List[str] = Field(default_factory=list)
     contradictory_signals: List[str] = Field(default_factory=list)
     confidence: float = 0.0

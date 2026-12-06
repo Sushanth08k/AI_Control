@@ -9,7 +9,9 @@ from .models import (
     ControlRequirement,
     DependencyRelationType,
     DocumentSection,
+    DocumentStatus,
     ModalityType,
+    PolicyDocumentMetadata,
     RelatedRequirementRef,
     RequirementDependency,
 )
@@ -111,10 +113,14 @@ class RequirementDependencyBuilder:
         self,
         requirements: List[ControlRequirement],
         sections: List[DocumentSection] | None = None,
+        policy_metadata_list: List[PolicyDocumentMetadata] | None = None,
     ) -> Tuple[nx.DiGraph, List[RequirementDependency], Dict[str, Any]]:
         g = nx.DiGraph()
         dependencies: List[RequirementDependency] = []
         seen_edges: Set[Tuple[str, str, str]] = set()
+        meta_by_doc: Dict[str, PolicyDocumentMetadata] = {
+            m.document_id: m for m in (policy_metadata_list or [])
+        }
 
         for req in requirements:
             g.add_node(
@@ -173,8 +179,12 @@ class RequirementDependencyBuilder:
 
                 # 1. DUPLICATES (emit once for i < j)
                 if i < j:
+                    r1_actor = (r1.actor or "").strip().lower()
+                    r2_actor = (r2.actor or "").strip().lower()
+                    actors_compatible = not (r1_actor and r2_actor and r1_actor != r2_actor)
                     sig1 = (
                         r1.modality.value,
+                        r1_actor,
                         (r1.action or "").strip().lower(),
                         (r1.scope or "").strip().lower(),
                         (r1.frequency or "").strip().lower(),
@@ -184,6 +194,7 @@ class RequirementDependencyBuilder:
                     )
                     sig2 = (
                         r2.modality.value,
+                        r2_actor,
                         (r2.action or "").strip().lower(),
                         (r2.scope or "").strip().lower(),
                         (r2.frequency or "").strip().lower(),
@@ -200,7 +211,8 @@ class RequirementDependencyBuilder:
                     r1_concepts = {m.taxonomy_concept_id for m in r1.terminology_mappings if m.mapping_status.value == "accepted"}
                     r2_concepts = {m.taxonomy_concept_id for m in r2.terminology_mappings if m.mapping_status.value == "accepted"}
                     constraints_match = (
-                        r1.modality == r2.modality
+                        actors_compatible
+                        and r1.modality == r2.modality
                         and (r1.frequency or "").lower() == (r2.frequency or "").lower()
                         and (r1.deadline or "").lower() == (r2.deadline or "").lower()
                         and (r1.retention_period or "").lower() == (r2.retention_period or "").lower()
@@ -226,7 +238,7 @@ class RequirementDependencyBuilder:
                                 confidence=0.95 if exact_dup else 0.86,
                                 review_required=True,
                                 explanation=(
-                                    f"{r2.requirement_id} has identical modality, action, scope, and constraints as {r1.requirement_id}."
+                                    f"{r2.requirement_id} has identical modality, actor, action, scope, and constraints as {r1.requirement_id}."
                                     if exact_dup
                                     else f"{r2.requirement_id} expresses the same obligation as {r1.requirement_id} using normalized terminology."
                                 ),
@@ -234,7 +246,7 @@ class RequirementDependencyBuilder:
                         )
                         continue
 
-                # 2. CONFLICTS_WITH (emit once for i < j)
+                # 2. CONFLICTS_WITH (emit once for i < j, respecting superseded status & applicable_scope)
                 norm_scope_sim = _jaccard(_normalized_scope_tokens(r1), _normalized_scope_tokens(r2))
                 effective_scope_sim = max(scope_sim, norm_scope_sim)
                 if i < j and (effective_scope_sim >= 0.45 or full_sim >= 0.45):
@@ -255,6 +267,51 @@ class RequirementDependencyBuilder:
                         and effective_scope_sim >= 0.55
                     )
                     if modality_conflict or freq_conflict:
+                        d1_id = r1.document_ids[0] if r1.document_ids else (r1.source_fragments[0].document_id if r1.source_fragments else None)
+                        d2_id = r2.document_ids[0] if r2.document_ids else (r2.source_fragments[0].document_id if r2.source_fragments else None)
+                        m1 = meta_by_doc.get(d1_id or "")
+                        m2 = meta_by_doc.get(d2_id or "")
+
+                        # Check disjoint applicable scopes (e.g. Retail Banking vs Investment Banking)
+                        if m1 and m2 and m1.applicable_scope and m2.applicable_scope:
+                            generic_scope_nouns = {
+                                "banking", "division", "unit", "team", "department",
+                                "services", "operations", "systems", "environment", "segment", "all",
+                            }
+                            s1_toks = _tokens(m1.applicable_scope)
+                            s2_toks = _tokens(m2.applicable_scope)
+                            s1_spec = s1_toks - generic_scope_nouns
+                            s2_spec = s2_toks - generic_scope_nouns
+                            if s1_spec and s2_spec:
+                                if not (s1_spec & s2_spec):
+                                    continue
+                            elif s1_toks and s2_toks and not (s1_toks & s2_toks):
+                                continue
+
+                        # Check Active vs Superseded/Archived precedence
+                        if m1 and m2 and d1_id != d2_id:
+                            m1_inactive = m1.document_status in (DocumentStatus.SUPERSEDED, DocumentStatus.ARCHIVED)
+                            m2_inactive = m2.document_status in (DocumentStatus.SUPERSEDED, DocumentStatus.ARCHIVED)
+                            if m1_inactive != m2_inactive:
+                                active_req = r2 if m1_inactive else r1
+                                old_req = r1 if m1_inactive else r2
+                                add_dep(
+                                    RequirementDependency(
+                                        source_requirement_id=active_req.requirement_id,
+                                        target_requirement_id=old_req.requirement_id,
+                                        relationship_type=DependencyRelationType.MODIFIES,
+                                        evidence=f"{active_req.requirement_text} | {old_req.requirement_text}",
+                                        source_fragment_id=active_req.source_fragments[0].fragment_id if active_req.source_fragments else None,
+                                        confidence=0.88,
+                                        review_required=False,
+                                        explanation=(
+                                            f"{active_req.requirement_id} (active) supersedes {old_req.requirement_id} "
+                                            f"({(m1 if m1_inactive else m2).document_status.value})."
+                                        ),
+                                    )
+                                )
+                                continue
+
                         reason = (
                             f"Conflicting modalities ({r1.modality.value} vs {r2.modality.value}) on overlapping scope."
                             if modality_conflict
@@ -334,7 +391,7 @@ class RequirementDependencyBuilder:
                             )
                         )
 
-                # 5. MODIFIES: r1 extends/modifies retention or parameters of r2
+                # 5. MODIFIES: r1 extends/modifies retention or specializes a general requirement r2
                 if MODIFY_CUE_RE.search(r1.requirement_text) and len(shared_domain) >= 2:
                     if not MODIFY_CUE_RE.search(r2.requirement_text):
                         conf = round(min(0.55 + 0.1 * len(shared_domain), 0.88), 3)
@@ -350,6 +407,28 @@ class RequirementDependencyBuilder:
                                 explanation=f"{r1.requirement_id} extends/modifies terms applicable to {r2.requirement_id}.",
                             )
                         )
+                elif (
+                    r1.modality == r2.modality
+                    and _actions_equivalent(r1.action, r2.action)
+                    and t1_scope
+                    and t2_scope
+                    and t2_scope < t1_scope
+                    and ("all " in (r2.scope or "").lower() or "general" in (r2.scope or "").lower() or len(t1_scope) > len(t2_scope))
+                    and ((r1.deadline and r2.deadline and r1.deadline.lower() != r2.deadline.lower())
+                         or (r1.frequency and r2.frequency and r1.frequency.lower() != r2.frequency.lower()))
+                ):
+                    add_dep(
+                        RequirementDependency(
+                            source_requirement_id=r1.requirement_id,
+                            target_requirement_id=r2.requirement_id,
+                            relationship_type=DependencyRelationType.MODIFIES,
+                            evidence=f"{r1.requirement_text} -> specializes {r2.requirement_text}",
+                            source_fragment_id=r1_src_frag,
+                            confidence=0.82,
+                            review_required=False,
+                            explanation=f"{r1.requirement_id} is a specialized requirement refining general rule {r2.requirement_id}.",
+                        )
+                    )
 
                 # 6. Canonical PREREQUISITE_OF via explicit section reference or prerequisite cue
                 if ref_secs and (ref_secs & r2_secs):

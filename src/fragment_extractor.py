@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Tuple
 
 import spacy
 
-from .models import AttributeType, BlockType, ParsedDocument, RequirementFragment
+from .models import AttributeType, BlockType, ParsedDocument, RequirementFragment, TableCell
 from .taxonomy import TerminologyNormalizer
 
 PROHIBITION_RE = re.compile(
@@ -72,7 +72,7 @@ DEADLINE_RE = re.compile(
 
 CONDITION_RE = re.compile(
     r"\b(if\s+[^,.;]+|when\s+[^,.;]+|whenever\s+[^,.;]+|where\s+[^,.;]+|"
-    r"in\s+the\s+event\s+(?:of|that)\s+[^,.;]+|upon\s+[^,.;]+|following\s+[^,.;]+|"
+    r"in\s+the\s+event\s+(?:of|that)\s+[^,.;]+|upon\s+[^,.;]+|(?<!the\s)following\s+(?!table\b|section\b|matrix\b|list\b|schedule\b)[^,.;]+|"
     r"provided\s+that\s+[^,.;]+|(?:is|are)\s+subject\s+to\s+[^.;]+)\b",
     re.IGNORECASE,
 )
@@ -98,10 +98,10 @@ REFERENCE_RE = re.compile(
 
 ACTOR_RE = re.compile(
     r"\b((?:Individual\s+)?(?:IT\s+)?(?:Security|Compliance|Risk|Audit|Database|System|Network|Operations|Identity|Access|"
-    r"Application|Administration|Engineering|Governance|Privacy|Finance|Legal|Business)\s+"
+    r"Application|Administration|Engineering|Governance|Privacy|Finance|Legal|Business|Cloud|Platform|DevOps)\s+"
     r"(?:Team|Department|Officer|Administrator|Admin|Manager|Owners?|Committee|Lead)|"
     r"CISO|CIO|CTO|DBA|System\s+Owners?|Control\s+Owners?|Data\s+Owners?|Application\s+Owners?|"
-    r"Database\s+Administration\s+Team|Management|Administrators?|Auditors?)\b",
+    r"Database\s+Administration\s+Team|(?:Senior|Executive|IT)\s+Management|Management\s+Committee|Administrators?|Auditors?)\b",
     re.IGNORECASE,
 )
 
@@ -115,15 +115,18 @@ COREF_RE = re.compile(
 DESCRIPTIVE_INTRO_RE = re.compile(
     r"^(?:this\s+(?:policy|standard|document|guideline|section)\s+"
     r"(?:defines|describes|outlines|establishes|applies\s+to|sets\s+forth|provides\s+an?\s+overview)|"
-    r"the\s+purpose\s+of\s+this\s+(?:policy|standard|document)\s+is)\b",
+    r"the\s+purpose\s+of\s+this\s+(?:policy|standard|document)\s+is|"
+    r"the\s+following\s+(?:table|section|matrix|list|schedule)\s+"
+    r"(?:defines|describes|lists|shows|summarizes|outlines|specifies)|"
+    r"table\s+\d+\s+(?:defines|lists|shows|summarizes|specifies))\b",
     re.IGNORECASE,
 )
 
 TABLE_HEADER_MAP = {
+    "retention_start_point": ("start point", "retention start", "commencement", "trigger"),
     "actor": ("actor", "owner", "responsible role", "responsible", "role", "assigned to", "team", "custodian", "control owner"),
     "frequency": ("frequency", "cadence", "schedule", "review cycle", "interval"),
     "retention_period": ("retention", "retention period", "retention duration", "archival period"),
-    "retention_start_point": ("start point", "retention start", "commencement", "trigger"),
     "deadline": ("deadline", "sla", "timeframe", "due", "resolution time"),
     "condition": ("condition", "conditions", "applicability", "criteria"),
     "exception": ("exception", "exceptions", "exemption", "exclusion"),
@@ -139,7 +142,10 @@ def _map_table_header(header: str) -> Optional[str]:
     if not h:
         return None
     for attr, aliases in TABLE_HEADER_MAP.items():
-        if h in aliases or any(alias == h or h.startswith(alias + " ") for alias in aliases):
+        if h in aliases or any(
+            alias == h or h.startswith(alias + " ") or h.endswith(" " + alias)
+            for alias in aliases
+        ):
             return attr
     return None
 
@@ -257,46 +263,52 @@ class FragmentExtractor:
         document_id: Optional[str],
         document_name: str,
     ) -> Optional[RequirementFragment]:
-        """Extract a structured RequirementFragment from a parsed TABLE_ROW preserving header-value mapping."""
-        cell_attrs: Dict[str, str] = {}
-        prose_candidates: List[str] = []
+        """Extract a structured RequirementFragment from a parsed TABLE_ROW preserving header-value mapping and cell provenance."""
+        cell_attr_pairs: Dict[str, List[Tuple[str, str]]] = {}
+        cell_attr_cells: Dict[str, List[TableCell]] = {}
+        prose_candidates: List[Tuple[str, TableCell]] = []
         row_header: Optional[str] = None
 
-        if block.cells:
-            for cell in block.cells:
-                val = cell.value.strip()
-                if not val:
-                    continue
-                if cell.col_index == 0 and cell.row_header:
-                    row_header = cell.row_header
-                mapped = _map_table_header(cell.header or "")
-                if mapped:
-                    if mapped == "action":
-                        prose_candidates.append(val)
-                        if mapped not in cell_attrs:
-                            cell_attrs[mapped] = val
-                    else:
-                        cell_attrs[mapped] = val
-                else:
-                    prose_candidates.append(val)
-        elif block.table_data and len(block.table_data) >= 2:
+        row_cells_objs: List[TableCell] = list(block.cells or [])
+        if not row_cells_objs and block.table_data and len(block.table_data) >= 2:
             headers, row_vals = block.table_data[0], block.table_data[1]
-            row_header = row_vals[0] if row_vals else None
+            r_idx = block.row_index or 1
+            rh = row_vals[0] if row_vals else None
             for i, val in enumerate(row_vals):
-                val_s = val.strip()
-                if not val_s:
-                    continue
-                hdr = headers[i] if i < len(headers) else ""
-                mapped = _map_table_header(hdr)
-                if mapped:
-                    if mapped == "action":
-                        prose_candidates.append(val_s)
-                        if mapped not in cell_attrs:
-                            cell_attrs[mapped] = val_s
-                    else:
-                        cell_attrs[mapped] = val_s
-                else:
-                    prose_candidates.append(val_s)
+                hdr = headers[i] if i < len(headers) else f"col_{i + 1}"
+                row_cells_objs.append(
+                    TableCell(
+                        row_index=r_idx,
+                        col_index=i,
+                        header=hdr,
+                        row_header=rh,
+                        value=val,
+                    )
+                )
+
+        for cell in row_cells_objs:
+            val = cell.value.strip()
+            if not val:
+                continue
+            if cell.col_index == 0 and cell.row_header:
+                row_header = cell.row_header
+            hdr = cell.header or ""
+            mapped = _map_table_header(hdr)
+            if mapped:
+                if mapped == "action":
+                    prose_candidates.append((val, cell))
+                cell_attr_pairs.setdefault(mapped, []).append((hdr, val))
+                cell_attr_cells.setdefault(mapped, []).append(cell)
+            else:
+                prose_candidates.append((val, cell))
+
+        cell_attrs: Dict[str, str] = {}
+        for attr_k, pairs in cell_attr_pairs.items():
+            if len(pairs) == 1:
+                cell_attrs[attr_k] = pairs[0][1]
+            else:
+                # Preserve multiple columns (e.g. Normal Frequency vs Emergency Frequency) with header labels
+                cell_attrs[attr_k] = "; ".join(f"{h}: {v}" if h else v for h, v in pairs)
 
         # Run sentence-level analysis on prose cell (if any) or full row text
         base_frag = self._analyze_sentence(
@@ -311,7 +323,8 @@ class FragmentExtractor:
         )
         # If prose cell itself contains an explicit obligation, analyze it for cleaner action/object/scope
         prose_frag = None
-        for cand in prose_candidates:
+        prose_cell: Optional[TableCell] = None
+        for cand, cand_cell in prose_candidates:
             if OBLIGATION_RE.search(cand):
                 prose_frag = self._analyze_sentence(
                     sent=cand,
@@ -324,6 +337,7 @@ class FragmentExtractor:
                     order_index=block.order_index,
                 )
                 if prose_frag:
+                    prose_cell = cand_cell
                     break
 
         chosen = prose_frag or base_frag
@@ -364,20 +378,41 @@ class FragmentExtractor:
             )
 
         # Merge explicit table-column attributes (header-mapped attributes are authoritative for their cell)
+        attr_cells: Dict[str, List[TableCell]] = {}
+        if prose_frag and prose_cell is not None:
+            for k_pf, v_pf in prose_frag.attributes.items():
+                if v_pf and k_pf != "modality":
+                    attr_cells[k_pf] = [prose_cell]
+
         if not prose_frag and cell_attrs:
             chosen.attributes.pop("object", None)
             chosen.attributes.pop("scope", None)
+            if "actor" not in cell_attrs:
+                chosen.attributes.pop("actor", None)
         for k, v in cell_attrs.items():
+            cells_for_k = cell_attr_cells.get(k, [])
             if k == "action" and prose_frag and prose_frag.attributes.get("action"):
                 # Keep parsed verb action and store nominal control name as object/scope if missing
-                chosen.attributes.setdefault("object", v)
-                chosen.attributes.setdefault("scope", v)
+                if "object" not in chosen.attributes:
+                    chosen.attributes["object"] = v
+                    if cells_for_k:
+                        attr_cells["object"] = cells_for_k
+                if "scope" not in chosen.attributes:
+                    chosen.attributes["scope"] = v
+                    if cells_for_k:
+                        attr_cells["scope"] = cells_for_k
             elif k == "action":
                 chosen.attributes["action"] = v
                 chosen.attributes["object"] = v
                 chosen.attributes["scope"] = v
+                if cells_for_k:
+                    attr_cells["action"] = cells_for_k
+                    attr_cells["object"] = cells_for_k
+                    attr_cells["scope"] = cells_for_k
             else:
                 chosen.attributes[k] = v
+                if cells_for_k:
+                    attr_cells[k] = cells_for_k
 
         # Ensure table text preserves full row context while keeping prose_frag NLP extractions
         chosen.text = block.text
@@ -389,6 +424,8 @@ class FragmentExtractor:
         chosen.row_index = block.row_index
         chosen.column_headers = list(block.column_headers or (block.table_data[0] if block.table_data else []))
         chosen.row_header = row_header
+        chosen.attribute_cells = attr_cells
+        chosen.extraction_method = "table_header_mapping" if (cell_attrs and not prose_frag) else "hybrid_nlp"
         if "exception" in cell_attrs and not OBLIGATION_RE.search(block.text):
             chosen.is_exception = True
             chosen.is_anchor = False
@@ -576,6 +613,11 @@ class FragmentExtractor:
             section_title=section_title,
             page=page,
             order_index=order_index,
+            extraction_method=(
+                "role_heading_inheritance"
+                if (inherited_actor and not actor_match)
+                else "hybrid_nlp"
+            ),
             is_anchor=is_anchor,
             is_exception=is_exception,
             obligation_strength=obligation_strength,
@@ -614,7 +656,7 @@ class FragmentExtractor:
         # 2. Active subject on ROOT verb only (avoid subordinate clauses and inanimate nouns)
         inanimate = {
             "result", "results", "record", "records", "log", "logs", "copy", "copies",
-            "data", "backup", "backups", "exception", "exceptions", "team", "policy",
+            "data", "backup", "backups", "exception", "exceptions", "policy",
             "schedule", "activity", "activities", "action", "actions", "event", "events",
             "permission", "permissions", "system", "systems", "account", "accounts",
             "information", "authentication", "access", "request", "requests",

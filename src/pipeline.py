@@ -173,12 +173,14 @@ class ControlExtractionPipeline:
         )
 
         # Stage 7: Requirement Interdependency Discovery (run before final validation to capture conflict issues)
+        meta_list = policy_meta_list or ([policy_meta] if policy_meta else [])
         req_graph, dependencies, dep_graph_stats = self.dependency_builder.build(
-            requirements, parsed_doc.sections
+            requirements,
+            parsed_doc.sections,
+            policy_metadata_list=meta_list,
         )
 
         # Stage 6: Validation & Completeness
-        meta_list = policy_meta_list or ([policy_meta] if policy_meta else [])
         requirements, val_warnings, validation_issues = self.validator.validate_all(
             requirements=requirements,
             unresolved_fragments=unresolved,
@@ -223,6 +225,19 @@ class ControlExtractionPipeline:
         )
 
         tables = build_extracted_tables(parsed_doc, doc_name_map=doc_name_map)
+        doc_summaries = []
+        if policy_meta is not None:
+            doc_summaries.append(
+                {
+                    "document_id": policy_meta.document_id,
+                    "document_name": parsed_doc.document_name,
+                    "version": policy_meta.version,
+                    "document_status": policy_meta.document_status.value,
+                    "num_sections": len(parsed_doc.sections),
+                    "num_fragments": len(fragments),
+                    "num_single_doc_requirements": len(requirements),
+                }
+            )
 
         return ExtractionResult(
             metadata=metadata,
@@ -236,6 +251,7 @@ class ControlExtractionPipeline:
             dependencies=dependencies,
             unresolved_fragments=unresolved,
             validation_issues=validation_issues,
+            document_results=doc_summaries,
             graph_stats=graph_stats,
             dependency_graph_stats=dep_graph_stats,
             graph_quality_report=graph_quality,

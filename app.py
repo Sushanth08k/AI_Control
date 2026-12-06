@@ -157,7 +157,14 @@ def render_stage1() -> None:
                             for attr_name, refs in req.attribute_provenance.items():
                                 ref_desc = "; ".join(
                                     f"{r.fragment_id} (Doc: {r.document_name}, Sec: {r.section or 'N/A'}"
-                                    + (f", Table: {r.table_id} Row {r.row_index}" if r.table_id else "")
+                                    + (
+                                        f", Table: {r.table_id}, Row {r.row_index}"
+                                        + (f", Col {r.col_index}" if r.col_index is not None else "")
+                                        + (f" [{r.column_header}]" if r.column_header else "")
+                                        + f': "{r.text}"'
+                                        if r.table_id
+                                        else f', Method: {r.extraction_method}'
+                                    )
                                     + ")"
                                     for r in refs
                                 )
@@ -186,9 +193,10 @@ def render_stage1() -> None:
                 st.info("No cross-fragment relationships recorded.")
             for fr in result.fragment_relationships:
                 status_lbl = "✅ Resolved" if fr.resolved else "⚠️ Unresolved"
+                cat_lbl = f", Decision: `{fr.decision_category.value}`" if fr.decision_category else ""
                 st.markdown(
                     f"- **{fr.source_fragment_id}** `[{fr.relationship_type.value}]` **{fr.target_fragment_id}** "
-                    f"(Conf: `{fr.confidence}`, {status_lbl})  \n"
+                    f"(Conf: `{fr.confidence}`{cat_lbl}, {status_lbl})  \n"
                     f"  *Supporting:* {', '.join(fr.supporting_signals) or 'None'} | "
                     f"*Contradictory:* {', '.join(fr.contradictory_signals) or 'None'}"
                 )

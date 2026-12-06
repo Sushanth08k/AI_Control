@@ -639,7 +639,7 @@ class DocumentParser:
                 if not rows:
                     continue
                 headers = rows[0]
-                seen_tcs: set[int] = set()
+                seen_tcs: set[Any] = set()
                 is_cont = bool(pending_caption and "cont" in pending_caption.lower()) or bool(
                     last_table_id
                     and table_metas.get(last_table_id, {}).get("headers") == headers
@@ -676,10 +676,25 @@ class DocumentParser:
                     if not any(row):
                         continue
                     merged_flags: List[bool] = []
+                    seen_row_tcs: set[Any] = set()
                     for cell_obj in row_obj.cells:
-                        tc_id = id(cell_obj._tc)
-                        merged_flags.append(tc_id in seen_tcs)
-                        seen_tcs.add(tc_id)
+                        tc = cell_obj._tc
+                        tc_pr = tc.tcPr
+                        has_merge_xml = False
+                        if tc_pr is not None:
+                            for child_el in tc_pr:
+                                tag_local = child_el.tag.split("}")[-1]
+                                if tag_local in ("vMerge", "gridSpan"):
+                                    if tag_local == "vMerge":
+                                        has_merge_xml = True
+                                    else:
+                                        val_attr = next((v for k, v in child_el.attrib.items() if k.endswith("val")), "1")
+                                        if str(val_attr) != "1":
+                                            has_merge_xml = True
+                        is_m = (tc in seen_tcs) or (tc in seen_row_tcs) or has_merge_xml
+                        merged_flags.append(is_m)
+                        seen_tcs.add(tc)
+                        seen_row_tcs.add(tc)
                     r_idx = row_start + r_offset
                     row_text, cells, row_uncertain = _build_table_row_payload(
                         headers, row, r_idx, merged_flags=merged_flags

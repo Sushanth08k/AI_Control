@@ -1,0 +1,58 @@
+{
+  "dataset_type": "external_template_dev",
+  "cases": [
+    {
+      "case_id": "DEV-TEMPLATE-TABLE-01",
+      "split": "dev",
+      "category": "table_based",
+      "document_paths": [
+        "sample_table_policy.md"
+      ],
+      "expected_tables": 1,
+      "expected_conflicts": 0,
+      "expected_duplicates": 0,
+      "expected_requirements": [
+        {
+          "expected_id": "GT-DEV-1",
+          "category": "table_based",
+          "expected_text": "Control: Database Backup; Responsible Role: DBA; Frequency: Daily; Retention: 90 days",
+          "anchor_substring": "Database Backup",
+          "expected_attributes": {
+            "actor": "DBA",
+            "frequency": "Daily",
+            "retention_period": "90 days"
+          },
+          "expected_source_substrings": [
+            "Control: Database Backup; Responsible Role: DBA; Frequency: Daily; Retention: 90 days"
+          ],
+          "expected_provenance": [
+            {
+              "attribute": "actor",
+              "document_name": "sample_table_policy.md",
+              "table_id": "tbl-1",
+              "row_index": 1,
+              "col_index": 1,
+              "column_header": "Responsible Role"
+            },
+            {
+              "attribute": "frequency",
+              "document_name": "sample_table_policy.md",
+              "table_id": "tbl-1",
+              "row_index": 1,
+              "col_index": 2,
+              "column_header": "Frequency"
+            },
+            {
+              "attribute": "retention_period",
+              "document_name": "sample_table_policy.md",
+              "table_id": "tbl-1",
+              "row_index": 1,
+              "col_index": 3,
+              "column_header": "Retention"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
