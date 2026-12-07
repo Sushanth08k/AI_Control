@@ -46,6 +46,8 @@ SINGLE_ATTR_KEYS = (
 
 
 class RequirementReconstructor:
+    fragment_to_requirement: Dict[str, str] = {}
+
     """Stage E: Anchor-based, constraint-aware, provenance-preserving requirement reconstruction."""
 
     def reconstruct(
@@ -58,81 +60,57 @@ class RequirementReconstructor:
         consolidated_anchor_ids: Optional[Set[str]] = None,
     ) -> List[ControlRequirement]:
         frag_map = {f.fragment_id: f for f in fragments}
+        pos = {f.fragment_id: i for i, f in enumerate(fragments)}
         consolidated_ids = consolidated_anchor_ids or set()
-        anchors = [
-            f for f in fragments if f.is_anchor and f.fragment_id not in consolidated_ids
-        ]
-        if promoted_anchors:
-            seen_anchor_ids = {a.fragment_id for a in anchors}
-            for pa in promoted_anchors:
-                if pa.fragment_id not in seen_anchor_ids:
-                    anchors.append(pa)
-                    seen_anchor_ids.add(pa.fragment_id)
-            anchors.sort(key=lambda f: f.order_index)
-
-        requirements: List[ControlRequirement] = []
+        anchors = [f for f in fragments if f.is_anchor and f.fragment_id not in consolidated_ids]
+        seen = {a.fragment_id for a in anchors}
+        for pa in promoted_anchors or []:
+            if pa.fragment_id not in seen:
+                anchors.append(pa)
+                seen.add(pa.fragment_id)
+        anchors.sort(key=lambda f: pos.get(f.fragment_id, 0))
+        req_ids = {a.fragment_id: f"REQ-{i:03d}" for i, a in enumerate(anchors, start=1)}
         doc_name_map = doc_name_map or {}
+        requirements: List[ControlRequirement] = []
 
-        for idx, anchor in enumerate(anchors, start=1):
-            req_id = f"REQ-{idx:03d}"
-            mod_str = anchor.attributes.get("modality", "must")
+        for anchor in anchors:
+            req_id = req_ids[anchor.fragment_id]
             try:
-                modality = ModalityType(mod_str)
+                modality = ModalityType(anchor.attributes.get("modality", "must"))
             except ValueError:
                 modality = ModalityType.MANDATORY
 
-            attrs: Dict[str, Optional[str]] = {
-                "action": anchor.attributes.get("action") or anchor.text,
-            }
+            attrs: Dict[str, Optional[str]] = {"action": anchor.attributes.get("action") or anchor.text}
             for k in SINGLE_ATTR_KEYS:
                 attrs[k] = anchor.attributes.get(k)
-
-            conditions_list: List[str] = [attrs["condition"]] if attrs.get("condition") else []
-            exceptions_list: List[str] = [attrs["exception"]] if attrs.get("exception") else []
-
-            anchor_doc_name = (
-                anchor.document_name
-                or doc_name_map.get(anchor.document_id or "", document_name)
-                or None
-            )
-            anchor_ref = self._make_source_ref(anchor, anchor_doc_name, anchor.primary_attribute.value)
-            source_refs: List[SourceFragmentRef] = [anchor_ref]
-
-            attribute_provenance: Dict[str, List[SourceFragmentRef]] = {}
+            conditions_list = [attrs["condition"]] if attrs.get("condition") else []
+            exceptions_list = [attrs["exception"]] if attrs.get("exception") else []
+            anchor_doc_name = anchor.document_name or doc_name_map.get(anchor.document_id or "", document_name) or None
+            source_refs: List[SourceFragmentRef] = [self._make_source_ref(anchor, anchor_doc_name, anchor.primary_attribute.value)]
+            provenance: Dict[str, List[SourceFragmentRef]] = {}
             for k, val in attrs.items():
                 if val:
-                    self._add_attribute_provenance(attribute_provenance, k, anchor, anchor_doc_name)
-
+                    self._add_attribute_provenance(provenance, k, anchor, anchor_doc_name)
             term_mappings: List[TerminologyMapping] = list(anchor.terminology_mappings)
-            seen_term_keys = {(m.original_term.lower(), m.taxonomy_concept_id) for m in term_mappings}
-
-            doc_ids: List[str] = [anchor.document_id] if anchor.document_id else []
-            doc_names: List[str] = [anchor_doc_name] if anchor_doc_name else []
-            sec_hierarchy: List[str] = list(anchor.section_hierarchy)
-
-            explanation_parts: List[str] = []
+            seen_terms = {(m.original_term.lower(), m.taxonomy_concept_id) for m in term_mappings}
+            doc_ids = [anchor.document_id] if anchor.document_id else []
+            doc_names = [anchor_doc_name] if anchor_doc_name else []
+            sec_hierarchy = list(anchor.section_hierarchy)
+            explanation: List[str] = []
             review_reasons: List[str] = []
             contradictions: List[AttributeContradiction] = []
             scores: List[float] = [anchor.obligation_strength or 0.85]
+            definitions: Dict[str, str] = {}
+            cell_sources: List[RequirementFragment] = [anchor]
+            table_instance_donor: Optional[RequirementFragment] = None
 
             for cand in associations.get(anchor.fragment_id, []):
                 supp = frag_map.get(cand.fragment_id)
                 if not supp:
                     continue
-                if modality == ModalityType.UNKNOWN and supp.attributes.get("modality") in ("must", "should", "may", "must_not"):
-                    try:
-                        modality = ModalityType(supp.attributes["modality"])
-                    except ValueError:
-                        pass
                 scores.append(cand.score)
-                supp_doc_name = (
-                    supp.document_name
-                    or doc_name_map.get(supp.document_id or "", document_name)
-                    or None
-                )
-                supp_ref = self._make_source_ref(supp, supp_doc_name, supp.primary_attribute.value)
-                source_refs.append(supp_ref)
-
+                supp_doc_name = supp.document_name or doc_name_map.get(supp.document_id or "", document_name) or None
+                source_refs.append(self._make_source_ref(supp, supp_doc_name, supp.primary_attribute.value))
                 if supp.document_id and supp.document_id not in doc_ids:
                     doc_ids.append(supp.document_id)
                 if supp_doc_name and supp_doc_name not in doc_names:
@@ -140,24 +118,68 @@ class RequirementReconstructor:
                 for sh in supp.section_hierarchy:
                     if sh not in sec_hierarchy:
                         sec_hierarchy.append(sh)
-
                 for tm in supp.terminology_mappings:
                     key_tm = (tm.original_term.lower(), tm.taxonomy_concept_id)
-                    if key_tm not in seen_term_keys:
+                    if key_tm not in seen_terms:
                         term_mappings.append(tm)
-                        seen_term_keys.add(key_tm)
-
-                explanation_parts.append(
+                        seen_terms.add(key_tm)
+                explanation.append(
                     f"Fragment {supp.fragment_id} ({cand.relationship_type.value}, section {supp.section_number or supp.section_id or 'N/A'}) "
                     f"associated via {', '.join(cand.reasons)}."
                 )
-                if cand.contradictory_signals:
-                    review_reasons.extend(cand.contradictory_signals)
+                review_reasons.extend(cand.contradictory_signals)
+                if supp.fragment_kind == "table_row" and supp.fragment_id != anchor.fragment_id:
+                    cell_sources.append(supp)
 
-                # Attach compatible attributes without overwriting conflicts
+                # ---- context donors: the anchor inherits attributes --------------------------------
+                if "table_instance" in cand.flags:
+                    table_instance_donor = supp
+                    if modality == ModalityType.UNKNOWN and supp.attributes.get("modality") in ("must", "should", "may", "must_not"):
+                        modality = ModalityType(supp.attributes["modality"])
+                    if not attrs["actor"] and supp.attributes.get("actor"):
+                        attrs["actor"] = supp.attributes["actor"]
+                        self._add_attribute_provenance(provenance, "actor", supp, supp_doc_name)
+                    if not anchor.attributes.get("action") and supp.attributes.get("action"):
+                        attrs["action"] = supp.attributes["action"]
+                        attrs["object"] = supp.attributes.get("object")
+                        row_scope = anchor.attributes.get("scope")
+                        donor_scope = supp.attributes.get("scope") or supp.attributes.get("object")
+                        attrs["scope"] = f"{donor_scope} ({row_scope})" if (row_scope and donor_scope) else (donor_scope or row_scope)
+                        # the row's own parameter that replaces the donor's pointer ("within the timelines in Table 1")
+                        for k in ("deadline", "time_period"):
+                            if anchor.attributes.get(k):
+                                attrs[k] = anchor.attributes[k]
+                elif cand.inherit:
+                    if "actor" in cand.inherit and not attrs["actor"] and supp.attributes.get("actor"):
+                        attrs["actor"] = supp.attributes["actor"]
+                        self._add_attribute_provenance(provenance, "actor", supp, supp_doc_name)
+                        if "actor_inherited" in cand.flags:
+                            msg = f"actor inherited from {req_ids.get(supp.fragment_id, supp.fragment_id)}"
+                            review_reasons.append(msg)
+                            explanation.append(msg)
+                    if "scope" in cand.inherit and supp.attributes.get("object"):
+                        head = anchor.derived_head or "results"
+                        derived_scope = f"{supp.attributes['object']} {supp.action_lemma or ''} {head}".replace("  ", " ").lower()
+                        attrs["scope"] = attrs["object"] = derived_scope
+                    if modality == ModalityType.UNKNOWN and supp.attributes.get("modality") in ("must", "should", "may", "must_not"):
+                        modality = ModalityType(supp.attributes["modality"])
+                    if "derived_object" in cand.flags or "role_assignment" in cand.flags:
+                        continue
+
+                if "definition" in (cand.attrs or []):
+                    if supp.definition_term:
+                        definitions[supp.definition_term] = supp.definition_text or ""
+                    continue
+                if modality == ModalityType.UNKNOWN and supp.attributes.get("modality") in ("must", "should", "may", "must_not") and cand.attrs is None:
+                    modality = ModalityType(supp.attributes["modality"])
+
+                # ---- attribute merge (whitelisted) ------------------------------------------------
+                allowed = cand.attrs
                 is_cond_or_exc = supp.is_exception or supp.primary_attribute.value in ("condition", "exception")
                 for key in SINGLE_ATTR_KEYS:
-                    if is_cond_or_exc and key in ("object", "scope", "action", "actor"):
+                    if allowed is not None and key not in allowed:
+                        continue
+                    if allowed is None and is_cond_or_exc and key in ("object", "scope", "action", "actor"):
                         continue
                     val = supp.attributes.get(key)
                     if not val:
@@ -165,49 +187,41 @@ class RequirementReconstructor:
                     if key == "condition":
                         if val not in conditions_list:
                             conditions_list.append(val)
-                        if attrs["condition"] is None:
-                            attrs["condition"] = val
-                        self._add_attribute_provenance(attribute_provenance, key, supp, supp_doc_name)
+                        attrs["condition"] = attrs["condition"] or val
+                        self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
                         continue
                     if key == "exception":
                         if val not in exceptions_list:
                             exceptions_list.append(val)
-                        if attrs["exception"] is None:
-                            attrs["exception"] = val
-                        self._add_attribute_provenance(attribute_provenance, key, supp, supp_doc_name)
+                        attrs["exception"] = attrs["exception"] or val
+                        self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
                         continue
-
                     if attrs[key] is None:
                         attrs[key] = val
-                        self._add_attribute_provenance(attribute_provenance, key, supp, supp_doc_name)
+                        self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
                     elif attrs[key].lower() != val.lower():
-                        # Preserve contradiction explicitly without silently overwriting
-                        self._add_attribute_provenance(attribute_provenance, key, supp, supp_doc_name)
-                        existing_c = next((c for c in contradictions if c.attribute == key), None)
-                        if existing_c:
-                            if val not in existing_c.values:
-                                existing_c.values.append(val)
-                            if supp.fragment_id not in existing_c.source_fragment_ids:
-                                existing_c.source_fragment_ids.append(supp.fragment_id)
-                            if supp.document_id and supp.document_id not in existing_c.document_ids:
-                                existing_c.document_ids.append(supp.document_id)
+                        if key in ("deadline", "time_period") and "table" in attrs[key].lower():
+                            attrs[key] = val  # pointer ("per Table 1") replaced by the concrete value
+                            self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
+                            continue
+                        self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
+                        existing = next((c for c in contradictions if c.attribute == key), None)
+                        if existing:
+                            if val not in existing.values:
+                                existing.values.append(val)
+                            if supp.fragment_id not in existing.source_fragment_ids:
+                                existing.source_fragment_ids.append(supp.fragment_id)
+                            if supp.document_id and supp.document_id not in existing.document_ids:
+                                existing.document_ids.append(supp.document_id)
                         else:
-                            contradictions.append(
-                                AttributeContradiction(
-                                    attribute=key,
-                                    values=[attrs[key], val],
-                                    source_fragment_ids=[anchor.fragment_id, supp.fragment_id],
-                                    document_ids=[d for d in (anchor.document_id, supp.document_id) if d],
-                                    explanation=f"Conflicting {key}: '{attrs[key]}' vs '{val}'.",
-                                )
-                            )
-                        review_reasons.append(
-                            f"Conflicting {key}: '{attrs[key]}' vs '{val}' (from {supp.fragment_id})."
-                        )
+                            contradictions.append(AttributeContradiction(
+                                attribute=key, values=[attrs[key], val], source_fragment_ids=[anchor.fragment_id, supp.fragment_id],
+                                document_ids=[d for d in (anchor.document_id, supp.document_id) if d],
+                                explanation=f"Conflicting {key}: '{attrs[key]}' vs '{val}'."))
+                        review_reasons.append(f"Conflicting {key}: '{attrs[key]}' vs '{val}' (from {supp.fragment_id}).")
 
             req_text = self._build_requirement_text(anchor.text, attrs)
             norm_text = self._build_normalized_text(req_text, term_mappings)
-
             actor_conf = 0.9 if attrs["actor"] else 0.4
             action_conf = 0.9 if attrs["action"] else 0.3
             scope_conf = 0.9 if (attrs["scope"] or attrs["object"]) else 0.4
@@ -215,64 +229,29 @@ class RequirementReconstructor:
             cond_conf = round(min(scores[1:] or [1.0]), 3)
             exc_conf = 0.9 if attrs["exception"] else 1.0
             raw_conf = sum(scores) / max(len(scores), 1)
-            calibrated_conf = round(
-                min(
-                    0.35 * raw_conf
-                    + 0.20 * actor_conf
-                    + 0.20 * action_conf
-                    + 0.15 * scope_conf
-                    + 0.10 * cond_conf,
-                    0.80 if attrs["actor"] is None else 1.0,
-                ),
-                3,
-            )
+            calibrated = round(min(0.35 * raw_conf + 0.20 * actor_conf + 0.20 * action_conf + 0.15 * scope_conf + 0.10 * cond_conf,
+                                   0.80 if attrs["actor"] is None else 1.0), 3)
             breakdown = ConfidenceBreakdown(
-                text_extraction=1.0,
-                table_extraction=1.0,
-                actor_identification=actor_conf,
-                action_identification=action_conf,
-                scope_identification=scope_conf,
-                frequency_identification=freq_conf,
-                requirement_classification=anchor.obligation_strength or 0.8,
-                condition_association=cond_conf,
-                exception_classification=exc_conf,
-                overall=calibrated_conf,
-            )
+                text_extraction=1.0, table_extraction=1.0, actor_identification=actor_conf, action_identification=action_conf,
+                scope_identification=scope_conf, frequency_identification=freq_conf,
+                requirement_classification=anchor.obligation_strength or 0.8, condition_association=cond_conf,
+                exception_classification=exc_conf, overall=calibrated)
 
-            # Coreference fallback: inherit actor & object context from previous requirement in same section
-            if (
-                attrs["actor"] is None
-                and requirements
-                and anchor.coref_hints
-                and anchor.section_id
-                and any(s.section == (anchor.section_number or anchor.section_id) for s in requirements[-1].source_fragments)
-                and requirements[-1].actor
-            ):
-                prev_req = requirements[-1]
-                attrs["actor"] = prev_req.actor
-                review_reasons.append(f"actor inherited from {prev_req.requirement_id}")
-                self._add_attribute_provenance(
-                    attribute_provenance,
-                    "actor",
-                    frag_map.get(prev_req.source_fragments[0].fragment_id, anchor),
-                    prev_req.source_fragments[0].document_name,
-                )
-                if prev_req.source_fragments and prev_req.source_fragments[0].fragment_id not in {s.fragment_id for s in source_refs}:
-                    source_refs.append(prev_req.source_fragments[0])
-                explanation_parts.append(f"actor inherited from {prev_req.requirement_id}")
-                if re.match(r"^the\s+results?\b", (attrs.get("scope") or "").lower()) and prev_req.scope:
-                    attrs["scope"] = f"{prev_req.scope.lower()} review results"
-                    attrs["object"] = attrs["scope"]
-
-            # Build structured retention_periods dict from attribute_cells (e.g. {"online": "12 months", "archive": "7 years"})
+            # structured per-column parameters from table cells (anchor row or merged rows)
             retention_periods: Dict[str, str] = {}
-            for cell in anchor.attribute_cells.get("retention_period", []):
-                hdr = cell.header or ""
-                key_lbl = hdr.split("/")[-1].strip().lower() if "/" in hdr else hdr.strip().lower()
-                if key_lbl and cell.value:
-                    retention_periods[key_lbl] = cell.value
-
-            # Build readable requirement_text for structured table rows without mutating original_requirement_text
+            deadlines: Dict[str, str] = {}
+            for src in cell_sources:
+                for cell in src.attribute_cells.get("retention_period", []):
+                    hdr = cell.header or ""
+                    lbl = hdr.split("/")[-1].strip().lower() if "/" in hdr else hdr.strip().lower()
+                    if lbl and cell.value:
+                        retention_periods[lbl] = cell.value
+                for cell in src.attribute_cells.get("deadline", []) + src.attribute_cells.get("time_period", []):
+                    lbl = (cell.header or "").split("/")[-1].strip()
+                    if lbl and cell.value:
+                        deadlines[lbl] = cell.value
+            if len(deadlines) == 1 and not table_instance_donor:
+                deadlines = {}
             if anchor.block_type and anchor.block_type.value == "table_row" and retention_periods and (attrs.get("scope") or attrs.get("object")):
                 subj = attrs.get("scope") or attrs.get("object")
                 mod_verb = "must be" if modality == ModalityType.MANDATORY else "should be"
@@ -283,53 +262,35 @@ class RequirementReconstructor:
                 if attrs.get("exception"):
                     req_text = f"{req_text.rstrip('.')}. Exception: {attrs['exception'].rstrip('.')}."
                 norm_text = self._build_normalized_text(req_text, term_mappings)
+            elif anchor.fragment_kind == "table_row" and (attrs.get("action") or attrs.get("scope")):
+                base = f"{attrs['action']} {attrs['scope']}" if attrs.get("action") and attrs.get("scope") and attrs["action"] != attrs["scope"] else (attrs.get("scope") or attrs["action"])
+                mod_word = {"must": "must", "should": "should", "may": "may", "must_not": "must not"}.get(modality.value)
+                if mod_word and attrs.get("actor"):
+                    base = f"{attrs['actor']} {mod_word} {base}"
+                elif mod_word:
+                    base = f"{mod_word.capitalize()}: {base}"
+                if deadlines:
+                    base += " within " + " / ".join(f"{v} ({k})" for k, v in deadlines.items())
+                    attrs["deadline"] = attrs["deadline"] or "; ".join(f"{v} ({k})" for k, v in deadlines.items())
+                req_text = self._build_requirement_text(base, {**attrs, "actor": None, "deadline": None if deadlines else attrs.get("deadline")})
+                norm_text = self._build_normalized_text(req_text, term_mappings)
 
-            # Deduplicate review_reasons while preserving order
             dedup_reasons = list(dict.fromkeys(review_reasons))
-
-            requirements.append(
-                ControlRequirement(
-                    requirement_id=req_id,
-                    clause_id=anchor.clause_id,
-                    requirement_text=req_text,
-                    original_requirement_text=anchor.text,
-                    normalized_requirement_text=norm_text,
-                    modality=modality,
-                    action=attrs["action"],
-                    actor=attrs["actor"],
-                    object=attrs["object"],
-                    scope=attrs["scope"],
-                    frequency=attrs["frequency"],
-                    time_period=attrs["time_period"],
-                    retention_period=attrs["retention_period"],
-                    retention_periods=retention_periods,
-                    retention_start_point=attrs["retention_start_point"],
-                    condition=attrs["condition"],
-                    conditions=conditions_list,
-                    deadline=attrs["deadline"],
-                    exception=attrs["exception"],
-                    exceptions=exceptions_list,
-                    approval_requirement=attrs["approval_requirement"],
-                    evidence_requirement=attrs["evidence_requirement"],
-                    dependency=attrs["dependency"],
-                    purpose=attrs["purpose"],
-                    terminology_mappings=term_mappings,
-                    confidence=calibrated_conf,
-                    confidence_breakdown=breakdown,
-                    review_required=bool(dedup_reasons),
-                    review_reasons=dedup_reasons,
-                    source_fragments=source_refs,
-                    attribute_provenance=attribute_provenance,
-                    contradictions=contradictions,
-                    document_ids=doc_ids,
-                    document_names=doc_names,
-                    section_hierarchy=sec_hierarchy,
-                    association_explanation=" ".join(explanation_parts)
-                    if explanation_parts
-                    else "Single-fragment requirement; no cross-section associations needed.",
-                )
-            )
-
+            requirements.append(ControlRequirement(
+                requirement_id=req_id, clause_id=anchor.clause_id, requirement_text=req_text,
+                original_requirement_text=anchor.text, normalized_requirement_text=norm_text, modality=modality,
+                action=attrs["action"], actor=attrs["actor"], object=attrs["object"], scope=attrs["scope"],
+                frequency=attrs["frequency"], time_period=attrs["time_period"], retention_period=attrs["retention_period"],
+                retention_periods=retention_periods, retention_start_point=attrs["retention_start_point"],
+                condition=attrs["condition"], conditions=conditions_list, deadline=attrs["deadline"], deadlines=deadlines,
+                exception=attrs["exception"], exceptions=exceptions_list, approval_requirement=attrs["approval_requirement"],
+                evidence_requirement=attrs["evidence_requirement"], dependency=attrs["dependency"], purpose=attrs["purpose"],
+                definitions=definitions, terminology_mappings=term_mappings, confidence=calibrated, confidence_breakdown=breakdown,
+                review_required=bool(dedup_reasons), review_reasons=dedup_reasons, source_fragments=source_refs,
+                attribute_provenance=provenance, contradictions=contradictions, document_ids=doc_ids, document_names=doc_names,
+                section_hierarchy=sec_hierarchy,
+                association_explanation=" ".join(explanation) if explanation else "Single-fragment requirement; no cross-section associations needed."))
+        self.fragment_to_requirement = req_ids
         return requirements
 
     @classmethod
@@ -662,6 +623,7 @@ class MultiDocumentRequirementReconstructor:
             requirements,
             combined_parsed.sections,
             policy_metadata_list=policy_meta_list,
+            structural_links=self.associator.requirement_links(self.reconstructor.fragment_to_requirement, all_fragments),
         )
 
         # Validation including cross-doc conflict & version ambiguity checks

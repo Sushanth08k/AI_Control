@@ -164,6 +164,25 @@ class RequirementFragment(BaseModel):
     references: List[str] = Field(default_factory=list)
     coref_hints: List[str] = Field(default_factory=list)
     terminology_mappings: List[TerminologyMapping] = Field(default_factory=list)
+    # --- structural information produced by the clause grammar (used by the associator) ---
+    fragment_kind: str = "obligation"  # obligation | continuation | qualifier | exception | definition | table_row | table_note
+    action_lemma: Optional[str] = None
+    action_class: Optional[str] = None  # retention | evidence | approval | notification | access | activity | ...
+    derived_stems: List[str] = Field(default_factory=list)  # fragment subject is a by-product of these activities
+    derived_head: Optional[str] = None  # results / records / evidence / approvals ...
+    anaphors: List[str] = Field(default_factory=list)  # "demonstrative:reviews", "pronoun:"
+    ref_targets: List[str] = Field(default_factory=list)  # "section:8", "table:1", "document:Data Retention Policy"
+    scope_ref_targets: List[str] = Field(default_factory=list)  # sections an exception/applicability statement ranges over
+    exempt_entities: List[str] = Field(default_factory=list)
+    exempt_from: Optional[str] = None
+    definition_term: Optional[str] = None
+    definition_text: Optional[str] = None
+    wrapper_donor: bool = False  # "X is responsible for ensuring that <clause>": supplies actor/modality to the inner clause
+    sentence_index: int = 0  # position of the sentence inside its block (reading order)
+    parent_fragment_id: Optional[str] = None  # fragments produced from the same sentence share a group
+    sentence_group: Optional[str] = None
+    table_param_types: Dict[str, str] = Field(default_factory=dict)  # attribute -> "deadline"/"retention_period" per table column
+    lead_in_block_id: Optional[str] = None  # list items: the lead-in paragraph that supplied the obligation
 
 
 class ExtractionStatus(str, Enum):
@@ -327,6 +346,8 @@ class ControlRequirement(BaseModel):
     condition: Optional[str] = None
     conditions: List[str] = Field(default_factory=list)
     deadline: Optional[str] = None
+    deadlines: Dict[str, str] = Field(default_factory=dict)  # e.g. {"Critical systems": "7 days", "Other systems": "14 days"}
+    definitions: Dict[str, str] = Field(default_factory=dict)  # glossary terms used by this requirement
     exception: Optional[str] = None
     exceptions: List[str] = Field(default_factory=list)
     approval_requirement: Optional[str] = None

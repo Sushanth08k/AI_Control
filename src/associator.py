@@ -1,59 +1,53 @@
+"""Stage D - cross-context association (fragment -> requirement assembly).
+
+Instead of scoring every fragment pair with TF-IDF similarity, fragments are joined by **explicit,
+explainable resolution rules**, applied in order of evidential strength:
+
+1. *Explicit references*   "within the timelines in Table 1", "retained as per Section 8"
+2. *Declared scope*        "The requirements in Sections 3 and 5 do not apply to ..."
+3. *Table structure*       rows that instantiate an obligation, rows that supply parameters, notes under a table
+4. *Anaphora*              "These reviews ...", "It must ...", "Break-glass accounts are exempt from this approval"
+5. *Derived objects*       "The results / Access review records ... must be retained" -> the review activity
+6. *Role assignment*       "The DBA is responsible for maintaining database backups" -> actor of the backup rule
+7. *Definitions*           glossary terms used inside a requirement
+
+The context graph produced by Stage C is used for section containment / table membership / reading order
+(see :class:`ContextIndex`), so structure - not word overlap - decides what can be joined.
+"""
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import networkx as nx
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 
+from .linguistics import concept_stem, content_stems, verb_lemma
 from .models import (
-    AssociationDecisionCategory,
+    AssociationDecisionCategory as Cat,
     AttributeType,
     BlockType,
     FragmentRelationship,
-    FragmentRelationType,
+    FragmentRelationType as Rel,
     RequirementFragment,
     SourceFragmentRef,
 )
 from .taxonomy import EmbeddingProvider
 
-STOPWORDS = {
-    "the", "a", "an", "and", "or", "of", "to", "in", "for", "on", "with", "by",
-    "must", "shall", "should", "may", "not", "be", "is", "are", "was", "were", "these", "this",
-    "that", "such", "from", "as", "at", "it", "its", "their", "they", "have", "has",
-}
-
-
-def _content_tokens(text: str) -> set[str]:
-    tokens = re.findall(r"[a-zA-Z]{3,}", text.lower())
-    norm: set[str] = set()
-    for t in tokens:
-        if t in STOPWORDS:
-            continue
-        if len(t) > 4 and t.endswith("s") and not t.endswith("ss"):
-            norm.add(t[:-1])
-        else:
-            norm.add(t)
-    return norm
+PARAM_KEYS = (
+    "frequency", "deadline", "time_period", "retention_period", "retention_start_point", "approval_requirement",
+    "evidence_requirement", "dependency", "purpose", "condition", "exception",
+)
+GENERIC_ACTIONS = {"maintain", "perform", "ensure", "manage", "operate", "execute", "conduct", "implement", "own", "oversee", "run", "carry out"}
+CONTINUATION_WINDOW = 8
 
 
 def _to_source_ref(frag: RequirementFragment, attr: Optional[str] = None) -> SourceFragmentRef:
     return SourceFragmentRef(
-        fragment_id=frag.fragment_id,
-        text=frag.text,
-        page=frag.page,
-        section=frag.section_number or frag.section_id,
-        section_title=frag.section_title,
-        section_hierarchy=list(frag.section_hierarchy),
-        document_id=frag.document_id,
-        document_name=frag.document_name,
-        block_id=frag.block_id,
-        table_id=frag.table_id,
-        row_index=frag.row_index,
-        col_index=frag.col_index,
-        attribute=attr or frag.primary_attribute.value,
+        fragment_id=frag.fragment_id, text=frag.text, page=frag.page, section=frag.section_number or frag.section_id,
+        section_title=frag.section_title, section_hierarchy=list(frag.section_hierarchy), document_id=frag.document_id,
+        document_name=frag.document_name, block_id=frag.block_id, table_id=frag.table_id, row_index=frag.row_index,
+        col_index=frag.col_index, attribute=attr or frag.primary_attribute.value,
     )
 
 
@@ -63,599 +57,512 @@ class AssociationCandidate:
     fragment_id: str
     score: float
     reasons: List[str]
-    relationship_type: FragmentRelationType = FragmentRelationType.SUPPORTS
-    decision_category: AssociationDecisionCategory = AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED
+    relationship_type: Rel = Rel.SUPPORTS
+    decision_category: Cat = Cat.CONTEXTUALLY_SUPPORTED
     contradictory_signals: List[str] = field(default_factory=list)
     review_required: bool = False
+    attrs: Optional[List[str]] = None  # whitelist of attributes the reconstructor may copy from this fragment
+    inherit: List[str] = field(default_factory=list)  # attributes the *anchor* inherits from a context donor fragment
+    flags: List[str] = field(default_factory=list)  # table_instance | derived_object | actor_inherited | role_assignment
+
+
+def stems_of(f: RequirementFragment) -> Set[str]:
+    a = f.attributes
+    parts = [a.get("action", ""), a.get("object", ""), a.get("scope", "")]
+    st = content_stems(" ".join(parts))
+    if f.action_lemma:
+        st.add(concept_stem(f.action_lemma))
+    if a.get("approval_requirement"):
+        st.add(concept_stem("approve"))
+    if a.get("retention_period") or a.get("retention_reference"):
+        st.add(concept_stem("retain"))
+    if a.get("evidence_requirement"):
+        st |= {concept_stem("evidence"), concept_stem("record")}
+    return st
+
+
+def _num(sec: Optional[str]) -> str:
+    return (sec or "").strip().rstrip(".").lower()
+
+
+class ContextIndex:
+    """Structural lookups answered from the context graph (+ fragment metadata)."""
+
+    def __init__(self, fragments: List[RequirementFragment], graph: Optional[nx.DiGraph]) -> None:
+        self.frags = fragments
+        self.by_id = {f.fragment_id: f for f in fragments}
+        self.pos = {f.fragment_id: i for i, f in enumerate(fragments)}
+        self.graph = graph
+
+    def in_section(self, doc_id: Optional[str], sec: str) -> List[RequirementFragment]:
+        """Fragments of section ``sec`` and all its sub-sections (3 -> 3, 3.1, 3.2 ...)."""
+        sec = _num(sec)
+        out = []
+        for f in self.frags:
+            if f.document_id != doc_id:
+                continue
+            n = _num(f.section_number)
+            c = _num(f.clause_id)
+            if n == sec or n.startswith(sec + ".") or c == sec or c.startswith(sec + "."):
+                out.append(f)
+        return out
+
+    def clause(self, doc_id: Optional[str], cid: str) -> List[RequirementFragment]:
+        cid = _num(cid)
+        return [f for f in self.frags if f.document_id == doc_id and _num(f.clause_id) == cid]
+
+    def table_rows(self, doc_id: Optional[str], num: str) -> List[RequirementFragment]:
+        tid = f"tbl-{num}"
+        return [f for f in self.frags if f.document_id == doc_id and f.table_id == tid and f.fragment_kind == "table_row"]
 
 
 class CrossContextAssociator:
-    """
-    Stage D: Evaluates fragment-level relationships and associates supporting,
-    qualifying, continuing, and exception fragments with anchor obligations using
-    multi-dimensional compatibility guards.
-    """
-
-    def __init__(
-        self,
-        min_score: float = 0.38,
-        embedding_provider: Optional[EmbeddingProvider] = None,
-    ) -> None:
+    def __init__(self, min_score: float = 0.38, embedding_provider: Optional[EmbeddingProvider] = None) -> None:
         self.min_score = min_score
         self.embedding_provider = embedding_provider
         self.last_relationships: List[FragmentRelationship] = []
         self.promoted_table_anchors: List[RequirementFragment] = []
-        self.consolidated_anchor_ids: set[str] = set()
+        self.consolidated_anchor_ids: Set[str] = set()
+        self.fragment_links: List[Tuple[str, str, str, str]] = []  # (source, target, kind, explanation)
 
-    def associate(
-        self,
-        fragments: List[RequirementFragment],
-        graph: nx.DiGraph,
-    ) -> Tuple[Dict[str, List[AssociationCandidate]], List[RequirementFragment]]:
-        associations, unresolved, relationships, promoted = self.associate_detailed(fragments, graph)
-        self.last_relationships = relationships
+    # ---------------------------------------------------------------- API
+    def associate(self, fragments, graph):
+        a, u, rels, promoted = self.associate_detailed(fragments, graph)
+        self.last_relationships = rels
         self.promoted_table_anchors = promoted
-        return associations, unresolved
+        return a, u
 
-    def associate_detailed(
-        self,
-        fragments: List[RequirementFragment],
-        graph: nx.DiGraph,
-    ) -> Tuple[
-        Dict[str, List[AssociationCandidate]],
-        List[RequirementFragment],
-        List[FragmentRelationship],
-        List[RequirementFragment],
-    ]:
-        raw_anchors = [f for f in fragments if f.is_anchor]
-        raw_non_anchors = [f for f in fragments if not f.is_anchor]
-
-        # Pass 1: Consolidate pure role-responsibility anchors (no frequency/deadline/retention)
-        # into complementary modal anchors missing an actor on the same object/scope.
-        consolidated_role_map: Dict[str, Tuple[RequirementFragment, List[str], AssociationDecisionCategory]] = {}
-        uncertain_role_rels: List[FragmentRelationship] = []
+    def associate_detailed(self, fragments: List[RequirementFragment], graph: Optional[nx.DiGraph] = None):
+        idx = ContextIndex(fragments, graph)
         self.consolidated_anchor_ids = set()
+        self.fragment_links = []
+        rels: List[FragmentRelationship] = []
+        used: Set[str] = set()  # non-anchor fragments that found a home
+        promoted: List[RequirementFragment] = []
+        assoc: Dict[str, List[AssociationCandidate]] = {}
 
-        # Pre-check table-referencing role anchors (e.g. "The Compliance Officer is responsible for ... Table 1 ...")
-        table_ref_role_anchors: Dict[str, RequirementFragment] = {}
-        table_rows_all = [f for f in raw_non_anchors if f.block_type == BlockType.TABLE_ROW]
-        for role_cand in raw_anchors:
-            if not role_cand.attributes.get("actor"):
-                continue
-            m_tbl = re.search(r"\btable\s+(\d+)\b", role_cand.text, re.IGNORECASE)
-            if m_tbl and table_rows_all:
-                target_tbl_id = f"tbl-{m_tbl.group(1)}"
-                matching_rows = [r for r in table_rows_all if r.table_id == target_tbl_id]
-                if not matching_rows:
-                    matching_rows = table_rows_all
-                if matching_rows and self._is_pure_role_assignment_anchor(role_cand):
-                    self.consolidated_anchor_ids.add(role_cand.fragment_id)
-                    table_ref_role_anchors[target_tbl_id] = role_cand
+        anchors = [f for f in fragments if f.is_anchor]
+        rows = [f for f in fragments if f.fragment_kind == "table_row"]
 
-        for role_cand in raw_anchors:
-            if role_cand.fragment_id in self.consolidated_anchor_ids:
-                continue
-            if not self._is_pure_role_assignment_anchor(role_cand):
-                continue
-            rc_obj_tokens = _content_tokens(
-                role_cand.attributes.get("object") or role_cand.attributes.get("scope") or ""
-            )
-            if not rc_obj_tokens:
-                continue
-            best_target: Optional[RequirementFragment] = None
-            best_overlap = 0.0
-            best_cat = AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED
-            for tgt in raw_anchors:
-                if tgt.fragment_id == role_cand.fragment_id:
+        def add(target: RequirementFragment, src: RequirementFragment, cand: AssociationCandidate, rel_review: bool = False, expl: str = "") -> None:
+            assoc.setdefault(target.fragment_id, []).append(cand)
+            rels.append(FragmentRelationship(
+                source_fragment_id=src.fragment_id, target_fragment_id=target.fragment_id, relationship_type=cand.relationship_type,
+                decision_category=cand.decision_category, supporting_signals=list(cand.reasons),
+                contradictory_signals=list(cand.contradictory_signals), confidence=round(cand.score, 3),
+                source_document_id=src.document_id, target_document_id=target.document_id,
+                source_reference=_to_source_ref(src), target_reference=_to_source_ref(target),
+                review_required=cand.review_required or rel_review, resolved=cand.decision_category != Cat.INSUFFICIENT_EVIDENCE,
+                explanation=expl or f"{src.fragment_id} -> {target.fragment_id}: {'; '.join(cand.reasons)}"))
+
+        # ---- 1. table donors: obligations that point at a table and expect its rows as instances ----------
+        promoted_ids: Set[str] = set()
+        table_owner: Dict[Tuple[Optional[str], str], RequirementFragment] = {}
+        for a in anchors:
+            for t in a.ref_targets:
+                if not t.startswith("table:"):
                     continue
-                if tgt.attributes.get("actor"):
+                num = t.split(":", 1)[1]
+                trs = idx.table_rows(a.document_id, num)
+                if not trs:
                     continue
-                if not any(
-                    tgt.attributes.get(k)
-                    for k in ("frequency", "deadline", "retention_period", "approval_requirement", "evidence_requirement")
-                ):
-                    continue
-                tgt_obj_tokens = _content_tokens(
-                    tgt.attributes.get("object") or tgt.attributes.get("scope") or tgt.text
-                )
-                shared = rc_obj_tokens & tgt_obj_tokens
-                overlap = len(shared) / max(min(len(rc_obj_tokens), len(tgt_obj_tokens)), 1)
-                if len(shared) >= 2 and overlap >= 0.5:
-                    compat_cat, compat_reason = self._evaluate_role_action_compatibility(role_cand, tgt)
-                    if compat_cat == AssociationDecisionCategory.INSUFFICIENT_EVIDENCE:
-                        uncertain_role_rels.append(
-                            FragmentRelationship(
-                                source_fragment_id=role_cand.fragment_id,
-                                target_fragment_id=tgt.fragment_id,
-                                relationship_type=FragmentRelationType.SUPPORTS,
-                                decision_category=AssociationDecisionCategory.INSUFFICIENT_EVIDENCE,
-                                supporting_signals=[f"shared object/scope ({', '.join(sorted(shared)[:4])})"],
-                                contradictory_signals=[compat_reason],
-                                confidence=round(min(0.45 * overlap, 0.49), 3),
-                                source_document_id=role_cand.document_id,
-                                target_document_id=tgt.document_id,
-                                source_reference=_to_source_ref(role_cand),
-                                target_reference=_to_source_ref(tgt),
-                                review_required=True,
-                                resolved=False,
-                                explanation=(
-                                    f"Uncertain cross-context role link {role_cand.fragment_id} -> {tgt.fragment_id}: "
-                                    f"{compat_reason}; preserved for human review without assigning actor."
-                                ),
-                            )
-                        )
-                        continue
-                    if overlap > best_overlap:
-                        best_overlap = overlap
-                        best_target = tgt
-                        best_cat = compat_cat
-            if best_target is not None:
-                self.consolidated_anchor_ids.add(role_cand.fragment_id)
-                consolidated_role_map[role_cand.fragment_id] = (
-                    best_target,
-                    [
-                        "complementary actor role assignment",
-                        f"shared object/scope ({', '.join(sorted(rc_obj_tokens & _content_tokens(best_target.attributes.get('object') or best_target.attributes.get('scope') or best_target.text))[:4])})",
-                    ],
-                    best_cat,
-                )
-
-        anchors = [f for f in raw_anchors if f.fragment_id not in self.consolidated_anchor_ids]
-        non_anchors = list(raw_non_anchors)
-
-        associations: Dict[str, List[AssociationCandidate]] = {a.fragment_id: [] for a in anchors}
-        relationships: List[FragmentRelationship] = list(uncertain_role_rels)
-        unresolved: List[RequirementFragment] = []
-        promoted_table_anchors: List[RequirementFragment] = []
-
-        for role_id, (tgt_anchor, role_reasons, role_cat) in consolidated_role_map.items():
-            role_frag = next(f for f in raw_anchors if f.fragment_id == role_id)
-            associations[tgt_anchor.fragment_id].append(
-                AssociationCandidate(
-                    anchor_id=tgt_anchor.fragment_id,
-                    fragment_id=role_frag.fragment_id,
-                    score=0.85,
-                    reasons=role_reasons,
-                    relationship_type=FragmentRelationType.SUPPORTS,
-                    decision_category=role_cat,
-                )
-            )
-            relationships.append(
-                FragmentRelationship(
-                    source_fragment_id=role_frag.fragment_id,
-                    target_fragment_id=tgt_anchor.fragment_id,
-                    relationship_type=FragmentRelationType.SUPPORTS,
-                    decision_category=role_cat,
-                    supporting_signals=role_reasons,
-                    confidence=0.85,
-                    source_document_id=role_frag.document_id,
-                    target_document_id=tgt_anchor.document_id,
-                    source_reference=_to_source_ref(role_frag),
-                    target_reference=_to_source_ref(tgt_anchor),
-                    review_required=False,
-                    resolved=True,
-                    explanation=f"{role_frag.fragment_id} supplies responsible actor '{role_frag.attributes.get('actor')}' for {tgt_anchor.fragment_id}.",
-                )
-            )
-
-        if not anchors:
-            # Promote self-contained structured table rows even when no prose anchors exist (Test B)
-            for frag in non_anchors:
-                if self._is_self_contained_table_row(frag):
-                    promoted_table_anchors.append(frag)
+                if self._is_table_donor(a, num):
+                    self.consolidated_anchor_ids.add(a.fragment_id)
+                    for r in trs:
+                        if r.fragment_id in promoted_ids:
+                            continue
+                        promoted_ids.add(r.fragment_id)
+                        promoted.append(r)
+                        cand = AssociationCandidate(
+                            anchor_id=r.fragment_id, fragment_id=a.fragment_id, score=0.92,
+                            reasons=[f"explicit reference to Table {num}", "table row instantiates referenced obligation"],
+                            relationship_type=Rel.REFERS_TO, decision_category=Cat.EXPLICITLY_SUPPORTED,
+                            attrs=["actor", "modality", "condition", "exception", "dependency", "purpose", "approval_requirement", "evidence_requirement"],
+                            inherit=["actor", "modality", "action", "object", "scope"], flags=["table_instance"])
+                        add(r, a, cand)
+                    table_owner[(a.document_id, num)] = a
                 else:
-                    unresolved.append(frag)
-            return associations, unresolved, relationships, promoted_table_anchors
+                    # plain reference (e.g. "request an exception to Table 1"): keep as a typed link only
+                    for r in trs:
+                        self.fragment_links.append((a.fragment_id, r.fragment_id, "REFERS_TO", f"{a.fragment_id} refers to Table {num}"))
 
-        if not non_anchors:
-            return associations, unresolved, relationships, promoted_table_anchors
-
-        # Compute TF-IDF similarity matrix between all fragments
-        texts = [f.text for f in fragments]
-        frag_idx_map = {f.fragment_id: i for i, f in enumerate(fragments)}
-        try:
-            vec = TfidfVectorizer(ngram_range=(1, 2), stop_words="english")
-            tfidf = vec.fit_transform(texts)
-            sim_matrix = cosine_similarity(tfidf)
-        except Exception:
-            sim_matrix = None
-
-        for frag in non_anchors:
-            if frag.block_type == BlockType.TABLE_ROW and self._is_self_contained_table_row(frag):
-                role_for_tbl = table_ref_role_anchors.get(frag.table_id or "") or (
-                    next(iter(table_ref_role_anchors.values()), None)
-                )
-                if role_for_tbl is not None:
-                    promoted_table_anchors.append(frag)
-                    associations.setdefault(frag.fragment_id, [])
-                    associations[frag.fragment_id].append(
-                        AssociationCandidate(
-                            anchor_id=frag.fragment_id,
-                            fragment_id=role_for_tbl.fragment_id,
-                            score=0.90,
-                            reasons=[f"explicit table reference to {frag.table_id or 'table'}"],
-                            relationship_type=FragmentRelationType.REFERS_TO,
-                            decision_category=AssociationDecisionCategory.EXPLICITLY_SUPPORTED,
-                        )
-                    )
-                    continue
-            best_anchor: Optional[RequirementFragment] = None
-            best_score = 0.0
-            best_reasons: List[str] = []
-            best_contras: List[str] = []
-            best_rel_type = FragmentRelationType.SUPPORTS
-
-            frag_tokens = _content_tokens(frag.text)
-            frag_obj_tokens = _content_tokens(
-                frag.attributes.get("object") or frag.attributes.get("scope") or ""
-            )
-            f_idx = frag_idx_map[frag.fragment_id]
-
-            for anchor in anchors:
-                # Rule: Table row isolation — never merge one table row with another row in the same table
-                if (
-                    frag.block_type == BlockType.TABLE_ROW
-                    and anchor.block_type == BlockType.TABLE_ROW
-                    and frag.table_id
-                    and frag.table_id == anchor.table_id
-                    and frag.document_id == anchor.document_id
-                ):
-                    continue
-
-                score = 0.0
-                reasons: List[str] = []
-                contras: List[str] = []
-                a_idx = frag_idx_map[anchor.fragment_id]
-                same_doc = frag.document_id == anchor.document_id
-
-                # 1. TF-IDF lexical similarity (capped at 0.30 so similarity alone never forces association)
-                lex_sim = 0.0
-                if sim_matrix is not None:
-                    lex_sim = float(sim_matrix[f_idx, a_idx])
-                    if lex_sim > 0.05:
-                        score += 0.30 * min(lex_sim * 2.0, 1.0)
-                        reasons.append(f"lexical similarity ({lex_sim:.2f})")
-
-                # 2. Optional dense embedding similarity
-                if self.embedding_provider is not None:
-                    emb_sim = float(self.embedding_provider.similarity(frag.text, anchor.text))
-                    if emb_sim > 0.45:
-                        score += 0.20 * min(emb_sim, 1.0)
-                        reasons.append(f"semantic similarity ({emb_sim:.2f})")
-
-                # 3. Shared content tokens / entities / object-scope overlap
-                anchor_tokens = _content_tokens(anchor.text)
-                anchor_obj_tokens = _content_tokens(
-                    anchor.attributes.get("object") or anchor.attributes.get("scope") or ""
-                )
-                shared = frag_tokens & anchor_tokens
-                shared_obj = frag_obj_tokens & anchor_obj_tokens
-                frag_chunks_low = {nc.lower() for nc in frag.noun_chunks}
-                anchor_chunks_low = {nc.lower() for nc in anchor.noun_chunks}
-                shared_chunks = frag_chunks_low & anchor_chunks_low
-                if shared:
-                    overlap_ratio = len(shared) / max(len(frag_tokens | anchor_tokens), 1)
-                    score += 0.30 * min(overlap_ratio * 3.0, 1.0)
-                    reasons.append(f"shared terms: {', '.join(sorted(list(shared))[:4])}")
-                if shared_obj:
-                    score += 0.20
-                    reasons.append(f"compatible object/scope: {', '.join(sorted(list(shared_obj))[:3])}")
-                elif shared_chunks:
-                    score += 0.20
-                    reasons.append(f"shared phrase: {', '.join(sorted(list(shared_chunks))[:2])}")
-
-                # 4. Coreference hint (prefer same-document antecedent)
-                coref_matched = False
-                if (
-                    same_doc
-                    and a_idx == f_idx - 1
-                    and re.match(r"^(?:this\s+(?:requirement|rule|control)?\s*(?:applies|does\s+not\s+apply)\s+to|applies\s+to\s+)", frag.text.lower())
-                ):
-                    score += 0.45
-                    reasons.append(f"anaphoric scope/condition qualifier for {anchor.fragment_id}")
-                    coref_matched = True
-                if frag.coref_hints and a_idx < f_idx:
-                    anchor_stems = {w[:5] for w in anchor_tokens if len(w) >= 4}
-                    for hint in frag.coref_hints:
-                        hint_words = _content_tokens(hint)
-                        hint_stems = {w[:5] for w in hint_words if len(w) >= 4}
-                        if (hint_words & anchor_tokens) or (hint_stems & anchor_stems):
-                            bonus = 0.40 if same_doc else 0.30
-                            score += bonus
-                            reasons.append(f"coreference '{hint}' -> '{anchor.fragment_id}'")
-                            coref_matched = True
-                            break
-
-                # 5. Same section bonus (0.10 so section membership alone cannot force association)
-                if same_doc and frag.section_id and frag.section_id == anchor.section_id:
-                    score += 0.10
-                    reasons.append(f"same section ({frag.section_number or frag.section_id})")
-
-                # 6. Explicit graph reference (only REFERS_TO)
-                explicit_ref = False
-                if frag.section_id and anchor.section_id:
-                    edge_data = graph.get_edge_data(frag.fragment_id, anchor.section_id)
-                    if edge_data and edge_data.get("relation") == "REFERS_TO":
-                        score += 0.40
-                        reasons.append("explicit section reference")
-                        explicit_ref = True
-
-                # 7. Shared accepted taxonomy concepts (supporting signal ONLY, never sole or cross-doc-only reason)
-                frag_concepts = {
-                    m.taxonomy_concept_id
-                    for m in frag.terminology_mappings
-                    if m.mapping_status.value == "accepted"
-                }
-                anchor_concepts = {
-                    m.taxonomy_concept_id
-                    for m in anchor.terminology_mappings
-                    if m.mapping_status.value == "accepted"
-                }
-                shared_concepts = frag_concepts & anchor_concepts
-                has_non_tax_evidence = bool(shared or coref_matched or explicit_ref or shared_obj)
-                if shared_concepts and (same_doc or has_non_tax_evidence):
-                    score += 0.20 if not same_doc else 0.25
-                    reasons.append(f"shared taxonomy concepts: {', '.join(sorted(shared_concepts))}")
-
-                # 8. Proximity bonus & exception-context alignment
-                dist = abs(frag.order_index - anchor.order_index)
-                if same_doc and dist <= 3:
-                    score += 0.05
-                adjacent_same_sec_exc = False
-                if frag.is_exception and same_doc:
-                    if frag.section_id and frag.section_id == anchor.section_id and a_idx == f_idx - 1:
-                        score += 0.35
-                        reasons.append("adjacent exception qualifying preceding anchor in same section")
-                        adjacent_same_sec_exc = True
-                    elif len(shared) >= 2:
-                        score += 0.20
-                        reasons.append("exception shares domain context with anchor")
-
-                # 9. Compatibility checks & contradictory signals
-                f_actor = (frag.attributes.get("actor") or "").strip().lower()
-                a_actor = (anchor.attributes.get("actor") or "").strip().lower()
-                if f_actor and a_actor and f_actor not in a_actor and a_actor not in f_actor:
-                    contras.append(f"actor mismatch ('{frag.attributes.get('actor')}' vs '{anchor.attributes.get('actor')}')")
-                    score -= 0.25
-
-                f_freq = (frag.attributes.get("frequency") or "").strip().lower()
-                a_freq = (anchor.attributes.get("frequency") or "").strip().lower()
-                if f_freq and a_freq and f_freq != a_freq and not frag.is_exception:
-                    contras.append(f"conflicting frequency ('{frag.attributes.get('frequency')}' vs '{anchor.attributes.get('frequency')}')")
-                    score -= 0.15
-
-                # Compatibility guard: conditional/emergency anchor vs normal periodic frequency
-                if frag.primary_attribute.value == "frequency" and anchor.attributes.get("condition"):
-                    if "normal" not in anchor.text.lower() and "every" in frag.text.lower():
-                        contras.append("normal frequency incompatible with conditional anchor")
-                        score -= 0.35
-
-                # Rule: Similarity alone must never establish a relationship without structural/compatibility anchor
-                has_structural_anchor = bool(
-                    coref_matched
-                    or explicit_ref
-                    or shared_obj
-                    or shared_chunks
-                    or adjacent_same_sec_exc
-                    or len(shared) >= 2
-                )
-                if not has_structural_anchor:
-                    score = min(score, self.min_score - 0.05)
-
-                rel_type = self._classify_fragment_relationship(
-                    frag=frag,
-                    explicit_ref=explicit_ref,
-                    coref_matched=coref_matched,
-                    contras=contras,
-                )
-
-                if score > best_score:
-                    best_score = score
-                    best_anchor = anchor
-                    best_reasons = reasons
-                    best_contras = contras
-                    best_rel_type = rel_type
-
-            # For a structured TABLE_ROW without an explicit modal, do not force attachment if it has a
-            # conflicting actor or weak match; let it be promoted as its own table-row requirement (Test B).
-            is_table_row = frag.block_type == BlockType.TABLE_ROW
-            if best_anchor is not None and best_score >= self.min_score:
-                if is_table_row and any("actor mismatch" in c for c in best_contras):
-                    promoted_table_anchors.append(frag)
-                    continue
-
-                review_req = bool(best_contras) or best_score < 0.50
-                if best_contras:
-                    decision_cat = AssociationDecisionCategory.CONTRADICTORY
-                elif any("explicit" in r or "coreference" in r for r in best_reasons):
-                    decision_cat = AssociationDecisionCategory.EXPLICITLY_SUPPORTED
-                else:
-                    decision_cat = AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED
-
-                associations[best_anchor.fragment_id].append(
-                    AssociationCandidate(
-                        anchor_id=best_anchor.fragment_id,
-                        fragment_id=frag.fragment_id,
-                        score=round(best_score, 3),
-                        reasons=best_reasons,
-                        relationship_type=best_rel_type,
-                        decision_category=decision_cat,
-                        contradictory_signals=best_contras,
-                        review_required=review_req,
-                    )
-                )
-                relationships.append(
-                    FragmentRelationship(
-                        source_fragment_id=frag.fragment_id,
-                        target_fragment_id=best_anchor.fragment_id,
-                        relationship_type=best_rel_type,
-                        decision_category=decision_cat,
-                        supporting_signals=best_reasons,
-                        contradictory_signals=best_contras,
-                        confidence=round(min(max(best_score, 0.0), 1.0), 3),
-                        source_document_id=frag.document_id,
-                        target_document_id=best_anchor.document_id,
-                        source_reference=_to_source_ref(frag),
-                        target_reference=_to_source_ref(best_anchor),
-                        review_required=review_req,
-                        resolved=True,
-                        explanation=f"{frag.fragment_id} -[{best_rel_type.value}]-> {best_anchor.fragment_id}: {', '.join(best_reasons)}.",
-                    )
-                )
+        # ---- 2. remaining table rows: merge into a matching prose anchor, or stand alone -----------------
+        for r in rows:
+            if r.fragment_id in promoted_ids:
+                continue
+            host = self._row_host(r, anchors, idx)
+            if host is not None:
+                cand = AssociationCandidate(
+                    anchor_id=host.fragment_id, fragment_id=r.fragment_id, score=0.88,
+                    reasons=["table row describes the same control object", f"shared terms: {self._shared(r, host)}"],
+                    relationship_type=Rel.SUPPORTS, decision_category=Cat.CONTEXTUALLY_SUPPORTED,
+                    attrs=[k for k in PARAM_KEYS + ("actor",) if r.attributes.get(k)])
+                add(host, r, cand)
+                used.add(r.fragment_id)
             else:
-                if is_table_row and self._is_self_contained_table_row(frag):
-                    promoted_table_anchors.append(frag)
+                promoted_ids.add(r.fragment_id)
+                promoted.append(r)
+
+        # ---- 3. qualifiers / exceptions / notes ----------------------------------------------------------
+        for f in fragments:
+            if f.fragment_kind not in ("exception", "qualifier"):
+                continue
+            targets, reasons, cat = self._resolve_qualifier(f, anchors, rows, idx, promoted_ids, assoc)
+            attr = "exception" if f.fragment_kind == "exception" else "condition"
+            allowed = [k for k in PARAM_KEYS if f.attributes.get(k)] or [attr]
+            for t in targets:
+                weak = "lexical" in " ".join(reasons)
+                cand = AssociationCandidate(
+                    anchor_id=t.fragment_id, fragment_id=f.fragment_id, score=0.9 if cat == Cat.EXPLICITLY_SUPPORTED else (0.5 if weak else 0.75),
+                    reasons=reasons, relationship_type=Rel.EXCEPTION_TO if attr == "exception" else Rel.QUALIFIES,
+                    decision_category=cat, attrs=allowed,
+                    contradictory_signals=["weak lexical association (shared terms only); verify"] if weak else [])
+                add(t, f, cand)
+                used.add(f.fragment_id)
+
+        # ---- 4. continuations (anaphora) ------------------------------------------------------------------
+        for f in fragments:
+            if f.fragment_kind != "continuation":
+                continue
+            host, score, why = self._resolve_anaphor(f, anchors, idx)
+            if host is None:
+                continue
+            cand = AssociationCandidate(
+                anchor_id=host.fragment_id, fragment_id=f.fragment_id, score=score, reasons=why,
+                relationship_type=Rel.CONTINUES, decision_category=Cat.CONTEXTUALLY_SUPPORTED,
+                attrs=[k for k in PARAM_KEYS if f.attributes.get(k)])
+            add(host, f, cand)
+            used.add(f.fragment_id)
+
+        # ---- 5. derived objects (results / records / approvals of an activity) ------------------------------
+        for f in anchors:
+            if f.fragment_id in self.consolidated_anchor_ids or f.fragment_id in used:
+                continue
+            if f.action_class not in ("retention", "evidence", "disposal", "notification") or f.attributes.get("actor"):
+                continue
+            host, score, why = self._resolve_derived(f, anchors, idx)
+            if host is None:
+                continue
+            inherit = [] if f.derived_stems else ["actor", "scope"]
+            cand = AssociationCandidate(
+                anchor_id=f.fragment_id, fragment_id=host.fragment_id, score=score, reasons=why,
+                relationship_type=Rel.CONTINUES, decision_category=Cat.CONTEXTUALLY_SUPPORTED,
+                contradictory_signals=[], review_required=bool(inherit and host.attributes.get("actor")),
+                attrs=[], inherit=inherit, flags=["derived_object", "actor_inherited"] if (inherit and host.attributes.get("actor")) else ["derived_object"])
+            add(f, host, cand)
+            self.fragment_links.append((f.fragment_id, host.fragment_id, "DERIVED_FROM", "; ".join(why)))
+
+        # ---- 6. explicit references to other sections (retention "as per Section 8", deadlines "per Section 5") ----
+        for f in anchors:
+            if f.fragment_id in self.consolidated_anchor_ids:
+                continue
+            for t in f.ref_targets:
+                if not t.startswith("section:"):
+                    continue
+                sec = t.split(":", 1)[1]
+                needs_ret = bool(f.attributes.get("retention_reference")) and not f.attributes.get("retention_period")
+                if not needs_ret:
+                    self.fragment_links.append((f.fragment_id, "section:" + sec, "REFERS_TO", f"{f.fragment_id} cites Section {sec}"))
+                    continue
+                cands = [g for g in idx.in_section(f.document_id, sec) if g.action_class == "retention" and g.attributes.get("retention_period") and g.fragment_id != f.fragment_id]
+                best, why = self._pick_specific(f, cands)
+                if best is None:
+                    continue
+                for tgt in ([f] if f.fragment_id not in assoc or True else []):
+                    cand = AssociationCandidate(
+                        anchor_id=f.fragment_id, fragment_id=best.fragment_id, score=0.85, reasons=[f"explicit reference to Section {sec}"] + why,
+                        relationship_type=Rel.REFERS_TO, decision_category=Cat.EXPLICITLY_SUPPORTED,
+                        attrs=["retention_period", "retention_start_point"], flags=["reference_parameter"])
+                    add(f, best, cand)
+
+        # ---- 7. role assignments (actor stated in another sentence / document) ---------------------------------
+        self._role_assignments(anchors, assoc, rels, add)
+
+        # ---- 8. definitions ------------------------------------------------------------------------------------
+        defs = [f for f in fragments if f.fragment_kind == "definition"]
+        for d in defs:
+            term = (d.definition_term or "").lower()
+            if not term:
+                continue
+            for a in anchors:
+                if a.document_id != d.document_id or a.fragment_id in self.consolidated_anchor_ids:
+                    continue
+                hay = " ".join([a.text] + [str(v) for v in a.attributes.values()]).lower()
+                if term in hay:
+                    add(a, d, AssociationCandidate(anchor_id=a.fragment_id, fragment_id=d.fragment_id, score=0.9, reasons=[f"term '{d.definition_term}' defined in {d.clause_id or d.section_number}"],
+                                                   relationship_type=Rel.SUPPORTS, decision_category=Cat.EXPLICITLY_SUPPORTED, attrs=["definition"]))
+                    used.add(d.fragment_id)
+            used.add(d.fragment_id)  # definitions are reference material, never "unresolved"
+
+        # a continuation that found no antecedent still states an obligation: keep it as a (review-flagged) requirement
+        for f in fragments:
+            if f.fragment_kind == "continuation" and f.fragment_id not in used and f.fragment_id not in promoted_ids:
+                promoted_ids.add(f.fragment_id)
+                promoted.append(f)
+                used.add(f.fragment_id)
+
+        # ---- unresolved: dependent fragments nobody claimed ------------------------------------------------------
+        unresolved: List[RequirementFragment] = []
+        for f in fragments:
+            if f.is_anchor or f.fragment_kind in ("table_row", "definition"):
+                continue
+            if f.fragment_id in used:
+                continue
+            unresolved.append(f)
+            rels.append(FragmentRelationship(
+                source_fragment_id=f.fragment_id, target_fragment_id=f.fragment_id, relationship_type=Rel.INDEPENDENT_OF,
+                decision_category=Cat.INSUFFICIENT_EVIDENCE, supporting_signals=[], contradictory_signals=["no antecedent could be resolved"],
+                confidence=0.0, source_document_id=f.document_id, target_document_id=f.document_id, source_reference=_to_source_ref(f),
+                review_required=True, resolved=False, explanation=f"{f.fragment_id} ({f.fragment_kind}) has no resolvable antecedent."))
+
+        for a in anchors:
+            assoc.setdefault(a.fragment_id, assoc.get(a.fragment_id, []))
+        for r in promoted:
+            assoc.setdefault(r.fragment_id, [])
+        return assoc, unresolved, rels, promoted
+
+    def requirement_links(self, frag_to_req: Dict[str, str], fragments: List[RequirementFragment]) -> List[Tuple[str, str, str, str]]:
+        """Translate fragment-level structural links into requirement-level (source, target, type, explanation)."""
+        by_id = {f.fragment_id: f for f in fragments}
+        out: List[Tuple[str, str, str, str]] = []
+        for src, tgt, kind, why in self.fragment_links:
+            s_req, t_req = frag_to_req.get(src), frag_to_req.get(tgt)
+            if not s_req or not t_req or s_req == t_req:
+                continue
+            sf = by_id.get(src)
+            if kind == "DERIVED_FROM":
+                out.append((t_req, s_req, "PREREQUISITE_OF", f"{s_req} operates on a by-product of {t_req}: {why}"))
+            elif kind == "REFERS_TO":
+                is_exc = bool(sf and (concept_stem("exception") in stems_of(sf) or (sf.action_lemma or "") == "request" and "except" in " ".join(stems_of(sf))))
+                out.append((s_req, t_req, "EXCEPTION_TO" if is_exc else "RELATED_TO", why))
+        return out
+
+    # ---------------------------------------------------------------- rules
+    @staticmethod
+    def _is_table_donor(a: RequirementFragment, num: str) -> bool:
+        pat = re.compile(rf"\btable\s+{num}\b", re.I)
+        if a.wrapper_donor:
+            return True
+        for k in ("deadline", "frequency", "retention_period", "time_period", "object", "scope", "condition"):
+            if pat.search(a.attributes.get(k, "")):
+                return True
+        return False
+
+    @staticmethod
+    def _shared(a: RequirementFragment, b: RequirementFragment) -> str:
+        return ", ".join(sorted(stems_of(a) & stems_of(b))[:4])
+
+    def _row_host(self, row: RequirementFragment, anchors: List[RequirementFragment], idx: ContextIndex) -> Optional[RequirementFragment]:
+        """A prose obligation in the same section whose object is the thing the row parameterises."""
+        row_terms = content_stems(" ".join([row.attributes.get("object", ""), row.attributes.get("action", "")]))
+        if not row_terms:
+            return None
+        best, best_score = None, 0.0
+        for a in anchors:
+            if a.document_id != row.document_id or a.section_id != row.section_id or a.fragment_kind == "table_row":
+                continue
+            if a.fragment_id in self.consolidated_anchor_ids:
+                continue
+            obj_terms = content_stems(" ".join([a.attributes.get("object", ""), a.attributes.get("scope", "")]))
+            if not obj_terms:
+                continue
+            shared = row_terms & obj_terms
+            score = len(shared) / max(min(len(row_terms), len(obj_terms)), 1)
+            if shared and score >= 0.99 and (len(shared) >= 2 or len(row_terms) == 1 or len(obj_terms) == 1):
+                if score > best_score:
+                    best, best_score = a, score
+        return best
+
+    def _nearest_anchor(self, f: RequirementFragment, anchors: List[RequirementFragment], idx: ContextIndex, same_section: bool = True) -> Optional[RequirementFragment]:
+        fp = idx.pos[f.fragment_id]
+        cands = [a for a in anchors if idx.pos[a.fragment_id] < fp and a.document_id == f.document_id and a.fragment_kind != "table_row"
+                 and (not same_section or a.section_id == f.section_id)]
+        # table-instantiating donors count as anchors for adjacency purposes
+        return max(cands, key=lambda a: idx.pos[a.fragment_id]) if cands else None
+
+    def _resolve_qualifier(self, f, anchors, rows, idx, promoted_ids, assoc) -> Tuple[List[RequirementFragment], List[str], Cat]:
+        # (a) explicit scope: "The requirements in Sections 3 and 5 do not apply to ..."
+        if f.scope_ref_targets:
+            tg: List[RequirementFragment] = []
+            for t in f.scope_ref_targets:
+                kind, ident = t.split(":", 1)
+                if kind == "section":
+                    tg += [a for a in anchors if a in idx.in_section(f.document_id, ident)]
+                    tg += [r for r in rows if r.fragment_id in promoted_ids and r in idx.in_section(f.document_id, ident)]
+            # donors consolidated into rows: qualify the rows they spawned
+            tg = [t for t in tg if t.fragment_id not in self.consolidated_anchor_ids]
+            tg = list({t.fragment_id: t for t in tg}.values())
+            if tg:
+                return tg, [f"declared scope: {', '.join(f.scope_ref_targets)}"], Cat.EXPLICITLY_SUPPORTED
+        # (b) note under a table / qualifier inside a table section
+        if f.table_id:
+            tg = [r for r in rows if r.table_id == f.table_id and r.document_id == f.document_id]
+            hosts = []
+            for r in tg:
+                if r.fragment_id in promoted_ids:
+                    hosts.append(r)
                 else:
-                    # If fragment is a footnote/note tied to a table_id, attach to all promoted rows of that table
-                    attached_to_table = False
-                    if frag.table_id and promoted_table_anchors:
-                        for p_row in promoted_table_anchors:
-                            if p_row.table_id == frag.table_id:
-                                associations.setdefault(p_row.fragment_id, []).append(
-                                    AssociationCandidate(
-                                        anchor_id=p_row.fragment_id,
-                                        fragment_id=frag.fragment_id,
-                                        score=0.90,
-                                        reasons=[f"table footnote/note for {frag.table_id}"],
-                                        relationship_type=FragmentRelationType.EXCEPTION_TO
-                                        if (frag.is_exception or frag.primary_attribute == AttributeType.EXCEPTION)
-                                        else FragmentRelationType.QUALIFIES,
-                                        decision_category=AssociationDecisionCategory.EXPLICITLY_SUPPORTED,
-                                    )
-                                )
-                                attached_to_table = True
-                    if attached_to_table:
+                    for aid, cl in assoc.items():
+                        if any(c.fragment_id == r.fragment_id for c in cl):
+                            hosts.append(idx.by_id[aid])
+            hosts = list({h.fragment_id: h for h in hosts}.values())
+            if hosts:
+                return hosts, [f"note attached to {f.table_id}"], Cat.EXPLICITLY_SUPPORTED
+        # (c) anaphoric: "exempt from this approval" -> activity whose stems match
+        nouns = [a.split(":", 1)[1] for a in f.anaphors if a.startswith("demonstrative:") and a.split(":", 1)[1]]
+        if nouns:
+            host = self._match_noun(nouns[0], f, anchors, idx)
+            if host is not None:
+                return [host], [f"anaphor '{nouns[0]}' resolved to {host.fragment_id}"], Cat.CONTEXTUALLY_SUPPORTED
+        # (d) content-based: exemption target ("excluded from deletion") named in an anchor of this section
+        if f.exempt_from:
+            st = content_stems(f.exempt_from)
+            hosts = [a for a in anchors if a.document_id == f.document_id and a.section_id == f.section_id and st & stems_of(a) and a.fragment_id not in self.consolidated_anchor_ids]
+            if hosts:
+                return hosts, [f"exemption refers to '{f.exempt_from}'"], Cat.CONTEXTUALLY_SUPPORTED
+        # (e) nearest preceding obligation in the same section (pronoun / adjacency)
+        host = self._nearest_anchor(f, anchors, idx)
+        if host is None and f.fragment_kind == "exception":
+            # (f) last resort for exceptions kept in an "Exceptions" section: >=2 shared content terms
+            fs = content_stems(f.text) - {"approv", "except", "exception"}
+            best, bs = None, 0
+            for a in anchors:
+                if a.document_id != f.document_id or a.fragment_id in self.consolidated_anchor_ids or a.fragment_kind == "table_row":
+                    continue
+                shared = fs & content_stems(" ".join([a.text] + [str(v) for v in a.attributes.values()]))
+                if len(shared) >= 2 and len(shared) > bs:
+                    best, bs = a, len(shared)
+            if best is not None:
+                return [best], [f"lexical overlap ({bs} shared terms) with {best.fragment_id}"], Cat.CONTEXTUALLY_SUPPORTED
+        if host is not None:
+            # a qualifier after a table-instantiating donor qualifies the spawned rows
+            if host.fragment_id in self.consolidated_anchor_ids:
+                spawned = [idx.by_id[aid] for aid, cl in assoc.items() if any(c.fragment_id == host.fragment_id for c in cl)]
+                if spawned:
+                    return spawned, [f"adjacent to {host.fragment_id}"], Cat.CONTEXTUALLY_SUPPORTED
+            return [host], [f"adjacent to preceding obligation {host.fragment_id}"], Cat.CONTEXTUALLY_SUPPORTED
+        return [], [], Cat.INSUFFICIENT_EVIDENCE
+
+    def _match_noun(self, noun: str, f: RequirementFragment, anchors, idx, window: int = CONTINUATION_WINDOW) -> Optional[RequirementFragment]:
+        ns = concept_stem(noun)
+        fp = idx.pos[f.fragment_id]
+        cands = [a for a in anchors if idx.pos[a.fragment_id] < fp and a.document_id == f.document_id and a.fragment_kind != "table_row"]
+        cands = sorted(cands, key=lambda a: -idx.pos[a.fragment_id])[:window]
+        for a in cands:  # nearest first
+            if ns in stems_of(a):
+                return a
+        # cross-document fallback: the antecedent lives in another document of the batch
+        others = [a for a in anchors if a.document_id != f.document_id and a.fragment_kind != "table_row"]
+        for a in sorted(others, key=lambda a: -idx.pos[a.fragment_id]):
+            if ns in stems_of(a):
+                return a
+        return None
+
+    def _resolve_anaphor(self, f: RequirementFragment, anchors, idx) -> Tuple[Optional[RequirementFragment], float, List[str]]:
+        nouns = [a.split(":", 1)[1] for a in f.anaphors if a.startswith("demonstrative:") and a.split(":", 1)[1]]
+        for n in nouns:
+            host = self._match_noun(n, f, anchors, idx)
+            if host is not None:
+                same = host.section_id == f.section_id
+                return host, 0.8 if same else 0.72, [f"demonstrative '{n}' matches antecedent concept in {host.fragment_id}", "same section" if same else "earlier section"]
+        # pronoun: nearest preceding obligation in the same section
+        host = self._nearest_anchor(f, anchors, idx)
+        if host is not None and any(a.startswith("pronoun:") for a in f.anaphors):
+            return host, 0.6, [f"pronoun resolved to nearest preceding obligation {host.fragment_id}"]
+        return None, 0.0, []
+
+    def _resolve_derived(self, f: RequirementFragment, anchors, idx) -> Tuple[Optional[RequirementFragment], float, List[str]]:
+        fp = idx.pos[f.fragment_id]
+        prior = [a for a in anchors if idx.pos[a.fragment_id] < fp or True]
+        prior = [a for a in prior if a.document_id == f.document_id and a is not f and a.fragment_kind != "table_row"
+                 and a.action_class not in ("retention", "disposal") and a.fragment_id not in self.consolidated_anchor_ids]
+        if f.derived_stems:
+            want = set(f.derived_stems)
+            best, bs = None, 0.0
+            for a in prior:
+                ov = len(want & stems_of(a)) / len(want)
+                if ov <= 0:
+                    continue
+                d = abs(idx.pos[a.fragment_id] - fp)
+                s = ov + (0.15 if a.section_id == f.section_id else 0) - 0.01 * min(d, 20)
+                if s > bs:
+                    best, bs = a, s
+            if best is not None and bs >= 0.5:
+                return best, round(min(0.95, 0.55 + 0.4 * bs), 3), [f"by-product of '{'/'.join(sorted(want))}' activity in {best.fragment_id}"]
+            return None, 0.0, []
+        # bare definite noun: "The results must be retained ..." -> nearest preceding activity in the same section
+        txt = re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", f.text)
+        if f.derived_head and re.match(r"^(?:the|these|such)\s+(?:results?|outcomes?|findings?|output|evidence|records?)\b(?!\s+(?:of|from|produced|generated))", txt, re.I):
+            host = self._nearest_anchor(f, prior, idx)
+            if host is not None:
+                return host, 0.7, [f"'{f.derived_head}' resolved to the preceding activity {host.fragment_id}"]
+        return None, 0.0, []
+
+    def _pick_specific(self, f, cands) -> Tuple[Optional[RequirementFragment], List[str]]:
+        """Among retention rules in a referenced section prefer the one whose subject matches this requirement."""
+        want = stems_of(f) | set(f.derived_stems)
+        scored = []
+        for g in cands:
+            ov = len(want & (set(g.derived_stems) | stems_of(g)))
+            generic = not g.derived_stems
+            scored.append((ov, 0 if generic else 1, g))
+        scored = [s for s in scored if s[0] > 0 and s[1] == 1] or [s for s in scored if s[1] == 0]
+        if not scored:
+            return None, []
+        scored.sort(key=lambda s: (-s[0], -s[1], -idx_key(s[2])))
+        best = scored[0][2]
+        why = ["specific subject match" if scored[0][1] else "generic default rule of the referenced section"]
+        return best, why
+
+    @staticmethod
+    def _actions_compatible(donor: RequirementFragment, target: RequirementFragment) -> bool:
+        """A role assignment ("responsible for maintaining backups") can only supply the actor of a rule whose
+        action is the same activity or a generic operational verb (perform/run/maintain ...)."""
+        dl, tl = donor.action_lemma or "", target.action_lemma or ""
+        if concept_stem(dl) == concept_stem(tl):
+            return True
+        return tl in GENERIC_ACTIONS or (dl in GENERIC_ACTIONS and tl in GENERIC_ACTIONS)
+
+    def _role_assignments(self, anchors, assoc, rels, add) -> None:
+        donors = [a for a in anchors if a.attributes.get("actor") and not any(a.attributes.get(k) for k in PARAM_KEYS)
+                  and a.fragment_id not in self.consolidated_anchor_ids and not a.table_id
+                  and (a.action_lemma in GENERIC_ACTIONS or a.wrapper_donor)]
+        for d in donors:
+            d_obj = content_stems(d.attributes.get("object", "") or d.attributes.get("scope", ""))
+            if len(d_obj) < 1:
+                continue
+            best, bo = None, 0.0
+            for t in anchors:
+                if t is d or t.attributes.get("actor") or t.fragment_id in self.consolidated_anchor_ids or t.fragment_kind == "table_row":
+                    continue
+                if not any(t.attributes.get(k) for k in PARAM_KEYS):
+                    continue
+                t_obj = content_stems(t.attributes.get("object", "") or t.attributes.get("scope", ""))
+                shared = d_obj & t_obj
+                ov = len(shared) / max(min(len(d_obj), len(t_obj)), 1) if t_obj else 0
+                if len(shared) >= 2 and ov >= 0.5 and ov > bo:
+                    if not self._actions_compatible(d, t):
+                        if not any(r.source_fragment_id == d.fragment_id and r.target_fragment_id == t.fragment_id for r in rels):
+                            add(t, d, AssociationCandidate(
+                                anchor_id=t.fragment_id, fragment_id=d.fragment_id, score=round(min(0.45 * ov, 0.49), 3),
+                                reasons=[f"shared object/scope ({self._shared(d, t)})"], relationship_type=Rel.SUPPORTS,
+                                decision_category=Cat.INSUFFICIENT_EVIDENCE,
+                                contradictory_signals=[f"role action '{d.attributes.get('action')}' is not compatible with '{t.attributes.get('action')}'"],
+                                review_required=True), rel_review=True,
+                                expl=f"Uncertain cross-context role link {d.fragment_id} -> {t.fragment_id}: incompatible actions; preserved for human review without assigning actor.")
+                            assoc[t.fragment_id] = [c for c in assoc[t.fragment_id] if c.decision_category != Cat.INSUFFICIENT_EVIDENCE]
                         continue
-                    unresolved.append(frag)
-                    if best_anchor is not None and best_score >= 0.15:
-                        relationships.append(
-                            FragmentRelationship(
-                                source_fragment_id=frag.fragment_id,
-                                target_fragment_id=best_anchor.fragment_id,
-                                relationship_type=best_rel_type,
-                                decision_category=(
-                                    AssociationDecisionCategory.CONTRADICTORY
-                                    if best_contras
-                                    else AssociationDecisionCategory.INSUFFICIENT_EVIDENCE
-                                ),
-                                supporting_signals=best_reasons,
-                                contradictory_signals=best_contras or ["insufficient association evidence"],
-                                confidence=round(max(best_score, 0.0), 3),
-                                source_document_id=frag.document_id,
-                                target_document_id=best_anchor.document_id,
-                                source_reference=_to_source_ref(frag),
-                                target_reference=_to_source_ref(best_anchor),
-                                review_required=True,
-                                resolved=False,
-                                explanation=f"Unresolved candidate {frag.fragment_id} -> {best_anchor.fragment_id} (score {best_score:.2f} < {self.min_score}).",
-                            )
-                        )
+                    best, bo = t, ov
+            if best is not None:
+                self.consolidated_anchor_ids.add(d.fragment_id)
+                add(best, d, AssociationCandidate(
+                    anchor_id=best.fragment_id, fragment_id=d.fragment_id, score=0.85,
+                    reasons=["complementary actor role assignment", f"shared object/scope ({self._shared(d, best)})"],
+                    relationship_type=Rel.SUPPORTS, decision_category=Cat.EXPLICITLY_SUPPORTED, attrs=[], inherit=["actor"], flags=["role_assignment"]))
 
-        return associations, unresolved, relationships, promoted_table_anchors
 
-    @staticmethod
-    def _normalize_verb_stem(word: str) -> str:
-        w = re.sub(r"[^a-z]", "", word.lower())
-        for suffix in ("ing", "ed", "es", "s"):
-            if len(w) > len(suffix) + 3 and w.endswith(suffix):
-                w = w[: -len(suffix)]
-                break
-        if w.endswith("i"):
-            w = w[:-1] + "y"
-        return w
-
-    @classmethod
-    def _evaluate_role_action_compatibility(
-        cls,
-        role_frag: RequirementFragment,
-        target_frag: RequirementFragment,
-    ) -> Tuple[AssociationDecisionCategory, str]:
-        """
-        Evaluate whether a role-responsibility clause ('responsible for <verb> ...') supports
-        the target obligation's action. Distinguishes explicit match, contextual operational
-        stewardship match, and insufficient evidence (preserved for review without assuming independence).
-        """
-        role_act = (role_frag.attributes.get("action") or role_frag.text).lower()
-        tgt_act = (target_frag.attributes.get("action") or "").lower()
-        if not tgt_act:
-            return AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED, "target action unspecified; contextually supported"
-
-        # Extract governed verb after 'responsible for <verb>' or last content verb
-        m_resp = re.search(r"\bresponsible\s+for\s+([a-z]+)", role_act)
-        if not m_resp:
-            m_resp = re.search(r"\bresponsible\s+for\s+([a-z]+)", role_frag.text.lower())
-        role_raw_verb = m_resp.group(1) if m_resp else (role_act.split()[-1] if role_act.split() else "responsible")
-        tgt_tokens = [t for t in re.findall(r"[a-z]+", tgt_act) if t not in {"be", "must", "shall", "should", "may", "not"}]
-        tgt_raw_verb = tgt_tokens[-1] if tgt_tokens else tgt_act
-
-        role_stem = cls._normalize_verb_stem(role_raw_verb)
-        tgt_stem = cls._normalize_verb_stem(tgt_raw_verb)
-
-        operational_exec_stems = {"perform", "execut", "conduct", "run", "complet", "operat", "implement"}
-        stewardship_stems = {"responsible", "manag", "overse", "administ", "handl", "ensur", "maintain", "operat"} | operational_exec_stems
-
-        if role_stem == tgt_stem or (role_stem in operational_exec_stems and tgt_stem in operational_exec_stems):
-            return (
-                AssociationDecisionCategory.EXPLICITLY_SUPPORTED,
-                f"role verb '{role_raw_verb}' directly aligns with target action '{tgt_raw_verb}'",
-            )
-        if role_stem in stewardship_stems and tgt_stem in (operational_exec_stems | {"maintain", "operat"}):
-            return (
-                AssociationDecisionCategory.CONTEXTUALLY_SUPPORTED,
-                f"stewardship role '{role_raw_verb}' contextually supports operational execution '{tgt_raw_verb}'",
-            )
-        return (
-            AssociationDecisionCategory.INSUFFICIENT_EVIDENCE,
-            f"role responsibility '{role_raw_verb}' does not confirm ownership of distinct action '{tgt_raw_verb}'",
-        )
-
-    @staticmethod
-    def _is_pure_role_assignment_anchor(frag: RequirementFragment) -> bool:
-        if not frag.attributes.get("actor"):
-            return False
-        action_low = (frag.attributes.get("action") or "").lower()
-        if "responsible" not in action_low and "responsible for" not in frag.text.lower():
-            return False
-        if any(
-            frag.attributes.get(k)
-            for k in ("frequency", "deadline", "retention_period")
-        ):
-            return False
-        return True
-
-    @staticmethod
-    def _is_self_contained_table_row(frag: RequirementFragment) -> bool:
-        if frag.block_type != BlockType.TABLE_ROW:
-            return False
-        has_core = bool(frag.attributes.get("action") or frag.attributes.get("scope") or frag.attributes.get("object"))
-        has_detail = any(
-            frag.attributes.get(k)
-            for k in (
-                "actor",
-                "frequency",
-                "retention_period",
-                "deadline",
-                "approval_requirement",
-                "evidence_requirement",
-            )
-        )
-        return has_core and has_detail
-
-    @staticmethod
-    def _classify_fragment_relationship(
-        frag: RequirementFragment,
-        explicit_ref: bool,
-        coref_matched: bool,
-        contras: List[str],
-    ) -> FragmentRelationType:
-        if any("conflicting frequency" in c for c in contras):
-            return FragmentRelationType.CONFLICTS_WITH
-        if frag.is_exception or frag.primary_attribute == AttributeType.EXCEPTION:
-            return FragmentRelationType.EXCEPTION_TO
-        if explicit_ref:
-            return FragmentRelationType.REFERS_TO
-        if coref_matched or frag.coref_hints:
-            return FragmentRelationType.CONTINUES
-        if frag.primary_attribute in (AttributeType.CONDITION, AttributeType.SCOPE) or "subject to" in frag.text.lower():
-            return FragmentRelationType.QUALIFIES
-        return FragmentRelationType.SUPPORTS
+def idx_key(f: RequirementFragment) -> int:
+    try:
+        return int(f.fragment_id.split("-")[-1])
+    except Exception:
+        return 0

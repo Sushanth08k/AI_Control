@@ -15,6 +15,7 @@ HEADING_NUMBER_RE = re.compile(
     r"^(?:(?:Section|Article|Clause|Control)\s+)?(\d+(?:\.\d+)*)\s*[:.\-–]?\s+(.+)$",
     re.IGNORECASE,
 )
+CLAUSE_START_RE = re.compile(r"^\d+(?:\.\d+)+\.?\s+\S")
 MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
 LIST_ITEM_RE = re.compile(r"^(?:[-*•]|\d+[.)]|\([a-zA-Z0-9]+\)|[a-zA-Z][.)])\s+(.+)$")
 CAPTION_RE = re.compile(
@@ -44,7 +45,7 @@ def _is_likely_heading_line(line: str) -> bool:
         return False
     if CAPTION_RE.match(s) or FOOTNOTE_RE.match(s):
         return False
-    if HEADING_NUMBER_RE.match(s) and not s.endswith("."):
+    if HEADING_NUMBER_RE.match(s) and not s.endswith(".") and len(s.split()) <= 12:
         return True
     if s.isupper() and len(s.split()) <= 10:
         return True
@@ -975,6 +976,17 @@ class DocumentParser:
             md_m = MD_HEADING_RE.match(s)
             is_heading = (bool(md_m) and not MODAL_GUARD_RE.search(s)) or _is_likely_heading_line(s)
 
+            if is_heading and not md_m and sec_counter == 0 and s.isupper() and not HEADING_NUMBER_RE.match(s) and any(
+                HEADING_NUMBER_RE.match(l.strip()) for l in lines[:60]
+            ):
+                # document title: keep as a paragraph, do not consume section number 1
+                para_buf.append(s) if False else None
+                flush_para(char_offset)
+                order_idx += 1
+                blocks.append(DocumentBlock(block_id=f"blk-{order_idx}", block_type=BlockType.PARAGRAPH, text=s,
+                                            order_index=order_idx, char_start=char_offset, char_end=char_offset + len(line)))
+                char_offset += raw_len
+                continue
             if is_heading:
                 flush_para(char_offset)
                 order_idx += 1
@@ -1021,6 +1033,9 @@ class DocumentParser:
                 last_block_was_table = False
                 is_list = bool(LIST_ITEM_RE.match(s))
                 if not is_list:
+                    # a numbered clause ("3.2 The outcome ...") always opens its own block so clause ids survive
+                    if CLAUSE_START_RE.match(s):
+                        flush_para(char_offset)
                     if para_start is None:
                         para_start = char_offset
                     para_buf.append(s)

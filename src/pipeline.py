@@ -178,6 +178,7 @@ class ControlExtractionPipeline:
             requirements,
             parsed_doc.sections,
             policy_metadata_list=meta_list,
+            structural_links=self.associator.requirement_links(self.reconstructor.fragment_to_requirement, fragments),
         )
 
         # Stage 6: Validation & Completeness

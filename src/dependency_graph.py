@@ -120,6 +120,7 @@ class RequirementDependencyBuilder:
         requirements: List[ControlRequirement],
         sections: List[DocumentSection] | None = None,
         policy_metadata_list: List[PolicyDocumentMetadata] | None = None,
+        structural_links: List[Tuple[str, str, str, str]] | None = None,
     ) -> Tuple[nx.DiGraph, List[RequirementDependency], Dict[str, Any]]:
         g = nx.DiGraph()
         dependencies: List[RequirementDependency] = []
@@ -255,7 +256,12 @@ class RequirementDependencyBuilder:
                 # 2. CONFLICTS_WITH (emit once for i < j, respecting superseded status & applicable_scope)
                 norm_scope_sim = _jaccard(_normalized_scope_tokens(r1), _normalized_scope_tokens(r2))
                 effective_scope_sim = max(scope_sim, norm_scope_sim)
-                if i < j and (effective_scope_sim >= 0.45 or full_sim >= 0.45):
+                sib_rows = bool(
+                    r1.source_fragments and r2.source_fragments
+                    and r1.source_fragments[0].table_id and r1.source_fragments[0].table_id == r2.source_fragments[0].table_id
+                    and r1.source_fragments[0].document_id == r2.source_fragments[0].document_id
+                )  # sibling rows of one table (Tier 1 vs Tier 2) are parallel instances, never contradictory
+                if i < j and not sib_rows and (effective_scope_sim >= 0.45 or full_sim >= 0.45):
                     modality_conflict = (
                         (r1.modality == ModalityType.PROHIBITION and r2.modality == ModalityType.MANDATORY)
                         or (r2.modality == ModalityType.PROHIBITION and r1.modality == ModalityType.MANDATORY)
@@ -343,8 +349,8 @@ class RequirementDependencyBuilder:
                 r1_is_restoration = bool(
                     re.search(r"\b(return\s+to\s+standard|normal\s+operations\s+are\s+restored|once\s+restored)\b", r1.requirement_text.lower())
                 )
-                r1_is_exc = bool(r1.exception or EXCEPTION_CUE_RE.search(r1.requirement_text)) and not r1_is_restoration
-                r2_is_exc = bool(r2.exception or EXCEPTION_CUE_RE.search(r2.requirement_text))
+                r1_is_exc = bool(EXCEPTION_CUE_RE.search(r1.original_requirement_text or r1.requirement_text)) and not r1_is_restoration
+                r2_is_exc = bool(EXCEPTION_CUE_RE.search(r2.original_requirement_text or r2.requirement_text))
                 r2_governs_exceptions = bool(
                     re.search(r"\bexceptions?\b", (r2.scope or "").lower())
                     or re.search(r"\bexceptions?\s+(?:must|shall|should)\b", r2.requirement_text.lower())
@@ -499,6 +505,18 @@ class RequirementDependencyBuilder:
                                 explanation=f"{r2.requirement_id} provides the required approval prerequisite for {r1.requirement_id} ({', '.join(sorted(r2_scope_tokens & t1_full))}).",
                             )
                         )
+
+        # Edges established by Stage D structure (explicit references, derived objects) - high confidence,
+        # independent of any word overlap between requirement texts.
+        for src_id, tgt_id, kind, why in structural_links or []:
+            if src_id in req_map and tgt_id in req_map:
+                src_r = req_map[src_id]
+                add_dep(RequirementDependency(
+                    source_requirement_id=src_id, target_requirement_id=tgt_id,
+                    relationship_type=DependencyRelationType(kind),
+                    evidence=src_r.original_requirement_text or src_r.requirement_text,
+                    source_fragment_id=src_r.source_fragments[0].fragment_id if src_r.source_fragments else None,
+                    confidence=0.9, review_required=False, explanation=why))
 
         rel_counts: Dict[str, int] = {}
         for d in dependencies:
