@@ -157,6 +157,8 @@ class RequirementFragment(BaseModel):
     is_anchor: bool = False
     is_exception: bool = False
     obligation_strength: float = 0.0
+    review_reasons: List[str] = Field(default_factory=list)
+    grammatical_subject: Optional[str] = None
     primary_attribute: AttributeType
     attributes: Dict[str, str] = Field(default_factory=dict)
     entities: List[str] = Field(default_factory=list)
@@ -183,6 +185,7 @@ class RequirementFragment(BaseModel):
     sentence_group: Optional[str] = None
     table_param_types: Dict[str, str] = Field(default_factory=dict)  # attribute -> "deadline"/"retention_period" per table column
     lead_in_block_id: Optional[str] = None  # list items: the lead-in paragraph that supplied the obligation
+    evidence_list_parent: bool = False
 
 
 class ExtractionStatus(str, Enum):
@@ -352,6 +355,10 @@ class ControlRequirement(BaseModel):
     exceptions: List[str] = Field(default_factory=list)
     approval_requirement: Optional[str] = None
     evidence_requirement: Optional[str] = None
+    evidence_items: List[str] = Field(default_factory=list)
+    method: Optional[str] = None
+    action_lemma: Optional[str] = None
+    grammatical_subject: Optional[str] = None
     dependency: Optional[str] = None
     purpose: Optional[str] = None
     terminology_mappings: List[TerminologyMapping] = Field(default_factory=list)

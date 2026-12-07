@@ -204,6 +204,25 @@ class CrossContextAssociator:
                 promoted.append(r)
 
         # ---- 3. qualifiers / exceptions / notes ----------------------------------------------------------
+        # Evidence bullets attach only to the obligation in their explicit list lead-in block.
+        for item in fragments:
+            if item.fragment_kind != "evidence_item" or not item.lead_in_block_id:
+                continue
+            hosts = [
+                a for a in anchors
+                if a.document_id == item.document_id and a.block_id == item.lead_in_block_id
+                and a.evidence_list_parent
+            ]
+            for host in hosts:
+                cand = AssociationCandidate(
+                    anchor_id=host.fragment_id, fragment_id=item.fragment_id, score=1.0,
+                    reasons=[f"evidence item explicitly belongs to list lead-in {item.lead_in_block_id}"],
+                    relationship_type=Rel.SUPPORTS, decision_category=Cat.EXPLICITLY_SUPPORTED,
+                    attrs=["evidence_items"],
+                )
+                add(host, item, cand)
+                used.add(item.fragment_id)
+
         for f in fragments:
             if f.fragment_kind not in ("exception", "qualifier"):
                 continue
@@ -237,6 +256,8 @@ class CrossContextAssociator:
         # ---- 5. derived objects (results / records / approvals of an activity) ------------------------------
         for f in anchors:
             if f.fragment_id in self.consolidated_anchor_ids or f.fragment_id in used:
+                continue
+            if f.evidence_list_parent:
                 continue
             if f.action_class not in ("retention", "evidence", "disposal", "notification") or f.attributes.get("actor"):
                 continue

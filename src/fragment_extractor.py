@@ -59,6 +59,7 @@ FREQ_WORD_RE = re.compile(
     r"continuous(?:ly)?|real[- ]time|on\s+demand|per\s+(?:release|change|incident)|(?:every|each)\s+.+|(?:once|twice)\s+.+|periodic(?:ally)?|ad[- ]hoc)$",
     I,
 )
+EVIDENCE_LIST_RE = re.compile(r"\b(?:evidence|documentation|artifacts?|artefacts?|proof|audit\s+trails?)\b", I)
 RETENTION_CONTEXT_RE = re.compile(r"retain|retention|keep|archiv|stor(?:e|age)|dispos", I)
 DEADLINE_CONTEXT_RE = re.compile(r"within|timeline|\bsla\b|deadline|remediat|resolv|respond|patch|turnaround|no\s+later", I)
 DESCRIPTIVE_INTRO_RE = re.compile(
@@ -128,6 +129,7 @@ class FragmentExtractor:
 
         fragments: List[RequirementFragment] = []
         current_role_heading: Optional[str] = None
+        preceding_actor: Optional[str] = None
         last_section_id: Optional[str] = None
         pending_lead = None  # (lead text, block)
         sent_counter = 0
@@ -135,6 +137,7 @@ class FragmentExtractor:
         for block in parsed_doc.blocks:
             if block.section_id != last_section_id:
                 current_role_heading = None
+                preceding_actor = None
                 pending_lead = None
                 last_section_id = block.section_id
             if block.block_type == BlockType.CAPTION:
@@ -142,6 +145,7 @@ class FragmentExtractor:
             if block.block_type == BlockType.HEADING:
                 pending_lead = None
                 current_role_heading = self._role_in(block.text)
+                preceding_actor = None
                 continue
 
             text = block.text.strip()
@@ -167,6 +171,16 @@ class FragmentExtractor:
                 item = re.sub(r"^(?:[-*•]|\d+[.)]|\([a-zA-Z0-9]+\)|[a-zA-Z][.)])\s+", "", text).rstrip(" ;.,")
                 item = re.sub(r"\s+(?:and|or)$", "", item)
                 sent_counter += 1
+                if EVIDENCE_LIST_RE.search(lead_text):
+                    frag = RequirementFragment(
+                        fragment_id="", text=block.text, block_id=block.block_id, block_type=block.block_type,
+                        section_id=block.section_id, section_number=block.section_number, section_title=block.section_title,
+                        page=block.page, order_index=block.order_index, lead_in_block_id=lead_block.block_id,
+                        primary_attribute=AttributeType.SCOPE, fragment_kind="evidence_item", is_anchor=False,
+                        attributes={"evidence_item": item},
+                    )
+                    self._register(frag, fragments, document_id, parsed_doc.document_name, block)
+                    continue
                 for frag in self._fragments_from_sentence(
                     self._compose_with_lead(lead_text, item), block, current_role_heading, sent_counter,
                     display_text=f"{lead_text.rstrip(':')} {item}".strip(), lead_block_id=lead_block.block_id,
@@ -180,15 +194,33 @@ class FragmentExtractor:
             for si, raw in enumerate(sentences):
                 if si == len(sentences) - 1 and raw.rstrip().endswith(":") and MODAL_RE.search(raw):
                     pending_lead = (raw.rstrip(), block)
+                    if EVIDENCE_LIST_RE.search(raw):
+                        parent_text = re.sub(r":\s*$", "", raw).strip()
+                        parent_text = re.sub(r"\s+(?:the\s+)?following(?:\s+(?:evidence|records?|documents?|items?))?$", "", parent_text, flags=I)
+                        sent_counter += 1
+                        for frag in self._fragments_from_sentence(
+                            parent_text, block, current_role_heading if block.block_type == BlockType.LIST_ITEM else None,
+                            sent_counter, display_text=raw.strip(),
+                        ):
+                            frag.evidence_list_parent = True
+                            self._register(frag, fragments, document_id, parsed_doc.document_name, block)
                     continue
                 for sent in self._split_compound_obligations(raw):
                     if len(sent) < 8 or (DESCRIPTIVE_INTRO_RE.match(sent) and not MODAL_RE.search(sent)):
                         continue
                     sent_counter += 1
+                    clause = self.parser.parse(sent, allow_no_modal_obligation=True)
+                    subject = (clause.subject or "").strip().lower()
+                    pronoun_subject = subject.split(maxsplit=1)[0] if subject else ""
+                    inherited_actor = current_role_heading if block.block_type == BlockType.LIST_ITEM else None
+                    if pronoun_subject in {"it", "they", "this", "these", "those", "such", "which", "who"}:
+                        inherited_actor = inherited_actor or preceding_actor
                     for frag in self._fragments_from_sentence(
-                        sent, block, current_role_heading if block.block_type == BlockType.LIST_ITEM else None, sent_counter
+                        sent, block, inherited_actor, sent_counter
                     ):
                         self._register(frag, fragments, document_id, parsed_doc.document_name, block)
+                    if clause.actor and pronoun_subject not in {"it", "they", "this", "these", "those", "such", "which", "who"}:
+                        preceding_actor = clause.actor
         self._link_sentence_groups(fragments)
         return fragments
 
@@ -290,7 +322,10 @@ class FragmentExtractor:
         anaph = [f"{a.kind}:{a.noun}" for a in pc.anaphors]
         hints = [a.surface for a in pc.anaphors]
 
-        if pc.kind in ("descriptive", "scope_statement"):
+        if pc.kind == "scope_statement":
+            block.metadata["scope_statement_handled"] = True
+            return []
+        if pc.kind == "descriptive":
             return []
         if pc.kind == "parameter":
             return [RequirementFragment(
@@ -319,10 +354,14 @@ class FragmentExtractor:
         frags: List[RequirementFragment] = []
         segments = self._merge_pointer_segments(pc)
         conjuncts = pc.conjunct_info or []
-        distribute = len(conjuncts) > 1 and all(s.voice == "passive" for s in segments if s.cls != "wrapper")
+        non_wrapper_segments = [s for s in segments if s.cls != "wrapper"]
+        distribute = len(conjuncts) > 1 and (
+            all(s.voice == "passive" for s in non_wrapper_segments)
+            or all(s.voice == "active" for s in non_wrapper_segments)
+        )
         for subj_info in (conjuncts if distribute else [None]):
             for seg in segments:
-                if seg.cls == "wrapper":
+                if seg.cls == "wrapper" and not seg.object:
                     continue
                 modality = pc.modality
                 if modality == "unknown" and pc.wrapper:
@@ -331,6 +370,10 @@ class FragmentExtractor:
                 actor = pc.actor
                 if seg.voice == "passive":
                     actor = seg.agent if (seg.agent and seg.cls != "approval") else (pc.actor if pc.wrapper else None)
+                elif seg.lemma in self.parser.STATIVE_VERBS:
+                    actor = pc.actor if pc.wrapper else None
+                elif subj_info is not None:
+                    actor = subj_info.text
                 if not actor and inherited_actor:
                     actor = inherited_actor
                 if actor:
@@ -340,11 +383,13 @@ class FragmentExtractor:
                     action = f"{action} {seg.complement}"
                 elif seg.lemma == "undergo" and seg.complement:
                     action = f"undergo {seg.complement}"
+                elif seg.lemma in self.parser.STATIVE_VERBS and seg.complement:
+                    action = f"{action} {seg.complement}"
                 attrs["action"] = action
                 obj, scope = seg.object, seg.scope
                 if seg.lemma == "undergo" and seg.complement:
                     scope = seg.complement          # "accounts must undergo access reviews": the scope is the reviews
-                if subj_info is not None:
+                if subj_info is not None and (seg.voice == "passive" or seg.lemma in self.parser.STATIVE_VERBS):
                     obj = scope = strip_determiner(subj_info.text)
                 if obj:
                     attrs["object"] = obj
@@ -375,6 +420,8 @@ class FragmentExtractor:
                     fragment_id="", primary_attribute=AttributeType.ACTION_AND_SCOPE if scope else AttributeType.ACTION,
                     fragment_kind="continuation" if is_cont else "obligation", is_anchor=not is_cont,
                     obligation_strength=strength, attributes=attrs, action_lemma=seg.lemma, action_class=seg.cls,
+                    grammatical_subject=pc.subject,
+                    review_reasons=list(pc.review_reasons),
                     derived_stems=sorted(subj_info.derived_stems if subj_info else pc.derived_stems),
                     derived_head=subj_info.derived_head if subj_info else pc.derived_head,
                     anaphors=[f"{a.kind}:{a.noun}" for a in info_an], coref_hints=[a.surface for a in info_an],
@@ -420,17 +467,35 @@ class FragmentExtractor:
             if b.block_type == BlockType.TABLE_ROW and b.table_id:
                 rows_by_table.setdefault(b.table_id, []).append(b)
         captions = {t.get("table_id"): t.get("caption") for t in (doc.metadata or {}).get("tables", [])}
+        table_metadata = {t.get("table_id"): t for t in (doc.metadata or {}).get("tables", [])}
         info: Dict[str, Dict] = {}
         for tid, rows in rows_by_table.items():
             num = re.sub(r"\D", "", tid)
-            ctx = [b.text for b in doc.blocks if b.block_type in (BlockType.PARAGRAPH, BlockType.LIST_ITEM) and re.search(rf"\bTable\s+{num}\b", b.text, I)]
+            first = rows[0]
+            prior_context = [
+                b.text for b in doc.blocks
+                if b.order_index < first.order_index and b.section_id == first.section_id
+                and b.block_type in (BlockType.PARAGRAPH, BlockType.LIST_ITEM)
+            ][-2:]
+            explicit_context = [
+                b.text for b in doc.blocks
+                if b.block_type in (BlockType.PARAGRAPH, BlockType.LIST_ITEM)
+                and re.search(rf"\bTable\s+{num}\b", b.text, I)
+            ]
+            ctx = list(dict.fromkeys(prior_context + explicit_context))
             stats: Dict[int, Dict[str, int]] = {}
             for r in rows:
                 for c in r.cells or []:
                     k = _value_kind(c.value)
                     stats.setdefault(c.col_index, {}).setdefault(k, 0)
                     stats[c.col_index][k] += 1
-            info[tid] = {"caption": captions.get(tid) or "", "context": " ".join(ctx), "section_title": rows[0].section_title or "", "col_stats": stats}
+            tm = table_metadata.get(tid, {})
+            info[tid] = {
+                "caption": captions.get(tid) or "", "context": " ".join(ctx),
+                "section_title": first.section_title or "", "col_stats": stats,
+                "uncertain": bool(tm.get("uncertain")),
+                "uncertainty_reason": tm.get("uncertainty_reason"),
+            }
         return info
 
     def _column_role(self, cell: TableCell, info: Dict) -> Tuple[Optional[str], str, str]:
@@ -455,7 +520,7 @@ class FragmentExtractor:
             return "actor", "", sub
         prefix = ""
         if attr in ("frequency", "deadline", "retention_period"):
-            prefix = re.sub(r"\b(?:frequency|cadence|interval|schedule|cycle|deadline|sla|timeline|timeframe|retention|period|duration|time)\b", "", main, flags=I).strip(" -:/")
+            prefix = re.sub(r"\b(?:minimum|maximum|min\.?|max\.?|frequency|cadence|interval|schedule|cycle|deadline|sla|timeline|timeframe|retention|period|duration|time)\b", "", main, flags=I).strip(" -:/")
         return attr, prefix, sub
 
     def _analyze_table_row(self, block, info: Dict) -> List[RequirementFragment]:
@@ -519,6 +584,10 @@ class FragmentExtractor:
             attrs: Dict[str, str] = {"modality": "unknown"}
             acells: Dict[str, List[TableCell]] = {}
             ptypes: Dict[str, str] = {}
+            review_reasons: List[str] = []
+            if info.get("uncertain"):
+                review_reasons.append(info.get("uncertainty_reason") or "Table layout is uncertain.")
+            review_reasons.append("Table row does not state an obligation modality.")
             for attr, lst in amap.items():
                 subs = [((sub or (_header_parts(c.header or "")[0] if len(lst) > 1 else "")), c.value.strip()) for c, sub in lst]
                 acells[attr] = [c for c, _ in lst]
@@ -543,10 +612,12 @@ class FragmentExtractor:
                 attrs["action"] = attrs["object"] = attrs["scope"] = v
                 acells["action"] = acells["object"] = acells["scope"] = [action_cell]
             else:
-                if "retention_period" in attrs and not prefix:
+                if "retention_period" in attrs:
                     attrs["action"] = "retain"
-                elif prefix:
+                elif prefix and is_known_verb(prefix.split()[0]):
                     attrs["action"] = prefix.strip()
+                else:
+                    review_reasons.append("Table row has no explicit action; action left unknown.")
                 attrs["object"] = key_obj
                 attrs["scope"] = key_text
                 acells["scope"] = acells["object"] = list(key_cells)
@@ -559,7 +630,7 @@ class FragmentExtractor:
                 page=block.page, order_index=block.order_index, table_id=block.table_id, row_index=block.row_index,
                 column_headers=list(block.column_headers or (block.table_data[0] if block.table_data else [])),
                 row_header=key_obj, attribute_cells=acells, extraction_method="table_header_mapping", is_anchor=False,
-                fragment_kind="table_row", obligation_strength=0.0,
+                fragment_kind="table_row", obligation_strength=0.0, review_reasons=review_reasons,
                 primary_attribute=AttributeType.FREQUENCY if ("frequency" in attrs and "action" not in attrs) else AttributeType.ACTION,
                 attributes=attrs, table_param_types=ptypes, action_lemma=lem, action_class=verb_class(lem) if lem else None))
         return frags

@@ -11,6 +11,7 @@ from .models import (
     DocumentStatus,
     ExtractionStatus,
     FragmentRelationship,
+    ModalityType,
     ParsedDocument,
     PolicyDocumentMetadata,
     RequirementDependency,
@@ -35,11 +36,13 @@ class RequirementValidator:
         pages_seen = {b.page for b in parsed_doc.blocks if b.page is not None}
 
         frag_block_ids = {f.block_id for f in (fragments or [])}
-        cue_re = re.compile(r"\b(must|shall|should|may|only|applies\s+to|except|unless|limited\s+to|excluding)\b", re.IGNORECASE)
+        cue_re = re.compile(r"\b(must|shall|should|may|applies\s+to|except|unless|limited\s+to|excluding)\b", re.IGNORECASE)
         accounted = 0
         issues: List[str] = []
         for blk in parsed_doc.blocks:
             if blk.block_type in (BlockType.HEADING, BlockType.CAPTION, BlockType.FOOTNOTE) or blk.block_id in frag_block_ids:
+                accounted += 1
+            elif blk.metadata.get("scope_statement_handled"):
                 accounted += 1
             elif fragments is not None and cue_re.search(blk.text):
                 issues.append(f"Block {blk.block_id} contains obligation/scope cue but yielded no fragment.")
@@ -129,6 +132,12 @@ class RequirementValidator:
         stopword_actors = {"the", "a", "an", "it", "they", "this", "that", "these", "those"}
 
         for req in requirements:
+            if req.modality == ModalityType.UNKNOWN:
+                req.review_required = True
+                msg = "Obligation modality is not established by the source."
+                if msg not in req.review_reasons:
+                    req.review_reasons.append(msg)
+
             if req.actor and req.actor.strip().lower() in stopword_actors:
                 req.actor = None
                 req.review_required = True
@@ -174,7 +183,7 @@ class RequirementValidator:
                 )
 
             scope_norm = (req.scope or "").strip().lower()
-            if req.actor is None and (req.scope is None or scope_norm in ambiguous_pronouns):
+            if req.actor is None and not req.evidence_items and (req.scope is None or scope_norm in ambiguous_pronouns):
                 req.review_required = True
                 msg = "Actor is missing and scope is missing or an unresolved pronoun; requirement may be ambiguous."
                 if msg not in req.review_reasons:

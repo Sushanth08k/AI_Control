@@ -108,6 +108,11 @@ VERB_CLASS = {
     "open": "activity", "create": "activity", "generate": "activity", "send": "activity",
     "accept": "activity", "confirm": "activity", "sign off": "approval", "release": "activity",
     "transfer": "activity", "transmit": "activity", "disclose": "activity", "access": "activity",
+    "have": "activity", "enforce": "activity", "return": "activity", "run": "activity",
+    "extend": "activity", "categorize": "activity", "categorise": "activity", "bypass": "activity",
+    "become": "activity", "remain": "activity", "govern": "activity",
+    "include": "activity", "calculate": "activity", "consider": "activity", "exclude": "activity",
+    "initiate": "activity", "prepare": "activity", "reassess": "activity", "require": "activity",
 }
 
 # irregular / frequent inflected forms -> lemma
@@ -148,6 +153,7 @@ NOMINAL_TO_VERB = {
     "recording": "record", "records": "record", "record": "record", "assessment": "assess",
     "assessments": "assess", "audit": "audit", "audits": "audit", "reconciliation": "reconcile",
     "reconciliations": "reconcile", "patching": "patch", "patches": "patch", "patch": "patch",
+    "governance": "govern",
     "inspection": "inspect", "investigation": "investigate", "remediation": "remediate",
     "certification": "certify", "attestation": "attest", "restoration": "restore", "restore": "restore",
     "exception": "except", "exceptions": "except", "request": "request", "requests": "request",

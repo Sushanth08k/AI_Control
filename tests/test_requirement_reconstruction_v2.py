@@ -46,6 +46,298 @@ def test_clause_parser_voice_actor_and_parameters():
     assert review.params["frequency"] == "every six months"   # parameter binds to the verb it follows
 
 
+def test_wrapper_inner_passives_keep_their_own_subject():
+    clause = ClauseParser().parse(
+        "The Security Team must ensure that customer data is encrypted and retained for 7 years."
+    )
+
+    assert clause.actor == "Security Team"
+    assert [(segment.lemma, segment.object) for segment in clause.segments[1:]] == [
+        ("encrypt", "customer data"),
+        ("retain", "customer data"),
+    ]
+
+
+def test_descriptions_are_not_actions_and_relative_object_detail_is_preserved():
+    parser = ClauseParser()
+
+    description = parser.parse("Customer records must be available to auditors.")
+    assert description.kind == "descriptive"
+    assert description.segments == []
+
+    relative = parser.parse("Data that is transferred outside the bank must be encrypted.")
+    assert relative.segments[0].object == "Data that is transferred outside the bank"
+    assert relative.conditions == []
+
+
+def test_or_actions_multiple_objects_and_compound_conditions_are_preserved():
+    parser = ClauseParser()
+    negative = parser.parse("Administrators must not grant or share privileged access unless approved by the CISO.")
+    assert negative.modality == "must_not"
+    assert [(segment.lemma, segment.object) for segment in negative.segments] == [
+        ("grant", "privileged access"),
+        ("share", "privileged access"),
+    ]
+    assert negative.exceptions == ["unless approved by the CISO"]
+
+    coordinated = parser.parse(
+        "System Owners must review and approve user accounts, roles, and privileges "
+        "when access changes and after a transfer."
+    )
+    assert [segment.object for segment in coordinated.segments] == [
+        "user accounts, roles, and privileges",
+        "user accounts, roles, and privileges",
+    ]
+    assert coordinated.conditions == ["when access changes and after a transfer"]
+
+
+def test_active_verify_and_before_condition_survive_end_to_end():
+    source = "The database administration team must verify the selected records before archival transfer."
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "verify.txt")
+
+    assert len(result.requirements) == 1
+    requirement = result.requirements[0]
+    assert requirement.actor == "database administration team"
+    assert requirement.modality == ModalityType.MANDATORY
+    assert requirement.action == "verify"
+    assert requirement.object == "selected records"
+    assert requirement.condition == "before archival transfer"
+    assert requirement.dependency == "before archival transfer"
+    assert requirement.original_requirement_text == source
+
+
+def test_required_for_list_is_context_not_coordinated_actors():
+    source = (
+        "Records required for an ongoing fraud investigation, regulatory examination or internal audit "
+        "must remain available."
+    )
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "availability.txt")
+
+    assert len(result.requirements) == 1
+    requirement = result.requirements[0]
+    assert requirement.actor is None
+    assert requirement.modality == ModalityType.MANDATORY
+    assert requirement.action == "remain available"
+    assert requirement.object == "Records"
+    assert requirement.condition == "required for an ongoing fraud investigation, regulatory examination or internal audit"
+    assert requirement.original_requirement_text == source
+
+
+def test_discourse_marker_does_not_become_a_coordinated_subject():
+    source = (
+        "Similarly, records required for an ongoing fraud investigation, regulatory examination or internal audit "
+        "must remain available until the relevant department confirms that the requirement has been closed."
+    )
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "record_availability.txt")
+
+    assert len(result.requirements) == 1
+    requirement = result.requirements[0]
+    assert requirement.actor is None
+    assert requirement.action == "remain available until the relevant department confirms that the requirement has been closed"
+    assert requirement.object == "records"
+    assert requirement.condition == "required for an ongoing fraud investigation, regulatory examination or internal audit"
+    assert requirement.original_requirement_text == source
+
+
+def test_coordinated_archival_actions_share_actor_modality_and_source():
+    source = (
+        "Data archival activities must preserve data integrity, maintain appropriate access restrictions "
+        "and provide sufficient records."
+    )
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "archival.txt")
+
+    assert [(r.action, r.object) for r in result.requirements] == [
+        ("preserve", "data integrity"),
+        ("maintain", "appropriate access restrictions"),
+        ("provide", "sufficient records"),
+    ]
+    assert all(r.actor == "Data archival activities" for r in result.requirements)
+    assert all(r.modality == ModalityType.MANDATORY for r in result.requirements)
+    assert all(r.original_requirement_text == source for r in result.requirements)
+
+
+def test_evidence_bullets_attach_to_exact_lead_and_not_adjacent_requirements():
+    text = (
+        "Individual system owners are responsible for ensuring that retention requirements are followed.\n"
+        "Evidence of archival disposal must include the following:\n"
+        "- Disposal logs\n"
+        "- Completion reports\n\n"
+        "The Data Governance Team must review retention failures quarterly.\n"
+        "Failure reports must be submitted to the control owner.\n"
+    )
+    result = ControlExtractionPipeline().run_bytes(text.encode(), "evidence_list.md")
+
+    evidence = next(r for r in result.requirements if r.evidence_items)
+    assert evidence.action == "include"
+    assert evidence.actor is None
+    assert evidence.evidence_items == ["Disposal logs", "Completion reports"]
+    assert [s.text for s in evidence.source_fragments] == [
+        "Evidence of archival disposal must include the following:",
+        "- Disposal logs",
+        "- Completion reports",
+    ]
+    assert all(s.attribute == "evidence_items" for s in evidence.attribute_provenance["evidence_items"])
+
+    unrelated = [r for r in result.requirements if r is not evidence]
+    assert len(unrelated) == 3
+    assert all(not r.evidence_items for r in unrelated)
+    assert all("Disposal logs" not in " ".join(s.text for s in r.source_fragments) for r in unrelated)
+
+
+def test_following_records_evidence_lead_retains_its_predicate_and_owns_items():
+    text = (
+        "The following records must be maintained as evidence:\n"
+        "- Quarterly archival eligibility reports.\n"
+        "- Approved archival and disposal proposals.\n"
+    )
+    result = ControlExtractionPipeline().run_bytes(text.encode(), "evidence_records.md")
+    requirement = next(r for r in result.requirements if r.evidence_items)
+
+    assert requirement.action == "maintained"
+    assert requirement.action_lemma == "maintain"
+    assert requirement.actor is None
+    assert requirement.object == "following records"
+    assert requirement.evidence_items == [
+        "Quarterly archival eligibility reports",
+        "Approved archival and disposal proposals",
+    ]
+    assert requirement.original_requirement_text == "The following records must be maintained as evidence:"
+    assert {source.text for source in requirement.source_fragments} == {
+        "The following records must be maintained as evidence:",
+        "- Quarterly archival eligibility reports.",
+        "- Approved archival and disposal proposals.",
+    }
+
+
+def test_verify_wrapper_keeps_action_when_subordinate_clause_has_no_verb_action():
+    source = "The Data Governance team must verify that the proposed disposal is consistent with the approved retention schedule."
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "verify_scope.txt")
+    requirement = result.requirements[0]
+
+    assert requirement.actor == "Data Governance team"
+    assert requirement.action_lemma == "verify"
+    assert "proposed disposal is consistent with the approved retention schedule" in requirement.object
+    assert requirement.original_requirement_text == source
+
+
+def test_unmodalized_retention_statement_is_kept_with_unknown_modality():
+    source = (
+        "The bank follows a minimum retention period of five years for financial transaction records, "
+        "unless a longer period is required by applicable regulation."
+    )
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "retention_statement.txt")
+    requirement = result.requirements[0]
+
+    assert requirement.modality == ModalityType.UNKNOWN
+    assert requirement.action_lemma == "follow"
+    assert requirement.retention_period == "five years"
+    assert requirement.review_required
+    assert requirement.original_requirement_text == source
+
+
+def test_outside_scope_statement_is_accounted_as_exception():
+    source = (
+        "Temporary application files and non-business test data are outside the scope of this policy "
+        "unless they contain information required for regulatory purposes."
+    )
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "scope_exception.txt")
+
+    assert any(fragment.fragment_kind == "exception" for fragment in result.fragments)
+    assert not any("contains obligation/scope cue" in issue for issue in result.metadata.completeness.issues)
+
+
+def test_passive_method_is_not_assigned_as_the_actor():
+    source = (
+        "After transfer, the integrity of the archived package must be verified by recalculating the hash "
+        "and comparing it with the original value."
+    )
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "verification.txt")
+    requirement = result.requirements[0]
+
+    assert requirement.actor is None
+    assert requirement.grammatical_subject == "the integrity of the archived package"
+    assert requirement.action_lemma == "verify"
+    assert requirement.object == "integrity of the archived package"
+    assert requirement.method == "recalculating the hash and comparing it with the original value"
+    assert requirement.condition == "After transfer"
+    assert requirement.review_required
+    assert any("actor" in reason.lower() for reason in requirement.review_reasons)
+    assert requirement.original_requirement_text == source
+
+
+def test_coordinated_responsibilities_split_without_losing_passive_complement():
+    source = (
+        "Individual system owners are responsible for identifying records maintained by their respective applications "
+        "and ensuring that the applicable retention requirements are followed."
+    )
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "responsibilities.txt")
+
+    assert [(r.action_lemma, r.actor) for r in result.requirements] == [
+        ("identify", "Individual system owners"),
+        ("ensure", "Individual system owners"),
+    ]
+    assert "records maintained by their respective applications" in result.requirements[0].object
+    assert "retention requirements are followed" in result.requirements[1].object
+    assert all(r.original_requirement_text == source for r in result.requirements)
+
+
+def test_responsibility_gerund_exposes_canonical_action_lemma():
+    source = "The database administration team is responsible for executing the approved archival identification process."
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "identification.txt")
+    requirement = result.requirements[0]
+
+    assert requirement.actor == "database administration team"
+    assert requirement.action_lemma == "execute"
+    assert requirement.object == "approved archival identification process"
+    assert requirement.original_requirement_text == source
+
+
+def test_retention_theme_subject_is_not_mislabeled_as_responsible_actor():
+    source = "Archived records must retain their original identifiers, transaction references, and timestamps."
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "record_identifiers.txt")
+    requirement = result.requirements[0]
+
+    assert requirement.actor is None
+    assert requirement.grammatical_subject == "Archived records"
+    assert requirement.action == "retain"
+    assert requirement.action_lemma == "retain"
+    assert requirement.object == "original identifiers, transaction references, and timestamps"
+    assert requirement.review_required
+    assert requirement.original_requirement_text == source
+
+
+def test_infinitival_object_list_stays_with_one_passive_report_obligation():
+    source = (
+        "Any failure to perform the required archival assessment, integrity verification or approval process "
+        "must be reported to the Data Governance team."
+    )
+    result = ControlExtractionPipeline().run_bytes(source.encode(), "failure_reporting.txt")
+
+    assert len(result.requirements) == 1
+    requirement = result.requirements[0]
+    assert requirement.actor is None
+    assert requirement.action == "reported"
+    assert "failure to perform the required archival assessment" in requirement.object
+    assert "integrity verification" in requirement.object
+    assert "approval process" in requirement.object
+    assert requirement.original_requirement_text == source
+
+
+def test_active_coordinated_subjects_split_and_pronoun_inherits_actor(tmp_path: Path):
+    p = tmp_path / "coordinated_actors.txt"
+    p.write_text(
+        "Administrators and system owners must review access rights.\n"
+        "They must approve access changes.\n",
+        encoding="utf-8",
+    )
+    res = ControlExtractionPipeline().run_file(p)
+
+    first_sentence = [f for f in res.fragments if f.text.startswith("Administrators")]
+    assert {f.attributes.get("actor") for f in first_sentence} == {"Administrators", "system owners"}
+    pronoun_clause = next(f for f in res.fragments if f.text.startswith("They"))
+    assert pronoun_clause.attributes.get("actor") == "Administrators and system owners"
+
+
 def test_unseen_actor_names_are_not_needed():
     c = ClauseParser().parse("The Treasury Settlements Desk must reconcile nostro accounts daily.")
     assert c.actor == "Treasury Settlements Desk" or c.actor.endswith("Desk")
@@ -74,6 +366,43 @@ def test_table_rows_instantiate_referenced_obligation(res):
     assert "patches" in (crit.object or "").lower() and crit.modality == ModalityType.MANDATORY
     # the pointer sentence itself is consolidated: no separate "within the timelines in Table 1" requirement
     assert not any((r.deadline or "").lower().startswith("within the timelines") for r in res.requirements)
+
+
+def test_retention_table_rows_are_single_structured_records_with_provenance():
+    text = (
+        "# Records Retention\n"
+        "Retention starts from the event recorded in the final column.\n"
+        "| Record category | Minimum retention period | Retention start point |\n"
+        "| --- | --- | --- |\n"
+        "| Customer transaction records | 5 years | Transaction completion date |\n"
+        "| Employee records | 7 years | Termination date |\n"
+        "| Security event records | 3 years | Event closure date |\n"
+        "| Dispute records | 6 years | Case resolution date |\n"
+        "| Payment records | 8 years | Settlement date |\n"
+    )
+    result = ControlExtractionPipeline().run_bytes(text.encode(), "retention_table.md")
+
+    assert len(result.requirements) == 5
+    expected = {
+        "Customer transaction records": ("5 years", "Transaction completion date"),
+        "Employee records": ("7 years", "Termination date"),
+        "Security event records": ("3 years", "Event closure date"),
+        "Dispute records": ("6 years", "Case resolution date"),
+        "Payment records": ("8 years", "Settlement date"),
+    }
+    for requirement in result.requirements:
+        assert requirement.actor is None
+        assert requirement.modality == ModalityType.UNKNOWN
+        assert requirement.action == "retain"
+        assert expected[requirement.object] == (requirement.retention_period, requirement.retention_start_point)
+        assert len(requirement.source_fragments) == 1
+        source = requirement.source_fragments[0]
+        assert source.table_id == "tbl-1" and source.row_index is not None
+        assert requirement.attribute_provenance["retention_period"][0].column_header == "Minimum retention period"
+        assert requirement.attribute_provenance["retention_start_point"][0].column_header == "Retention start point"
+        assert requirement.review_required
+        assert any("modality" in reason.lower() for reason in requirement.review_reasons)
+        assert requirement.action not in (source.text, None)
 
 
 def test_matrix_table_without_action_column_yields_one_requirement_per_activity(res):

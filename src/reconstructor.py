@@ -40,6 +40,7 @@ SINGLE_ATTR_KEYS = (
     "exception",
     "approval_requirement",
     "evidence_requirement",
+    "method",
     "dependency",
     "purpose",
 )
@@ -80,7 +81,10 @@ class RequirementReconstructor:
             except ValueError:
                 modality = ModalityType.MANDATORY
 
-            attrs: Dict[str, Optional[str]] = {"action": anchor.attributes.get("action") or anchor.text}
+            action = anchor.attributes.get("action")
+            if not action and anchor.fragment_kind != "table_row":
+                action = anchor.text
+            attrs: Dict[str, Optional[str]] = {"action": action}
             for k in SINGLE_ATTR_KEYS:
                 attrs[k] = anchor.attributes.get(k)
             conditions_list = [attrs["condition"]] if attrs.get("condition") else []
@@ -97,10 +101,11 @@ class RequirementReconstructor:
             doc_names = [anchor_doc_name] if anchor_doc_name else []
             sec_hierarchy = list(anchor.section_hierarchy)
             explanation: List[str] = []
-            review_reasons: List[str] = []
+            review_reasons: List[str] = list(anchor.review_reasons)
             contradictions: List[AttributeContradiction] = []
-            scores: List[float] = [anchor.obligation_strength or 0.85]
+            scores: List[float] = [anchor.obligation_strength if anchor.obligation_strength else (0.0 if anchor.fragment_kind == "table_row" else 0.85)]
             definitions: Dict[str, str] = {}
+            evidence_items: List[str] = []
             cell_sources: List[RequirementFragment] = [anchor]
             table_instance_donor: Optional[RequirementFragment] = None
 
@@ -176,6 +181,11 @@ class RequirementReconstructor:
                 # ---- attribute merge (whitelisted) ------------------------------------------------
                 allowed = cand.attrs
                 is_cond_or_exc = supp.is_exception or supp.primary_attribute.value in ("condition", "exception")
+                if "evidence_items" in (allowed or []):
+                    evidence_item = supp.attributes.get("evidence_item")
+                    if evidence_item and evidence_item not in evidence_items:
+                        evidence_items.append(evidence_item)
+                        self._add_attribute_provenance(provenance, "evidence_items", supp, supp_doc_name)
                 for key in SINGLE_ATTR_KEYS:
                     if allowed is not None and key not in allowed:
                         continue
@@ -234,7 +244,7 @@ class RequirementReconstructor:
             breakdown = ConfidenceBreakdown(
                 text_extraction=1.0, table_extraction=1.0, actor_identification=actor_conf, action_identification=action_conf,
                 scope_identification=scope_conf, frequency_identification=freq_conf,
-                requirement_classification=anchor.obligation_strength or 0.8, condition_association=cond_conf,
+                requirement_classification=anchor.obligation_strength if anchor.obligation_strength else (0.0 if anchor.fragment_kind == "table_row" else 0.8), condition_association=cond_conf,
                 exception_classification=exc_conf, overall=calibrated)
 
             # structured per-column parameters from table cells (anchor row or merged rows)
@@ -284,7 +294,9 @@ class RequirementReconstructor:
                 retention_periods=retention_periods, retention_start_point=attrs["retention_start_point"],
                 condition=attrs["condition"], conditions=conditions_list, deadline=attrs["deadline"], deadlines=deadlines,
                 exception=attrs["exception"], exceptions=exceptions_list, approval_requirement=attrs["approval_requirement"],
-                evidence_requirement=attrs["evidence_requirement"], dependency=attrs["dependency"], purpose=attrs["purpose"],
+                evidence_requirement=attrs["evidence_requirement"], evidence_items=evidence_items,
+                method=attrs["method"], action_lemma=anchor.action_lemma, grammatical_subject=anchor.grammatical_subject,
+                dependency=attrs["dependency"], purpose=attrs["purpose"],
                 definitions=definitions, terminology_mappings=term_mappings, confidence=calibrated, confidence_breakdown=breakdown,
                 review_required=bool(dedup_reasons), review_reasons=dedup_reasons, source_fragments=source_refs,
                 attribute_provenance=provenance, contradictions=contradictions, document_ids=doc_ids, document_names=doc_names,

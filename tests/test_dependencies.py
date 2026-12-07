@@ -46,6 +46,31 @@ def test_conflicting_obligations_flagged_for_review(
     assert conflicts[0].review_required is True
 
 
+def test_opposite_modalities_with_distinct_conditions_are_not_assumed_conflicting(
+    pipeline: ControlExtractionPipeline,
+):
+    different = pipeline.run_bytes(
+        b"Payment records must be disclosed when legally required.\n"
+        b"Payment records must not be disclosed when prohibited by contract.\n",
+        "conditional_disclosure.txt",
+    )
+    assert not any(d.relationship_type == DependencyRelationType.CONFLICTS_WITH for d in different.dependencies)
+
+    same = pipeline.run_bytes(
+        b"Audit logs must be retained for 90 days if created in production.\n"
+        b"Audit logs must not be retained for 90 days if created in production.\n",
+        "same_condition_conflict.txt",
+    )
+    assert any(d.relationship_type == DependencyRelationType.CONFLICTS_WITH for d in same.dependencies)
+
+    different_actions = pipeline.run_bytes(
+        b"Records must be retained for five years.\n"
+        b"Records must not be archived for disposal.\n",
+        "different_actions.txt",
+    )
+    assert not any(d.relationship_type == DependencyRelationType.CONFLICTS_WITH for d in different_actions.dependencies)
+
+
 def test_cross_section_dependency_and_prerequisite(
     pipeline: ControlExtractionPipeline, tmp_path: Path
 ):

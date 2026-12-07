@@ -262,7 +262,15 @@ class RequirementDependencyBuilder:
                     and r1.source_fragments[0].document_id == r2.source_fragments[0].document_id
                 )  # sibling rows of one table (Tier 1 vs Tier 2) are parallel instances, never contradictory
                 if i < j and not sib_rows and (effective_scope_sim >= 0.45 or full_sim >= 0.45):
-                    modality_conflict = (
+                    r1_conditions = {c.strip().casefold() for c in ([r1.condition] + r1.conditions) if c and c.strip()}
+                    r2_conditions = {c.strip().casefold() for c in ([r2.condition] + r2.conditions) if c and c.strip()}
+                    conditions_compatible = not r1_conditions or not r2_conditions or bool(r1_conditions & r2_conditions)
+                    same_action = (
+                        r1.action_lemma == r2.action_lemma
+                        if r1.action_lemma and r2.action_lemma
+                        else (r1.action or "").strip().casefold() == (r2.action or "").strip().casefold()
+                    )
+                    modality_conflict = conditions_compatible and same_action and (
                         (r1.modality == ModalityType.PROHIBITION and r2.modality == ModalityType.MANDATORY)
                         or (r2.modality == ModalityType.PROHIBITION and r1.modality == ModalityType.MANDATORY)
                     )

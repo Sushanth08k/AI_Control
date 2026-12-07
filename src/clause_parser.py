@@ -22,6 +22,7 @@ from .linguistics import (
     DERIVED_NOUNS,
     DURATION,
     MODAL_RE,
+    NOMINAL_TO_VERB,
     NUM,
     UNIT,
     VERB_CLASS,
@@ -76,6 +77,7 @@ class VerbSegment:
     complement: Optional[str] = None  # "to the Incident Manager"
     scope_extra: Optional[str] = None  # "to production systems" (limits where the object applies)
     agent: Optional[str] = None  # "by X" (passive) / subject (active)
+    stative_subject: Optional[str] = None
     params: Dict[str, str] = field(default_factory=dict)  # frequency, deadline, retention_period, ...
     refs: List[Ref] = field(default_factory=list)
 
@@ -111,6 +113,7 @@ class ParsedClause:
     scope_refs: List[Ref] = field(default_factory=list)  # "Sections 3 and 5 do not apply ..."
     conjunct_info: List[NPInfo] = field(default_factory=list)
     params: Dict[str, str] = field(default_factory=dict)
+    review_reasons: List[str] = field(default_factory=list)
     note: bool = False
 
 
@@ -128,6 +131,7 @@ DEF2_RE = re.compile(r"^(?P<term>[A-Z][\w\- ]{2,40}?)\s+(?:means|refers\s+to|is\
 
 EXCEPTION_SENT_RE = re.compile(
     r"\b(?:(?:is|are)\s+(?:also\s+)?(?:exempt(?:ed)?|excluded|excepted|out\s+of\s+scope)(?:\s+from)?|"
+    r"(?:is|are)\s+outside\s+(?:of\s+)?(?:the\s+)?scope|"
     r"(?:do|does|shall)\s+not\s+apply(?:\s+to)?|not\s+applicable(?:\s+to)?|(?:is|are)\s+not\s+subject\s+to)\b",
     I,
 )
@@ -176,7 +180,7 @@ FREQ_RE = re.compile(
 RETENTION_PERIOD_RE = re.compile(
     rf"(?:for\s+(?:a\s+minimum\s+of\s+|at\s+least\s+|a\s+period\s+of\s+|a\s+minimum\s+period\s+of\s+|up\s+to\s+)?(?P<d>{DURATION})"
     rf"|(?:a\s+)?(?:minimum\s+)?retention\s+period\s+of\s+(?P<d2>{DURATION})|(?P<d3>{NUM}-year)\s+retention)"
-    rf"(?P<start>\s+(?:from|after|following|since|beginning|starting)\s+(?:the\s+)?[^,;.]+?)?(?=\s*[,;.]|\s*$|\s+(?:and|or)\s+)",
+    rf"(?P<start>\s+(?:from|after|following|since|beginning|starting)\s+(?:the\s+)?[^,;.]+?)?(?=\s*[,;.]|\s*$|\s+(?:and|or|for|to|by)\s+)",
     I,
 )
 APPROVAL_RE = re.compile(
@@ -209,7 +213,8 @@ ANAPHOR_RE = re.compile(
 PRONOUN_SUBJ_RE = re.compile(r"^(?:it|they|this|these|those|such)\b", I)
 QUALIFIER_IN_SUBJECT_RE = re.compile(
     r"\s+(?P<q>(?:classified|rated|categori[sz]ed|identified|designated|labell?ed|assessed|ranked|graded)\s+as\s+.+|"
-    r"(?:with|having)\s+(?:an?\s+|the\s+)?.+|(?:that|which)\s+(?:have|has|are|is|were)\s+.+)$",
+    r"(?:with|having)\s+(?:an?\s+|the\s+)?.+|(?:that|which)\s+(?:have|has|are|is|were)\s+.+|"
+    r"(?:required|needed)\s+for\s+.+)$",
     I,
 )
 OBJECT_MODIFIER_SPLIT_RE = re.compile(
@@ -219,6 +224,10 @@ OBJECT_MODIFIER_SPLIT_RE = re.compile(
 )
 PASSIVE_AUX_RE = re.compile(r"^(?:(?:also|then|always|\w+ly)\s+)*(?:be|been|being)\s+(?:(?:also|then|always|\w+ly)\s+)*(?P<vbn>[A-Za-z\-]+)(?P<rest>.*)$", I | re.S)
 GERUND_WRAPPER_RE = re.compile(r"^(?:ensuring|ensure|making\s+sure|make\s+sure|verifying|verify|confirming|confirm)\s+(?:that\s+)?(?P<rest>.+)$", I | re.S)
+FINITE_WRAPPER_CLAUSE_RE = re.compile(
+    r"^(?:ensure|verify|confirm|make\s+sure)\s+(?:that\b|.+\s+(?:is|are|has|have|was|were|must|shall|should|may|can|will)\s+)",
+    I | re.S,
+)
 CONJ_VERB_RE = re.compile(r"\s*(?:,\s*(?:and\s+)?|\s+and\s+|\s+then\s+|\s+and\s+then\s+)(?:(?:also|be|been)\s+)*(?=(?P<v>[a-z][a-z\-]+)\b)", I)
 
 PARTICIPLE_SUFFIX = ("ed", "en", "wn", "lt", "pt", "nt", "ne", "ke", "de", "ng")  # rough VBN endings
@@ -388,8 +397,8 @@ class ClauseParser:
                 pred_txt = "be " + im.group("rest")
                 pc.modality = "unknown"
             else:
-                im2 = re.match(r"^(?P<s>(?:[A-Z][\w\-]*\s+){0,5}[A-Z][\w\-]*)\s+(?P<v>[a-z]+s)\s+(?P<rest>.+)$", core)
-                if im2 and allow_no_modal_obligation and is_known_verb(im2.group("v")) and (spans["freq"] or spans["deadline"]):
+                im2 = re.match(r"^(?P<s>.+?)\s+(?P<v>[a-z]+s)\s+(?P<rest>.+)$", core, I | re.S)
+                if im2 and allow_no_modal_obligation and is_known_verb(im2.group("v")) and (spans["freq"] or spans["deadline"] or spans["retention"] or spans["approval"]):
                     subject_txt = im2.group("s").strip()
                     pred_txt = im2.group("v") + " " + im2.group("rest")
                     pc.modality = "unknown"
@@ -418,11 +427,17 @@ class ClauseParser:
 
         # subject qualifiers -> condition (e.g. "Alerts classified as High")
         subj_for_np = subject_txt
+        subj_for_np = re.sub(
+            r"^(?:similarly|likewise|however|therefore|moreover|furthermore|additionally|consequently|accordingly|subsequently|instead|otherwise)\s*,\s*",
+            "", subj_for_np, flags=I,
+        )
         qm = QUALIFIER_IN_SUBJECT_RE.search(subj_for_np)
         subject_qualifier: Optional[str] = None
         if qm and len(subj_for_np[: qm.start()].split()) >= 1:
-            subject_qualifier = clean_phrase(qm.group("q"))
-            subj_for_np = subj_for_np[: qm.start()]
+            qualifier = clean_phrase(qm.group("q"))
+            if not re.match(r"^(?:that|which)\s+(?:have|has|are|is|were)\b", qualifier or "", I):
+                subject_qualifier = qualifier
+                subj_for_np = subj_for_np[: qm.start()]
 
         # conjunct subjects ("Access review records and exception approvals")
         pc.subject_conjuncts = self._split_conjuncts(subj_for_np)
@@ -430,6 +445,8 @@ class ClauseParser:
         # ---- pass 3: predicate grammar -------------------------------------------------
         segments = self._parse_predicate(pred_txt, spans, pc, subj_for_np)
         pc.segments = segments
+        if not segments:
+            pc.kind = "descriptive"
 
         # ---- pass 4: semantic roles ----------------------------------------------------
         subj_clean = strip_determiner(subj_for_np) if subj_for_np else ""
@@ -439,6 +456,11 @@ class ClauseParser:
             if s.voice == "passive":
                 s.object = s.object or subj_clean or None
                 s.scope = clean_phrase(f"{s.object or ''} {s.scope_extra or ''}") or s.object
+            elif s.lemma in self.STATIVE_VERBS:
+                s.complement = s.complement or s.object
+                s.object = s.stative_subject or strip_determiner(subj_for_np) or None
+                s.scope = s.object
+                s.agent = None
             else:
                 s.agent = s.agent or (subj_clean or None)
         if pc.wrapper and segments and segments[0].cls == "wrapper":
@@ -450,8 +472,15 @@ class ClauseParser:
             agents = [s.agent for s in segments if s.voice == "passive" and s.agent and s.cls != "approval"]
             pc.actor = agents[0] if agents else None
             pc.actor_is_role = bool(pc.actor) and self._is_role(pc.actor)
+            if not pc.actor and any(s.params.get("method") for s in segments):
+                pc.review_reasons.append("Passive obligation has an explicit method but no stated responsible actor.")
         else:
-            if not subj_is_pronoun and subj_clean:
+            subject_head = head_noun(subj_clean).lower()
+            if not subj_is_pronoun and subj_clean and subject_head in DERIVED_NOUNS:
+                pc.actor = None
+                pc.actor_is_role = False
+                pc.review_reasons.append("Grammatical subject is a record/evidence theme, not an identified responsible actor.")
+            elif not subj_is_pronoun and subj_clean and any(s.lemma not in self.STATIVE_VERBS for s in segments):
                 am = re.split(r"\s+(?=(?:working|using|with|who|that|which|having|assigned|responsible|operating|handling|accessing|in\s+the|from|within)\b)", subj_clean, maxsplit=1, flags=I)
                 pc.actor = am[0].strip()
                 if len(am) > 1 and am[1].strip():
@@ -558,8 +587,16 @@ class ClauseParser:
         # ordering constraints
         m = DEPENDENCY_RE.search(core)
         if m:
-            spans["dependencies"].append(clean_phrase(m.group("d")))
-            cut(m)
+            dependency = clean_phrase(m.group("d"))
+            following_subject = bool(
+                dependency and re.match(r"^following\b", dependency, I)
+                and re.search(r"\b(?:must|shall|should|may|will)\b", dependency, I)
+            )
+            if not following_subject:
+                spans["dependencies"].append(dependency)
+                if dependency and re.match(r"^(?:before|after)\b", dependency, I):
+                    spans["conditions"].append(dependency)
+                cut(m)
         # frequency
         m = FREQ_RE.search(core)
         if m:
@@ -581,7 +618,7 @@ class ClauseParser:
 
         # wrapper: "is responsible for ensuring that <clause>"
         wm = GERUND_WRAPPER_RE.match(pred)
-        if wm and (pc.wrapper or re.match(r"^(?:ensure|verify|confirm|make\s+sure)", pred, I)):
+        if wm and (pc.wrapper or FINITE_WRAPPER_CLAUSE_RE.match(pred)):
             pc.wrapper = True
             inner = wm.group("rest").strip()
             inner_core, inner_spans = self._carve(inner)
@@ -591,6 +628,14 @@ class ClauseParser:
                 if inner_spans.get(k) and not spans.get(k):
                     spans[k] = inner_spans[k]
             inner_pc_segments = self._parse_inner_clause(inner_core, spans, pc)
+            if not inner_pc_segments:
+                verb_match = re.match(r"^(?P<v>ensure|verify|confirm|ensuring|verifying|confirming)\b", pred, I)
+                surface = verb_match.group("v") if verb_match else "ensure"
+                pc.wrapper = False
+                action = self._make_segment(surface, "active")
+                action.object = clean_phrase(inner)
+                action.scope = action.object
+                return [action]
             wrapper_seg = VerbSegment(surface="ensure", lemma="ensure", cls="wrapper", voice="active")
             return [wrapper_seg] + inner_pc_segments
 
@@ -603,21 +648,32 @@ class ClauseParser:
                 pc.modality = pc.modality or "must"
 
         pam = PASSIVE_AUX_RE.match(pred)
-        if pam and (is_known_verb(pam.group("vbn")) or pam.group("vbn").lower().endswith(("ed", "en"))):
+        if pam and (is_known_verb(pam.group("vbn")) or pam.group("vbn").lower() in {"prohibited", "forbidden", "banned", "disallowed"}):
             first = self._make_segment(pam.group("vbn"), "passive")
             rest = pam.group("rest").strip()
             segments.append(first)
             segments.extend(self._split_coordinated(rest, first, passive=True))
         else:
-            gm2 = re.match(r"^(?:(?:also|then|always|\w+ly)\s+)*(?P<v>[A-Za-z\-]+)\s*(?P<rest>.*)$", pred, I | re.S)
+            first_word = pred.split(maxsplit=1)[0] if pred else ""
+            if is_known_verb(first_word):
+                gm2 = re.match(r"^(?P<v>[A-Za-z\-]+)\s*(?P<rest>.*)$", pred, I | re.S)
+            else:
+                gm2 = re.match(r"^(?:(?:also|then|always|\w+ly)\s+)*(?P<v>[A-Za-z\-]+)\s*(?P<rest>.*)$", pred, I | re.S)
             if not gm2:
                 return segments
             first = self._make_segment(gm2.group("v"), "active")
+            if first.lemma == "be" or not is_known_verb(gm2.group("v")):
+                words = pred.split()
+                nominal_action = words[-1] if pc.wrapper and words and is_known_verb(words[-1]) else None
+                if not nominal_action or nominal_action.lower() not in NOMINAL_TO_VERB:
+                    return segments
+                first = self._make_segment(nominal_action, "active")
+                first.object = clean_phrase(" ".join(words[:-1]))
+                first.scope = clean_phrase(pred)
+                segments.append(first)
+                return segments
             if first.lemma in self.RECEIVING_VERBS and self._is_role(strip_determiner(subject)):
                 first.voice = "active"          # "Employees must undergo MFA": the employees act
-            if first.lemma == "be" or not (is_known_verb(gm2.group("v")) or gm2.group("v").lower() in {"undergo"}):
-                # unknown verb: still treat as an action, flag later via low action confidence
-                first = self._make_segment(gm2.group("v"), "active")
             rest = gm2.group("rest").strip()
             segments.append(first)
             segments.extend(self._split_coordinated(rest, first, passive=(first.voice == "passive"), object_already=True))
@@ -649,19 +705,31 @@ class ClauseParser:
             first.scope = first.object
             segs.append(first)
             segs.extend(self._split_coordinated(pam.group("rest").strip(), first, passive=True))
+            for segment in segs:
+                if segment.voice == "passive":
+                    segment.object = segment.object or strip_determiner(subj) or None
+                    segment.scope = segment.scope or segment.object
         else:
             gm = re.match(r"^(?P<v>[A-Za-z\-]+)\s*(?P<rest>.*)$", pred, I | re.S)
-            if gm:
+            if gm and is_known_verb(gm.group("v")):
                 first = self._make_segment(gm.group("v"), "active")
                 first.agent = strip_determiner(subj) or None
                 first.object, first.scope, first.complement = self._split_object(gm.group("rest"))
                 segs.append(first)
         for s in segs:
-            self._extract_agent(s)
+            if s.lemma in self.STATIVE_VERBS:
+                s.complement = s.complement or s.object
+                s.stative_subject = strip_determiner(subj) or None
+                s.object = s.stative_subject
+                s.scope = s.object
+                s.agent = None
+            else:
+                self._extract_agent(s)
         self._distribute_spans(segs, spans, pc)
         return segs
 
     RECEIVING_VERBS = {"undergo", "receive", "require", "need", "be subject to"}
+    STATIVE_VERBS = {"remain", "become"}
 
     def _make_segment(self, surface: str, voice: str) -> VerbSegment:
         lem = verb_lemma(surface)
@@ -669,7 +737,7 @@ class ClauseParser:
             voice = "passive"       # "accounts must undergo reviews": the accounts are acted upon
         return VerbSegment(surface=surface, lemma=lem, cls=verb_class(lem), voice=voice)
 
-    COORD_RE = re.compile(r"(?:\s*,\s*(?:and\s+)?|\s+and\s+(?:then\s+)?|\s+then\s+)(?P<v>[A-Za-z][A-Za-z\-]+)\b")
+    COORD_RE = re.compile(r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+(?:then\s+)?|\s+then\s+)(?P<v>[A-Za-z][A-Za-z\-]+)\b")
 
     def _coord_points(self, rest: str, passive: bool) -> List[Tuple[int, int, str]]:
         pts: List[Tuple[int, int, str]] = []
@@ -681,8 +749,9 @@ class ClauseParser:
             if passive:
                 ok = is_known_verb(v) and lv.endswith(("ed", "en", "wn", "t")) or (lv.endswith("ed") and verb_lemma(v) != lv)
             else:
-                # base-form verb only: avoids treating plural nouns ("logs", "records") as verbs
-                ok = is_known_verb(v) and lv == verb_lemma(v) and not (lv.endswith("s") and not lv.endswith("ss"))
+                base_form = lv == verb_lemma(v) and not (lv.endswith("s") and not lv.endswith("ss"))
+                gerund_form = lv.endswith("ing") and is_known_verb(v) and verb_lemma(v) != lv
+                ok = is_known_verb(v) and (base_form or gerund_form)
             if ok:
                 pts.append((max(m.start() - 1, 0), m.end() - 1, v))   # offsets relative to `rest`
         return pts
@@ -734,8 +803,14 @@ class ClauseParser:
         comp = seg.complement or ""
         m = re.search(r"\bby\s+(?P<who>[^,;.]+?)(?=\s+(?:and|or)\s+(?=[a-z])|$|[,;.])", comp, I)
         if m and seg.voice == "passive":
-            seg.agent = clean_phrase(strip_determiner(m.group("who")))
-            comp = (comp[: m.start()] + " " + comp[m.end():]).strip()
+            by_match = re.search(r"\bby\s+", comp, I)
+            by_phrase = comp[by_match.end():].strip() if by_match else ""
+            if by_match and re.match(r"^[A-Za-z][\w-]*ing\b", by_phrase, I):
+                seg.params["method"] = clean_phrase(by_phrase) or by_phrase
+                comp = comp[: by_match.start()].strip()
+            else:
+                seg.agent = clean_phrase(strip_determiner(m.group("who")))
+                comp = (comp[: m.start()] + " " + comp[m.end():]).strip()
         seg.complement = clean_phrase(comp)
         if seg.voice == "passive" and seg.complement:
             # "to production systems" for 'applied' -> scope; "to the Incident Manager" -> recipient
@@ -810,6 +885,9 @@ class ClauseParser:
         np = np.strip()
         if not np:
             return []
+        infinitive = re.search(r"\bto\s+(?P<verb>[A-Za-z][A-Za-z-]*)\b", np, I)
+        if infinitive and is_known_verb(infinitive.group("verb")):
+            return [strip_determiner(np)]
         if re.search(r"\b(?:including|such\s+as|e\.g\.|for\s+example|in\s+particular)\b", np, I):
             return [strip_determiner(np)]
         parts = re.split(r"\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+", np)
