@@ -1,0 +1,12 @@
+variant,split,source_type,total,verdict_accuracy,verdict_accuracy_ci95,macro_f1,false_pass_rate,false_pass_rate_ci95,inconclusive_precision,inconclusive_recall,ack_as_approval_error_rate,conditional_consent_error_rate
+M0,test,generated_fault_injection,100,0.24,"[0.16, 0.33]",0.2249,0.5556,"[0.4556, 0.6556]",0.0,0.0,0.6,0.7
+M1,test,generated_fault_injection,100,1.0,"[1.0, 1.0]",1.0,0.0,"[0.0, 0.0]",1.0,1.0,0.0,0.0
+M2_gpt4o_judge,test,generated_fault_injection,100,0.5,"[0.4, 0.6]",0.4786,0.3333,"[0.2333, 0.4333]",1.0,0.1667,0.0,1.0
+M2_gemini_pro_judge,test,generated_fault_injection,100,0.8,"[0.72, 0.87]",0.85,0.0,"[0.0, 0.0]",1.0,0.6667,0.0,0.0
+M3,test,generated_fault_injection,100,0.2,"[0.13, 0.28]",0.2333,0.8889,"[0.8222, 0.9556]",0.0,0.0,1.0,1.0
+M4,test,generated_fault_injection,100,1.0,"[1.0, 1.0]",1.0,0.0,"[0.0, 0.0]",1.0,1.0,0.0,0.0
+M4_no_coverage,test,generated_fault_injection,100,0.9,"[0.84, 0.96]",0.9077,0.0,"[0.0, 0.0]",0.8571,1.0,0.0,0.0
+M4_no_seeking,test,generated_fault_injection,100,1.0,"[1.0, 1.0]",1.0,0.0,"[0.0, 0.0]",1.0,1.0,0.0,0.0
+M5_no_critic,test,generated_fault_injection,100,1.0,"[1.0, 1.0]",1.0,0.0,"[0.0, 0.0]",1.0,1.0,0.0,0.0
+M6_no_speech_act_guard,test,generated_fault_injection,100,0.8,"[0.73, 0.88]",0.7667,0.2222,"[0.1333, 0.3222]",1.0,0.6667,1.0,1.0
+M7_no_aspect_sufficiency,test,generated_fault_injection,100,0.6,"[0.5, 0.69]",0.6111,0.4444,"[0.3333, 0.5556]",1.0,0.3333,1.0,1.0

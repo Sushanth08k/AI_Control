@@ -58,6 +58,8 @@ cover/
 *.log
 *.tmp
 *.bak
+data/llm_cache/
+bench/results/_*/
 
 # IDE / Editor settings
 .vscode/

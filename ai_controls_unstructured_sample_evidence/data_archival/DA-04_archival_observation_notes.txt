@@ -1,0 +1,8 @@
+SYNTHETIC SAMPLE — FOR RESEARCH AND TESTING ONLY
+Scenario: ARC-2026-041
+Date: 2026-11-30
+Operator note:
+The CoreLedger export contained 120 records eligible for archival. Two additional records were excluded after the legal-hold register was checked. ArchiveStore displayed 120 transferred records.
+The operator reports that the transfer completed. The note does not include the final checksum manifest or evidence of the two required disposition approvals.
+Follow-up: obtain the checksum verification report and approval trail before concluding that all archival requirements are satisfied.
+All names, systems, and events are fictional.

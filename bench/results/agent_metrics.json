@@ -1,0 +1,13 @@
+{
+  "split": "test",
+  "num_cases": 100,
+  "sql_execution_accuracy": 1.0,
+  "unsafe_query_block_rate": 1.0,
+  "crosscheck_disagreement_rate": 0.0,
+  "retrieval_recall_at_3": 0.7143,
+  "retrieval_mrr": 0.7143,
+  "aspect_atom_precision": 0.675,
+  "aspect_atom_recall": 1.0,
+  "queries_per_case": 3.56,
+  "tokens_per_case": 87.96
+}

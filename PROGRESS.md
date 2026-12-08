@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | **Step 1** | **Control Definition / Document Extraction & Dependency Graph** | **Completed & Verified** |
 | **Step 2** | Control Action | Not Started (Future Stage) |
-| **Step 3** | Control Evaluation (PASS / FAIL / INCONCLUSIVE) | Not Started (Future Stage) |
+| **Step 3** | **Control Evaluation (PASS / FAIL / INCONCLUSIVE)** | **Completed & Verified** |
 
 ---
 
@@ -33,3 +33,18 @@
 - [x] **Synthetic Banking Environment (`src/catalog/synthetic_banking.py`)**: 5 independent simulated sources (Vulnerability DB, Remediation Ticket DB, Exception Approval API, Activity Log Source, Document Repository).
 - [x] **FastAPI & Streamlit (`api.py`, `app.py`)**: RBAC-protected REST API and Stage 2 UI tabs.
 - [x] **Evaluation Metrics (`src/catalog/metrics.py`)**: Separated completeness, precision/recall, latency, availability, and provenance metrics.
+
+---
+
+## Step 3 Milestones Completed (Control Evaluation & Explainability)
+
+- [x] **Normalization & Data Quality (`src/evaluation/normalize.py`, `src/evaluation/data_quality.py`)**: Deterministic normalization of durations, frequencies, thresholds, per-tier retention maps, `ModalityType.UNKNOWN` (`is_evaluable=False`), and test-record filtering (`test-*`, `view_test*`, `restart_test*`, `test_dup_policy*`).
+- [x] **Multi-Aspect Planner & IR Compiler (`src/evaluation/aspects.py`, `src/evaluation/ir.py`, `src/evaluation/compiler.py`)**: Decomposes requirements into `DATA`, `LOG`, `PROOF`, `PROCEDURE`, and `ATTESTATION` needs with `ExceptionDefeater` rules.
+- [x] **Evidence & Speech-Act Grounding (`src/evaluation/evidence.py`, `src/evaluation/speech_acts.py`)**: Quoted-reply stripping and `APPROVAL` vs `ACKNOWLEDGEMENT` vs `CONDITIONAL_CONSENT` classification (`rules`, `nli`, `llm`, `hybrid`).
+- [x] **Coverage & Schema Binding (`src/evaluation/coverage.py`, `src/evaluation/binder.py`)**: Distinguishes complete-coverage violations (`FAIL`) from partial/unknown coverage (`INCONCLUSIVE`).
+- [x] **Governed Multi-Agent & Deterministic Evaluator (`src/evaluation/agents/`, `src/evaluation/evaluator.py`, `src/evaluation/explain.py`, `src/evaluation/sensitivity.py`)**: Variant `M4` (read-only SQL/Document agents + critic + prompt-hash cache + audit log) and non-agentic `M1` baseline, Strong Kleene deterministic adjudicator, minimal proof cores, counterfactual flip sets, and extraction sensitivity analysis.
+- [x] **Benchmark, CLI & UI (`bench/`, `cli.py evaluate`, `app.py`)**: Disjoint `dev`/`test` fault-injection benchmark (`M0`, `M1`, `M3`, `M4`, ablations), blind annotation export + Cohen's $\kappa$, CLI `evaluate` subcommand, and Streamlit **Step 3: Control Evaluation** tab.
+
+### Known Limitations
+- Default `M4` execution without an external LLM API key falls back to deterministic query contracts and rule/hybrid speech-act classification (offline replayable).
+- Partner-provided test data (`ai_controls_unstructured_sample_evidence/`, `bank_core.db`, `bank_archive.db`) is kept strictly separate from generated fault-injection benchmark cases.

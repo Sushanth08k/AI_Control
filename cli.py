@@ -8,7 +8,91 @@ from src.graph_evaluation import run_external_evaluation
 from src.pipeline import ControlExtractionPipeline
 
 
+def _run_evaluate_subcommand(argv: list[str]) -> int:
+    import json
+
+    from src.db_connector import BankDatabaseRegistry
+    from src.evaluation.agents.governance import GovernanceController
+    from src.evaluation.agents.orchestrator import EvidenceOrchestrator
+    from src.evaluation.compiler import RequirementIRCompiler
+    from src.evaluation.coverage import CoverageRegistry
+    from src.models import ExtractionResult
+
+    parser = argparse.ArgumentParser(
+        prog="cli.py evaluate",
+        description="AI for Controls - Step 3: Evaluate extracted requirements against evidence",
+    )
+    parser.add_argument(
+        "--policy",
+        nargs="+",
+        help="Path(s) to control policy document(s) (.pdf, .docx, .txt, .md)",
+        default=None,
+    )
+    parser.add_argument(
+        "--requirements-json",
+        help="Path to pre-extracted Stage 1 ExtractionResult JSON",
+        default=None,
+    )
+    parser.add_argument("--entity", default="ENT-001", help="Target entity ID")
+    parser.add_argument("--mode", choices=["M1", "M4"], default="M4")
+    parser.add_argument("--as-of", default="2026-11-28", help="Evaluation date (YYYY-MM-DD)")
+    parser.add_argument("-o", "--output", default=None, help="Optional JSON output path")
+    args = parser.parse_args(argv)
+
+    if not args.policy and not args.requirements_json:
+        parser.error("Provide --policy FILE(s) or --requirements-json JSON.")
+
+    if args.requirements_json:
+        result = ExtractionResult.model_validate_json(
+            Path(args.requirements_json).read_text(encoding="utf-8")
+        )
+    else:
+        pipeline = ControlExtractionPipeline()
+        paths = [Path(p) for p in args.policy]
+        result = pipeline.run_file(paths[0]) if len(paths) == 1 else pipeline.run_files(paths)
+
+    registry = None
+    core_db = Path("bank_core.db")
+    arch_db = Path("bank_archive.db")
+    if core_db.exists() or arch_db.exists():
+        registry = BankDatabaseRegistry(".")
+
+    compiler = RequirementIRCompiler()
+    irs = compiler.compile_all(result.requirements, result.dependencies)
+    orch = EvidenceOrchestrator(
+        db_registry=registry,
+        coverage=CoverageRegistry(),
+        governance=GovernanceController(),
+        mode=args.mode,
+    )
+
+    reports = []
+    for ir in irs:
+        rep = orch.evaluate_requirement(ir, entity_id=args.entity, as_of=args.as_of)
+        reports.append(rep.model_dump(mode="json"))
+
+    payload = json.dumps(
+        {
+            "mode": args.mode,
+            "entity_id": args.entity,
+            "as_of": args.as_of,
+            "num_requirements": len(reports),
+            "results": reports,
+        },
+        indent=2,
+    )
+    if args.output:
+        Path(args.output).write_text(payload, encoding="utf-8")
+        print(f"Step 3 evaluation complete ({len(reports)} requirements). Saved to {args.output}")
+    else:
+        print(payload)
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "evaluate":
+        return _run_evaluate_subcommand(sys.argv[2:])
+
     parser = argparse.ArgumentParser(
         description="AI for Controls - Step 1: Document-Based Control Requirement Extraction"
     )

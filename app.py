@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import streamlit as st
 
+from src.db_connector import BankDatabaseRegistry
+from src.file_connector import FileEvidenceRegistry
 from src.pipeline import ControlExtractionPipeline
 
 st.set_page_config(
@@ -15,6 +19,96 @@ def render_stage1() -> None:
     st.caption(
         "Hierarchical Graph-Based Control Requirement Reconstruction (PDF, DOCX, TXT, Markdown)"
     )
+
+    with st.sidebar:
+        st.header("Connected Databases (Read-Only)")
+        db_reg = BankDatabaseRegistry()
+        statuses = db_reg.inspect_all()
+        for key, status in statuses.items():
+            if status.connected:
+                st.success(f"**{status.db_name}** — {status.table_count} tables")
+            else:
+                st.error(f"**{status.db_name}** — {status.error}")
+        if any(s.connected for s in statuses.values()):
+            sel_db = st.selectbox(
+                "Inspect Database",
+                [k for k, s in statuses.items() if s.connected],
+                key="sidebar_db_select",
+            )
+            sel_status = statuses[sel_db]
+            if sel_status.tables:
+                sel_tbl = st.selectbox(
+                    "Inspect Table",
+                    [f"{t.table_name} ({t.row_count} rows)" for t in sel_status.tables],
+                    key="sidebar_tbl_select",
+                )
+                tbl_name = sel_tbl.split(" (")[0]
+                tbl_info = next(t for t in sel_status.tables if t.table_name == tbl_name)
+                st.caption("Columns: " + ", ".join(f"`{c.name}` ({c.data_type})" for c in tbl_info.columns))
+                if st.checkbox("Preview sample rows", key="sidebar_preview_rows"):
+                    st.dataframe(db_reg.connectors[sel_db].get_sample_rows(tbl_name, limit=5), use_container_width=True)
+
+        st.divider()
+        st.header("Connected Unstructured Sources")
+        if "file_registry" not in st.session_state:
+            st.session_state["file_registry"] = FileEvidenceRegistry()
+        f_reg: FileEvidenceRegistry = st.session_state["file_registry"]
+
+        workspace_root = Path(".").resolve()
+        dir_input = st.text_input(
+            "Directory path (relative to workspace)",
+            value="ai_controls_unstructured_sample_evidence/data_archival",
+            key="unstruct_dir_input",
+        )
+        domain_input = st.text_input("Domain label", value="data_archival", key="unstruct_domain_input")
+        c_reg, c_ref = st.columns(2)
+        if c_reg.button("Register Directory", key="btn_reg_dir"):
+            cand_path = (workspace_root / dir_input).resolve()
+            if not cand_path.is_relative_to(workspace_root) or not cand_path.exists() or not cand_path.is_dir():
+                st.error("Invalid directory path inside workspace.")
+            else:
+                sid = f"src-{len(f_reg.list_sources()) + 1}"
+                try:
+                    summ = f_reg.register_source(sid, cand_path, domain=domain_input or cand_path.name)
+                    st.success(f"Registered {summ.source_name}: {summ.parsed_count}/{summ.total_files_discovered} parsed.")
+                except Exception as e:
+                    st.error(f"Registration failed: {e}")
+        if c_ref.button("Refresh All", key="btn_ref_dirs"):
+            f_reg.refresh_all()
+            st.info("Refreshed all unstructured sources.")
+
+        sources = f_reg.list_sources()
+        if not sources:
+            st.caption("No unstructured source directories registered yet.")
+        else:
+            for s in sources:
+                st.markdown(
+                    f"- **{s.domain}** (`{s.source_name}`): {s.total_files_discovered} files "
+                    f"({s.parsed_count} parsed, {s.failed_count} failed, {s.unsupported_count} unsupported, {s.duplicate_count} dup)"
+                )
+                for err in s.errors:
+                    st.warning(err)
+
+            all_docs = f_reg.list_documents()
+            domains = ["All"] + sorted({d.domain for d in all_docs if d.domain})
+            fmts = ["All"] + sorted({d.file_type for d in all_docs if d.file_type})
+            f_dom = st.selectbox("Filter by Domain", domains, key="unstruct_filter_dom")
+            f_fmt = st.selectbox("Filter by Format", fmts, key="unstruct_filter_fmt")
+            filtered = f_reg.list_documents(domain=f_dom, file_type=f_fmt)
+            if filtered:
+                sel_doc_id = st.selectbox(
+                    "Inspect Document",
+                    [f"{d.document_id} — {d.document_name} [{d.parse_status}]" for d in filtered],
+                    key="unstruct_sel_doc",
+                )
+                doc_id = sel_doc_id.split(" — ")[0]
+                ext_doc = f_reg.get_document(doc_id)
+                if ext_doc:
+                    st.json(ext_doc.metadata.model_dump())
+                    if ext_doc.full_text:
+                        st.text_area("Extracted Text Preview", ext_doc.full_text[:2000], height=150)
+                    if st.checkbox("Show Content Units & Provenance", key="unstruct_show_units"):
+                        st.json([u.model_dump() for u in ext_doc.content_units[:20]])
 
     SUPPORTED_TYPES = ["pdf", "docx", "txt", "md"]
 
@@ -69,7 +163,7 @@ def render_stage1() -> None:
             mime="application/json",
         )
 
-        tab_reqs, tab_deps, tab_frag_rels, tab_tables, tab_meta, tab_tax, tab_gq, tab_review, tab_frags, tab_sections, tab_unresolved = st.tabs(
+        tab_reqs, tab_deps, tab_frag_rels, tab_tables, tab_meta, tab_tax, tab_gq, tab_review, tab_frags, tab_sections, tab_unresolved, tab_eval = st.tabs(
             [
                 f"Reconstructed Requirements ({meta.num_requirements})",
                 f"Requirement Dependencies ({len(result.dependencies)})",
@@ -82,6 +176,7 @@ def render_stage1() -> None:
                 f"All Fragments ({meta.num_fragments})",
                 f"Document Sections ({meta.num_sections})",
                 f"Unresolved Fragments ({meta.num_unresolved_fragments})",
+                "Step 3: Control Evaluation",
             ]
         )
 
@@ -300,6 +395,88 @@ def render_stage1() -> None:
                     f"- **{uf.fragment_id}** (`{uf.primary_attribute.value}`, Page: `{uf.page}`, "
                     f"Section: `{uf.section_number or uf.section_id}`): {uf.text}"
                 )
+
+        with tab_eval:
+            st.subheader("Step 3: Control Evaluation & Explainability")
+            ec1, ec2, ec3 = st.columns(3)
+            eval_mode = ec1.selectbox("Evaluation Mode", ["M4", "M1"], index=0, key="step3_mode")
+            eval_entity = ec2.text_input("Target Entity ID", value="ENT-001", key="step3_entity")
+            eval_as_of = ec3.text_input("As-Of Date (YYYY-MM-DD)", value="2026-11-28", key="step3_as_of")
+
+            if st.button("Run Step 3 Evaluation", type="primary", key="run_step3_btn"):
+                from pathlib import Path as _Path
+                from src.db_connector import BankDatabaseRegistry
+                from src.evaluation.agents.governance import GovernanceController
+                from src.evaluation.agents.orchestrator import EvidenceOrchestrator
+                from src.evaluation.compiler import RequirementIRCompiler
+                from src.evaluation.coverage import CoverageRegistry
+                from src.evaluation.sensitivity import ExtractionSensitivityAnalyzer
+
+                core_p = _Path("bank_core.db")
+                arch_p = _Path("bank_archive.db")
+                db_reg = None
+                if core_p.exists() or arch_p.exists():
+                    db_reg = BankDatabaseRegistry(".")
+
+                compiler = RequirementIRCompiler()
+                irs = compiler.compile_all(result.requirements, result.dependencies)
+                orch = EvidenceOrchestrator(
+                    db_registry=db_reg,
+                    coverage=CoverageRegistry(),
+                    governance=GovernanceController(),
+                    mode=eval_mode,
+                )
+                eval_reports = []
+                for ir in irs:
+                    rep = orch.evaluate_requirement(ir, entity_id=eval_entity, as_of=eval_as_of)
+                    eval_reports.append((ir, rep))
+                st.session_state["step3_reports"] = eval_reports
+
+            step3_reports = st.session_state.get("step3_reports")
+            if step3_reports:
+                verdict_counts = {"PASS": 0, "FAIL": 0, "INCONCLUSIVE": 0, "NON_EVALUABLE": 0}
+                for _, rep in step3_reports:
+                    v_str = rep.result.verdict.value
+                    verdict_counts[v_str] = verdict_counts.get(v_str, 0) + 1
+                mc1, mc2, mc3, mc4 = st.columns(4)
+                mc1.metric("PASS", verdict_counts["PASS"])
+                mc2.metric("FAIL", verdict_counts["FAIL"])
+                mc3.metric("INCONCLUSIVE", verdict_counts["INCONCLUSIVE"])
+                mc4.metric("NON_EVALUABLE", verdict_counts["NON_EVALUABLE"])
+
+                for ir, rep in step3_reports:
+                    res = rep.result
+                    v_val = res.verdict.value
+                    with st.container(border=True):
+                        st.markdown(f"#### {ir.requirement_id} — `{v_val}`")
+                        st.caption(ir.raw_text)
+                        if res.explanation_text:
+                            st.markdown(f"**Summary:** {res.explanation_text}")
+                        if res.aspect_coverage:
+                            st.markdown("**Aspect Coverage**")
+                            st.dataframe(
+                                [
+                                    {
+                                        "Aspect": str(ac.aspect),
+                                        "Status": str(ac.status),
+                                        "Evidence Count": len(ac.supporting_atom_ids) + len(ac.violating_atom_ids),
+                                    }
+                                    for ac in res.aspect_coverage
+                                ],
+                                use_container_width=True,
+                            )
+                        suff = res.faithfulness.sufficiency_passed if res.faithfulness else False
+                        nec = res.faithfulness.necessity_passed if res.faithfulness else False
+                        st.markdown(
+                            f"**Proof Core Atoms:** `{res.minimal_core_atom_ids}` | "
+                            f"**Counterfactual Flip Set:** `{res.counterfactual_flip_set}` | "
+                            f"**Sufficient:** `{suff}` | "
+                            f"**Necessary:** `{nec}`"
+                        )
+                        if res.evidence_requests:
+                            st.warning(f"Missing Evidence / Requests: {'; '.join(res.evidence_requests)}")
+                        if res.sensitivity and res.sensitivity.label == "extraction_sensitive":
+                            st.info(f"Extraction Sensitivity: decisive uncertain fields = {res.sensitivity.decisive_uncertain_fields}")
 
 
 render_stage1()

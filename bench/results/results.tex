@@ -1,0 +1,21 @@
+\begin{table}[t]
+\centering
+\caption{Benchmark results on generated fault-injection cases (split=test).}
+\begin{tabular}{lrrrrr}
+\toprule
+Variant & Acc & Macro-F1 & False-PASS & Inc-P & Ack-Err \\
+\midrule
+M0 & 0.240 & 0.225 & 0.556 & 0.000 & 0.600 \\
+M1 & 1.000 & 1.000 & 0.000 & 1.000 & 0.000 \\
+M2\_gpt4o\_judge & 0.500 & 0.479 & 0.333 & 1.000 & 0.000 \\
+M2\_gemini\_pro\_judge & 0.800 & 0.850 & 0.000 & 1.000 & 0.000 \\
+M3 & 0.200 & 0.233 & 0.889 & 0.000 & 1.000 \\
+M4 & 1.000 & 1.000 & 0.000 & 1.000 & 0.000 \\
+M4\_no\_coverage & 0.900 & 0.908 & 0.000 & 0.857 & 0.000 \\
+M4\_no\_seeking & 1.000 & 1.000 & 0.000 & 1.000 & 0.000 \\
+M5\_no\_critic & 1.000 & 1.000 & 0.000 & 1.000 & 0.000 \\
+M6\_no\_speech\_act\_guard & 0.800 & 0.767 & 0.222 & 1.000 & 1.000 \\
+M7\_no\_aspect\_sufficiency & 0.600 & 0.611 & 0.444 & 1.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
