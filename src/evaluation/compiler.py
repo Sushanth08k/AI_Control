@@ -67,6 +67,7 @@ class RequirementIRCompiler:
                         predicate=pred,
                         comparator=thr.op if thr else None,
                         threshold=thr,
+                        thresholds=norm.thresholds if need.aspect == "DATA" else [],
                         temporal_window=req.dependency or req.retention_start_point,
                         evidence_kind_required="attestation" if need.aspect in ("PROOF", "ATTESTATION") else "observation",
                         aspect=need.aspect,

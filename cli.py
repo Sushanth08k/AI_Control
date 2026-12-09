@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 from pathlib import Path
 
@@ -34,6 +35,12 @@ def _run_evaluate_subcommand(argv: list[str]) -> int:
         default=None,
     )
     parser.add_argument("--entity", default="ENT-001", help="Target entity ID")
+    parser.add_argument(
+        "--evidence",
+        nargs="+",
+        help="Evidence file(s) or directory path(s) to ingest (.pdf, .docx, .txt, .md, .eml, .log, images)",
+        default=None,
+    )
     parser.add_argument("--mode", choices=["M1", "M4"], default="M4")
     parser.add_argument("--as-of", default="2026-11-28", help="Evaluation date (YYYY-MM-DD)")
     parser.add_argument("-o", "--output", default=None, help="Optional JSON output path")
@@ -66,9 +73,34 @@ def _run_evaluate_subcommand(argv: list[str]) -> int:
         mode=args.mode,
     )
 
+    evidence_chunks = []
+    log_lines_by_source = {}
+    source_manifest = []
+    if args.evidence:
+        from src.file_connector import FileEvidenceRegistry
+
+        file_registry = FileEvidenceRegistry()
+        source_ids = []
+        for index, value in enumerate(args.evidence, start=1):
+            evidence_path = Path(value).expanduser().resolve()
+            if not evidence_path.exists():
+                parser.error(f"Evidence path does not exist: {evidence_path}")
+            path_key = hashlib.sha256(str(evidence_path).encode("utf-8")).hexdigest()[:10]
+            source_id = f"cli-{index}-{path_key}"
+            file_registry.register_source(source_id, evidence_path)
+            source_ids.append(source_id)
+        evidence_chunks, log_lines_by_source, source_manifest = file_registry.select_evidence(source_ids)
+
     reports = []
     for ir in irs:
-        rep = orch.evaluate_requirement(ir, entity_id=args.entity, as_of=args.as_of)
+        rep = orch.evaluate_requirement(
+            ir,
+            entity_id=args.entity,
+            doc_chunks=evidence_chunks,
+            log_lines_by_source=log_lines_by_source,
+            source_manifest=source_manifest,
+            as_of=args.as_of,
+        )
         reports.append(rep.model_dump(mode="json"))
 
     payload = json.dumps(

@@ -92,7 +92,7 @@ def eval_m5_no_critic(
     orch.binder = binder
     # Bypass critic rejection by disabling grounding filter on critic
     orig_audit = orch.critic.audit_atoms
-    def _unfiltered(atoms, source_chunks=None):
+    def _unfiltered(atoms, source_chunks=None, requirement_id=None, entity_id=None):
         for a in atoms:
             a.approved_by_critic = True
         return atoms, []

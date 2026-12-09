@@ -14,6 +14,7 @@ class IRAtom(BaseModel):
     predicate: str
     comparator: Optional[str] = None
     threshold: Optional[Threshold] = None
+    thresholds: List[Threshold] = Field(default_factory=list)
     temporal_window: Optional[str] = None
     evidence_kind_required: str = "observation"
     aspect: str = "DATA"

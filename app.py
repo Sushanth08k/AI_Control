@@ -61,6 +61,29 @@ def render_stage1() -> None:
             key="unstruct_dir_input",
         )
         domain_input = st.text_input("Domain label", value="data_archival", key="unstruct_domain_input")
+        role_input = st.selectbox(
+            "Source role",
+            ["Infer from file name/type", "policy", "procedure", "execution", "correspondence", "unknown"],
+            key="unstruct_source_role",
+        )
+        scope_input = st.text_input("Declared source scope (optional)", key="unstruct_source_scope")
+        entities_input = st.text_input(
+            "Applicable entity IDs (comma-separated, optional)",
+            key="unstruct_applicable_entities",
+        )
+        actor_role_input = st.text_input("Declared actor role (optional)", key="unstruct_actor_role")
+        authority_enabled = st.checkbox("Declare source authority level", key="unstruct_authority_enabled")
+        authority_level_input = (
+            st.number_input(
+                "Authority level (0-100)",
+                min_value=0,
+                max_value=100,
+                value=50,
+                key="unstruct_authority_level",
+            )
+            if authority_enabled
+            else None
+        )
         c_reg, c_ref = st.columns(2)
         if c_reg.button("Register Directory", key="btn_reg_dir"):
             cand_path = (workspace_root / dir_input).resolve()
@@ -69,7 +92,21 @@ def render_stage1() -> None:
             else:
                 sid = f"src-{len(f_reg.list_sources()) + 1}"
                 try:
-                    summ = f_reg.register_source(sid, cand_path, domain=domain_input or cand_path.name)
+                    applicable_entities = [
+                        value.strip().upper()
+                        for value in entities_input.split(",")
+                        if value.strip()
+                    ]
+                    summ = f_reg.register_source(
+                        sid,
+                        cand_path,
+                        domain=domain_input or cand_path.name,
+                        source_role=None if role_input == "Infer from file name/type" else role_input,
+                        source_scope=scope_input.strip() or None,
+                        actor_role=actor_role_input.strip() or None,
+                        authority_level=int(authority_level_input) if authority_level_input is not None else None,
+                        applicable_entities=applicable_entities,
+                    )
                     st.success(f"Registered {summ.source_name}: {summ.parsed_count}/{summ.total_files_discovered} parsed.")
                 except Exception as e:
                     st.error(f"Registration failed: {e}")
@@ -402,6 +439,18 @@ def render_stage1() -> None:
             eval_mode = ec1.selectbox("Evaluation Mode", ["M4", "M1"], index=0, key="step3_mode")
             eval_entity = ec2.text_input("Target Entity ID", value="ENT-001", key="step3_entity")
             eval_as_of = ec3.text_input("As-Of Date (YYYY-MM-DD)", value="2026-11-28", key="step3_as_of")
+            available_sources = f_reg.list_sources()
+            source_labels = {
+                f"{source.domain} — {source.source_name} ({source.source_id})": source.source_id
+                for source in available_sources
+            }
+            selected_source_labels = st.multiselect(
+                "Registered evidence sources",
+                options=list(source_labels),
+                default=list(source_labels),
+                key="step3_evidence_sources",
+                help="Only selected, successfully extracted evidence is passed to the Step 3 agents.",
+            )
 
             if st.button("Run Step 3 Evaluation", type="primary", key="run_step3_btn"):
                 from pathlib import Path as _Path
@@ -412,6 +461,9 @@ def render_stage1() -> None:
                 from src.evaluation.coverage import CoverageRegistry
                 from src.evaluation.sensitivity import ExtractionSensitivityAnalyzer
 
+                evidence_chunks, log_lines_by_source, source_manifest = f_reg.select_evidence(
+                    [source_labels[label] for label in selected_source_labels]
+                )
                 core_p = _Path("bank_core.db")
                 arch_p = _Path("bank_archive.db")
                 db_reg = None
@@ -428,12 +480,42 @@ def render_stage1() -> None:
                 )
                 eval_reports = []
                 for ir in irs:
-                    rep = orch.evaluate_requirement(ir, entity_id=eval_entity, as_of=eval_as_of)
+                    rep = orch.evaluate_requirement(
+                        ir,
+                        entity_id=eval_entity,
+                        doc_chunks=evidence_chunks,
+                        log_lines_by_source=log_lines_by_source,
+                        source_manifest=source_manifest,
+                        as_of=eval_as_of,
+                    )
                     eval_reports.append((ir, rep))
                 st.session_state["step3_reports"] = eval_reports
+                st.session_state["step3_source_manifest"] = source_manifest
 
             step3_reports = st.session_state.get("step3_reports")
             if step3_reports:
+                manifest_rows = [
+                    {
+                        "Requirement": ir.requirement_id,
+                        "Source": item.document_name,
+                        "Path": item.source_path,
+                        "Type": item.file_type,
+                        "Role": item.source_role,
+                        "Parse status": item.parse_status,
+                        "Entities observed": ", ".join(item.observed_entities),
+                        "Coverage verified": item.coverage_verified,
+                        "Evaluation status": item.evaluation_status,
+                        "Matched atoms": item.matched_atom_count,
+                        "Rejected atoms": item.rejected_atom_count,
+                        "Rejection reasons": "; ".join(item.rejection_reasons),
+                    }
+                    for ir, rep in step3_reports
+                    for item in rep.source_manifest
+                    if ir.requirement_id in item.requirements_used
+                ]
+                if manifest_rows:
+                    with st.expander("Selected evidence source manifest"):
+                        st.dataframe(manifest_rows, use_container_width=True)
                 verdict_counts = {"PASS": 0, "FAIL": 0, "INCONCLUSIVE": 0, "NON_EVALUABLE": 0}
                 for _, rep in step3_reports:
                     v_str = rep.result.verdict.value
@@ -450,6 +532,11 @@ def render_stage1() -> None:
                     with st.container(border=True):
                         st.markdown(f"#### {ir.requirement_id} — `{v_val}`")
                         st.caption(ir.raw_text)
+                        st.caption(
+                            f"Binding: {rep.binding_status} — {rep.binding_reason or 'no binding reason provided'}"
+                        )
+                        if rep.source_issues:
+                            st.warning("Evidence ingestion issues: " + "; ".join(rep.source_issues))
                         if res.explanation_text:
                             st.markdown(f"**Summary:** {res.explanation_text}")
                         if res.aspect_coverage:

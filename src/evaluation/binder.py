@@ -1,10 +1,14 @@
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+import re
+from typing import Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 from ..db_connector import BankDatabaseRegistry
 from .ir import RequirementIR
+
+
+EntityType = Literal["archival_batch", "transaction", "vulnerability", "account", "other", "unknown"]
 
 
 class ControlBinding(BaseModel):
@@ -13,17 +17,28 @@ class ControlBinding(BaseModel):
     target_tables: List[str] = Field(default_factory=list)
     allowlisted_columns: List[str] = Field(default_factory=list)
     entity_id_column: str = "vulnerability_id"
+    entity_type: EntityType = "unknown"
+    binding_status: Literal["resolved"] = "resolved"
+    binding_reason: str = ""
     time_column: Optional[str] = None
     confidence: float = 1.0
     confirmed_by_human: bool = False
     unusable_tables: List[str] = Field(default_factory=list)
 
 
+class BindingResolution(BaseModel):
+    status: Literal["resolved", "unresolved", "ambiguous"]
+    binding: Optional[ControlBinding] = None
+    entity_type: EntityType = "unknown"
+    reason: str = ""
+
+
 class SchemaBinder:
     """Layer 4: Deterministic binder mapping RequirementIR slots to DB tables/columns and file sources."""
 
     DEFAULT_HINTS: Dict[str, tuple[str, str, List[str], str]] = {
-        "vulnerab": ("bank_core", "db_vulnerabilities", ["vulnerability_id", "severity", "discovered_at", "status", "patched_at", "exception_status", "exception_approved_by", "exception_expires_at", "remediation_verified"], "vulnerability_id"),
+        "vulnerability": ("bank_core", "db_vulnerabilities", ["vulnerability_id", "severity", "discovered_at", "status", "patched_at", "exception_status", "exception_id", "exception_reason", "exception_approved_by", "exception_expires_at", "compensating_control", "remediation_verified"], "vulnerability_id"),
+        "finding": ("bank_core", "db_vulnerabilities", ["vulnerability_id", "severity", "discovered_at", "status", "patched_at", "exception_status", "exception_id", "exception_reason", "exception_approved_by", "exception_expires_at", "compensating_control", "remediation_verified"], "vulnerability_id"),
         "legal hold": ("bank_core", "legal_holds", ["hold_id", "account_id", "reason", "active", "placed_at"], "account_id"),
         "archive": ("bank_archive", "transactions_archive", ["txn_id", "account_id", "txn_date", "row_hash", "archived_at", "archive_run_id"], "txn_id"),
         "retention": ("bank_archive", "transactions_archive", ["txn_id", "account_id", "txn_date", "row_hash", "archived_at", "archive_run_id"], "txn_id"),
@@ -35,28 +50,217 @@ class SchemaBinder:
         self,
         ir: RequirementIR,
         db_registry: Optional[BankDatabaseRegistry] = None,
+        entity_id: Optional[str] = None,
     ) -> Optional[ControlBinding]:
-        text_low = f"{ir.normalized.source_requirement.scope or ''} {ir.normalized.source_requirement.requirement_text}".lower()
+        resolution = self.resolve(ir, db_registry=db_registry, entity_id=entity_id)
+        return resolution.binding
+
+    def resolve(
+        self,
+        ir: RequirementIR,
+        db_registry: Optional[BankDatabaseRegistry] = None,
+        entity_id: Optional[str] = None,
+    ) -> BindingResolution:
+        req = ir.normalized.source_requirement
+        text_low = " ".join(
+            str(v or "")
+            for v in (
+                req.scope,
+                req.object,
+                req.action,
+                req.requirement_text,
+            )
+        ).lower()
+        entity_type = self._entity_type(entity_id)
         unusable: List[str] = []
+
+        if entity_id and entity_type == "other":
+            return BindingResolution(
+                status="unresolved",
+                entity_type=entity_type,
+                reason=f"Entity identifier {entity_id!r} has no supported type mapping.",
+            )
+
+        selected = self._select_hint(text_low, entity_type)
+        if selected is None:
+            return BindingResolution(
+                status="unresolved",
+                entity_type=entity_type,
+                reason="No deterministic table mapping matches the requirement and entity type.",
+            )
+
+        db_key, table_name, columns, default_key, hint_name = selected
+        entity_column = default_key
+        binding_reason = f"Requirement matched '{hint_name}' mapping."
+        if entity_type == "archival_batch":
+            entity_column = "archive_run_id"
+            binding_reason = "ARC batch identifier maps to archive_run_id."
+        elif entity_type == "vulnerability":
+            entity_column = "vulnerability_id"
+            binding_reason = "Vulnerability identifier maps to vulnerability_id; the identifier value is not rewritten."
+        elif entity_type == "transaction":
+            if db_key != "bank_archive" or table_name != "transactions_archive":
+                return BindingResolution(
+                    status="unresolved",
+                    entity_type=entity_type,
+                    reason="Numeric transaction identifier does not match the requirement's selected source.",
+                )
+            entity_column = "txn_id"
+            binding_reason = "Numeric transaction identifier maps to txn_id."
+        elif entity_type == "account":
+            if db_key != "bank_core" or table_name != "legal_holds":
+                return BindingResolution(
+                    status="unresolved",
+                    entity_type=entity_type,
+                    reason="Account identifiers are only bound to an account-scoped legal-hold source.",
+                )
+            entity_column = "account_id"
+            binding_reason = "Account identifier maps to account_id."
+
+        if entity_id and entity_type == "unknown":
+            return BindingResolution(
+                status="unresolved",
+                entity_type=entity_type,
+                reason=f"Entity identifier {entity_id!r} has no supported type mapping.",
+            )
+
+        if entity_type in ("archival_batch", "vulnerability"):
+            expected_table = {
+                "archival_batch": ("bank_archive", "transactions_archive"),
+                "vulnerability": ("bank_core", "db_vulnerabilities"),
+            }[entity_type]
+            if (db_key, table_name) != expected_table:
+                return BindingResolution(
+                    status="unresolved",
+                    entity_type=entity_type,
+                    reason=f"Entity type {entity_type} conflicts with requirement mapping {db_key}.{table_name}.",
+                )
 
         if db_registry is not None:
             statuses = db_registry.inspect_all()
+            status = statuses.get(db_key)
+            if status is None or not status.connected:
+                return BindingResolution(
+                    status="unresolved",
+                    entity_type=entity_type,
+                    reason=f"Database {db_key!r} is unavailable.",
+                )
+            schema = next((t for t in status.tables if t.table_name == table_name), None)
+            if schema is None:
+                return BindingResolution(
+                    status="unresolved",
+                    entity_type=entity_type,
+                    reason=f"Table {table_name!r} is not present in {db_key!r}.",
+                )
+            schema_columns = {c.name: c for c in schema.columns}
+            if entity_column not in schema_columns:
+                return BindingResolution(
+                    status="unresolved",
+                    entity_type=entity_type,
+                    reason=f"Entity key {entity_column!r} is not present in {db_key}.{table_name}.",
+                )
+            missing_columns = [c for c in columns if c not in schema_columns]
+            if missing_columns:
+                return BindingResolution(
+                    status="unresolved",
+                    entity_type=entity_type,
+                    reason=f"Required columns are absent from {db_key}.{table_name}: {missing_columns}.",
+                )
+            if entity_id and not self._value_matches_column(entity_id, schema_columns[entity_column].data_type):
+                return BindingResolution(
+                    status="unresolved",
+                    entity_type=entity_type,
+                    reason=f"Entity value {entity_id!r} is incompatible with {db_key}.{table_name}.{entity_column} ({schema_columns[entity_column].data_type}).",
+                )
+
             arch_st = statuses.get("bank_archive")
             if arch_st and arch_st.connected:
-                for t in arch_st.tables:
-                    if t.table_name == "archive_transactions" and t.row_count == 0:
+                for table in arch_st.tables:
+                    if table.table_name == "archive_transactions" and table.row_count == 0:
                         unusable.append("archive_transactions (0 rows)")
 
-        for kw, (db_key, tbl, cols, pk) in self.DEFAULT_HINTS.items():
-            if kw in text_low:
-                return ControlBinding(
-                    control_id=ir.requirement_id,
-                    db_key=db_key,
-                    target_tables=[tbl],
-                    allowlisted_columns=cols,
-                    entity_id_column=pk,
-                    confidence=0.85,
-                    confirmed_by_human=False,
-                    unusable_tables=unusable,
-                )
-        return None
+        binding = ControlBinding(
+            control_id=ir.requirement_id,
+            db_key=db_key,
+            target_tables=[table_name],
+            allowlisted_columns=columns,
+            entity_id_column=entity_column,
+            entity_type=entity_type,
+            binding_reason=binding_reason,
+            confidence=0.95 if entity_type != "unknown" else 0.75,
+            confirmed_by_human=False,
+            unusable_tables=unusable,
+        )
+        return BindingResolution(
+            status="resolved",
+            binding=binding,
+            entity_type=entity_type,
+            reason=binding_reason,
+        )
+
+    @staticmethod
+    def _entity_type(entity_id: Optional[str]) -> EntityType:
+        if not entity_id:
+            return "unknown"
+        value = entity_id.strip()
+        if re.fullmatch(r"ARC-\d{4}-\d+", value, re.IGNORECASE):
+            return "archival_batch"
+        if re.fullmatch(r"(?:VULN|V)-\d+", value, re.IGNORECASE):
+            return "vulnerability"
+        if re.fullmatch(r"ACC-\d+", value, re.IGNORECASE):
+            return "account"
+        if re.fullmatch(r"\d+", value):
+            return "transaction"
+        return "other"
+
+    def _select_hint(
+        self,
+        text_low: str,
+        entity_type: EntityType,
+    ) -> Optional[tuple[str, str, List[str], str, str]]:
+        if entity_type == "archival_batch":
+            row = self.DEFAULT_HINTS["archive"]
+            return (*row, "archival batch")
+        if entity_type == "vulnerability":
+            row = self.DEFAULT_HINTS["vulnerability"]
+            return (*row, "vulnerability")
+
+        synonym_groups = (
+            ("vulnerability", ("vulnerability", "vulnerabilities", "finding", "findings", "remediation", "patch")),
+            ("legal hold", ("legal hold", "legal-hold", "hold")),
+            ("archive", ("archive", "archival", "disposition", "transfer batch")),
+            ("retention", ("retention", "retain", "retained", "retaining")),
+            ("backup", ("backup", "back-up", "restore")),
+            ("privileged", ("privileged", "superuser", "database user")),
+        )
+        matches: List[tuple[str, str, List[str], str, str]] = []
+        for hint_name, terms in synonym_groups:
+            if any(term in text_low for term in terms):
+                matches.append((*self.DEFAULT_HINTS[hint_name], hint_name))
+        if entity_type == "transaction":
+            matches = [
+                candidate for candidate in matches
+                if candidate[0] == "bank_archive" and candidate[1] == "transactions_archive"
+            ]
+        if len(matches) > 1:
+            unique_targets = {(m[0], m[1], m[3]) for m in matches}
+            if len(unique_targets) > 1:
+                return None
+        return matches[0] if matches else None
+
+    @staticmethod
+    def _value_matches_column(value: str, data_type: str) -> bool:
+        normalized_type = data_type.upper()
+        if "INT" in normalized_type:
+            try:
+                int(value)
+                return True
+            except ValueError:
+                return False
+        if any(kind in normalized_type for kind in ("REAL", "NUMERIC", "DECIMAL")):
+            try:
+                float(value)
+                return True
+            except ValueError:
+                return False
+        return bool(value.strip())

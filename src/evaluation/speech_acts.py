@@ -18,8 +18,10 @@ NON_APPROVAL_RE = re.compile(
 )
 
 CONDITIONAL_RE = re.compile(
-    r"\b(once\s+(?:the\s+)?|subject\s+to\b|provided\s+that\b|if\s+(?:the\s+)?compensating|"
-    r"contingent\s+upon\b|happy\s+for\s+this\s+to\s+go\s+ahead\s+once)\b",
+    r"\b(once\s+(?:the\s+)?|subject\s+to\b|provided\s+(?:that|we)\b|"
+    r"if\s+(?:the\s+)?compensating|only\s+if\b|as\s+long\s+as\b|"
+    r"on\s+condition\b|conditional(?:ly)?\s+(?:upon|on)\b|unless\b|"
+    r"contingent\s+(?:upon|on)\b|happy\s+for\s+this\s+to\s+go\s+ahead\s+once)\b",
     re.IGNORECASE,
 )
 
@@ -42,8 +44,15 @@ APPROVAL_RE = re.compile(
 
 def strip_quoted_replies(text: str) -> str:
     """Keep only the primary (top) message, stripping quoted reply history."""
-    parts = QUOTED_REPLY_SPLIT_RE.split(text, maxsplit=1)
-    top = parts[0] if parts else text
+    boundary = next(
+        (
+            match.start()
+            for match in QUOTED_REPLY_SPLIT_RE.finditer(text)
+            if match.start() > 0 and text[:match.start()].strip()
+        ),
+        None,
+    )
+    top = text[:boundary] if boundary is not None else text
     lines = [ln for ln in top.splitlines() if not ln.lstrip().startswith(">")]
     return "\n".join(lines).strip()
 

@@ -60,6 +60,10 @@ class Threshold(BaseModel):
     value: float
     unit: str
     source_text: str = ""
+    calendar_unit: Optional[str] = None
+    calendar_type: Literal["calendar", "business"] = "calendar"
+    duration_value: Optional[float] = None
+    tier: Optional[str] = None
 
 
 class NormalizedRequirement(BaseModel):
@@ -154,7 +158,18 @@ class RequirementNormalizer:
                 if durs:
                     per_tier[tier.lower()] = durs[0]
                     durations.append(durs[0])
-                    thresholds.append(Threshold(op=">=", value=durs[0].to_days(), unit="days", source_text=val))
+                    thresholds.append(
+                        Threshold(
+                            op=">=",
+                            value=durs[0].to_days(),
+                            unit="days",
+                            source_text=val,
+                            calendar_unit=durs[0].unit,
+                            calendar_type=durs[0].calendar_type,
+                            duration_value=durs[0].value,
+                            tier=tier.lower(),
+                        )
+                    )
             links["retention_periods"] = str(req.retention_periods)
         elif req.retention_period:
             # Handle concatenated "Retention / Online: 12 months; Retention / Archive: 7 years"
@@ -167,11 +182,33 @@ class RequirementNormalizer:
                         if durs:
                             per_tier[tier_key] = durs[0]
                             durations.append(durs[0])
+                            thresholds.append(
+                                Threshold(
+                                    op=">=",
+                                    value=durs[0].to_days(),
+                                    unit="days",
+                                    source_text=v_raw.strip(),
+                                    calendar_unit=durs[0].unit,
+                                    calendar_type=durs[0].calendar_type,
+                                    duration_value=durs[0].value,
+                                    tier=tier_key,
+                                )
+                            )
             else:
                 durs = parse_duration(req.retention_period)
                 durations.extend(durs)
                 for d in durs:
-                    thresholds.append(Threshold(op=">=", value=d.to_days(), unit="days", source_text=req.retention_period))
+                    thresholds.append(
+                        Threshold(
+                            op=">=",
+                            value=d.to_days(),
+                            unit="days",
+                            source_text=req.retention_period,
+                            calendar_unit=d.unit,
+                            calendar_type=d.calendar_type,
+                            duration_value=d.value,
+                        )
+                    )
             links["retention_period"] = req.retention_period
 
         # Deadlines / time_period
@@ -181,7 +218,17 @@ class RequirementNormalizer:
                 durs = parse_duration(val)
                 durations.extend(durs)
                 for d in durs:
-                    thresholds.append(Threshold(op="<=", value=d.to_days(), unit="days", source_text=val))
+                    thresholds.append(
+                        Threshold(
+                            op="<=",
+                            value=d.to_days(),
+                            unit="days",
+                            source_text=val,
+                            calendar_unit=d.unit,
+                            calendar_type=d.calendar_type,
+                            duration_value=d.value,
+                        )
+                    )
                 links[field_name] = val
 
         # Frequency

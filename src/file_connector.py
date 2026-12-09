@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timezone
 from email import policy as email_policy
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import docx
 import pymupdf
@@ -26,10 +26,32 @@ LOG_TS_RE = re.compile(
     r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?|\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})"
 )
 LOG_KV_RE = re.compile(r"\b([a-zA-Z_][a-zA-Z0-9_]*)=([^\s]+)")
+SOURCE_ENTITY_ID_RE = re.compile(
+    r"\b(?:ARC-\d{4}-\d+|VULN-\d+|V-\d+|ACC-\d+|LH-\d+|TKT-\d+)\b",
+    re.IGNORECASE,
+)
 EMAIL_BOUNDARY_RE = re.compile(
-    r"^(?:On\s+.+?wrote:|-----Original Message-----|From:\s+.+?\n(?:Sent|Date):)",
+    r"^(?:On\s+.+?wrote:|-----Original Message-----|"
+    r"From:\s+.+?\n(?:Sent|Date):)",
     re.IGNORECASE | re.MULTILINE,
 )
+
+SourceRole = Literal["policy", "procedure", "execution", "correspondence", "unknown"]
+
+
+def _infer_source_role(path: Path) -> SourceRole:
+    name = path.name.lower()
+    if path.suffix.lower() == ".eml":
+        return "correspondence"
+    if path.suffix.lower() == ".log" or any(
+        marker in name for marker in ("execution", "activity", "scan_report", "audit_report")
+    ):
+        return "execution"
+    if "policy" in name or re.search(r"\bpol(?:icy)?[-_]\d", name):
+        return "policy"
+    if any(marker in name for marker in ("procedure", "runbook", "sop", "checklist")):
+        return "procedure"
+    return "unknown"
 
 
 class ExtractedContentUnit(BaseModel):
@@ -53,6 +75,11 @@ class ExtractedContentUnit(BaseModel):
     extraction_method: str = "direct_parse"
     extraction_confidence: Optional[float] = None
     content_hash: str
+    source_role: SourceRole = "unknown"
+    source_scope: Optional[str] = None
+    actor_role: Optional[str] = None
+    authority_level: Optional[int] = None
+    applicable_entities: List[str] = Field(default_factory=list)
     bbox: Optional[List[int]] = None
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
@@ -71,6 +98,11 @@ class DocumentMetadata(BaseModel):
     parse_status: str = "parsed"  # parsed, partial, failed, skipped, unsupported
     error: Optional[str] = None
     warnings: List[str] = Field(default_factory=list)
+    source_role: SourceRole = "unknown"
+    source_scope: Optional[str] = None
+    actor_role: Optional[str] = None
+    authority_level: Optional[int] = None
+    applicable_entities: List[str] = Field(default_factory=list)
 
 
 class ExtractedDocument(BaseModel):
@@ -94,6 +126,44 @@ class FileSourceSummary(BaseModel):
     errors: List[str] = Field(default_factory=list)
 
 
+class EvidenceSourceManifest(BaseModel):
+    source_id: str
+    source_path: str
+    document_id: str
+    document_name: str
+    file_type: str
+    parse_status: str
+    read_status: Literal["success", "failure", "not_attempted"] = "success"
+    content_hash: str = ""
+    source_role: SourceRole = "unknown"
+    source_scope: Optional[str] = None
+    actor_role: Optional[str] = None
+    authority_level: Optional[int] = None
+    applicable_entities: List[str] = Field(default_factory=list)
+    observed_entities: List[str] = Field(default_factory=list)
+    event_types: List[str] = Field(default_factory=list)
+    observed_time_start: Optional[str] = None
+    observed_time_end: Optional[str] = None
+    extraction_methods: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    coverage_completeness: Literal["complete", "partial", "unknown"] = "unknown"
+    exhaustively_scanned: bool = False
+    coverage_scan_status: Literal["success", "partial", "failed", "not_provided", "unknown"] = "unknown"
+    coverage_verified: bool = False
+    evaluation_status: Literal[
+        "source_not_provided",
+        "parse_failed",
+        "parsed_without_match",
+        "parsed_with_match",
+        "verified_coverage",
+        "not_used",
+    ] = "not_used"
+    requirements_used: List[str] = Field(default_factory=list)
+    matched_atom_count: int = 0
+    rejected_atom_count: int = 0
+    rejection_reasons: List[str] = Field(default_factory=list)
+
+
 class BaseFileEvidenceConnector(BaseEvidenceConnector):
     """Extensible base class for read-only unstructured evidence connectors."""
 
@@ -115,12 +185,22 @@ class FileEvidenceConnector(BaseFileEvidenceConnector):
         root_path: str | Path,
         domain: Optional[str] = None,
         max_file_size_bytes: int = MAX_FILE_SIZE_BYTES,
+        source_role: Optional[SourceRole] = None,
+        source_scope: Optional[str] = None,
+        actor_role: Optional[str] = None,
+        authority_level: Optional[int] = None,
+        applicable_entities: Optional[List[str]] = None,
     ) -> None:
         self.source_id = source_id
         self.root_path = Path(root_path).resolve()
         self.source_name = self.root_path.name
         self.domain = domain or self.root_path.name
         self.max_file_size_bytes = max_file_size_bytes
+        self.source_role = source_role
+        self.source_scope = source_scope
+        self.actor_role = actor_role
+        self.authority_level = authority_level
+        self.applicable_entities = [entity.strip().upper() for entity in (applicable_entities or [])]
 
     def discover_and_extract(self) -> Tuple[FileSourceSummary, List[ExtractedDocument]]:
         if not self.root_path.exists():
@@ -237,8 +317,24 @@ class FileEvidenceConnector(BaseFileEvidenceConnector):
                 doc_id=doc_id,
                 content_hash=content_hash,
             )
+            source_role = self.source_role or _infer_source_role(fpath)
+            for unit in units:
+                unit.source_role = source_role
+                unit.source_scope = self.source_scope
+                unit.actor_role = self.actor_role
+                unit.authority_level = self.authority_level
+                unit.applicable_entities = list(self.applicable_entities)
+                unit.metadata.update(
+                    {
+                        "source_role": source_role,
+                        "source_scope": self.source_scope,
+                        "actor_role": self.actor_role,
+                        "authority_level": self.authority_level,
+                        "applicable_entities": list(self.applicable_entities),
+                    }
+                )
             full_text = "\n".join(u.extracted_text for u in units if u.extracted_text)
-            status = "partial" if warnings and not units else "parsed"
+            status = "partial" if warnings else "parsed"
             return ExtractedDocument(
                 metadata=DocumentMetadata(
                     document_id=doc_id,
@@ -253,6 +349,11 @@ class FileEvidenceConnector(BaseFileEvidenceConnector):
                     duplicate_of=dup_of,
                     parse_status=status,
                     warnings=warnings,
+                    source_role=source_role,
+                    source_scope=self.source_scope,
+                    actor_role=self.actor_role,
+                    authority_level=self.authority_level,
+                    applicable_entities=list(self.applicable_entities),
                 ),
                 content_units=units,
                 full_text=full_text,
@@ -499,16 +600,25 @@ class FileEvidenceConnector(BaseFileEvidenceConnector):
             body_parts.append(msg.get_content() if hasattr(msg, "get_content") else str(msg.get_payload()))
 
         full_body = "\n".join(str(b) for b in body_parts if b).strip()
-        segments = EMAIL_BOUNDARY_RE.split(full_body) if full_body else []
-        boundaries = EMAIL_BOUNDARY_RE.findall(full_body) if full_body else []
+        segments: List[str] = []
+        if full_body:
+            start = 0
+            for boundary in EMAIL_BOUNDARY_RE.finditer(full_body):
+                if boundary.start() == 0:
+                    continue
+                segment = full_body[start:boundary.start()].strip()
+                if segment:
+                    segments.append(segment)
+                start = boundary.start()
+            remainder = full_body[start:].strip()
+            if remainder:
+                segments.append(remainder)
 
         units: List[ExtractedContentUnit] = []
         for idx, seg in enumerate(segments):
             txt = seg.strip()
             if not txt:
                 continue
-            if idx > 0 and idx - 1 < len(boundaries):
-                txt = f"{boundaries[idx - 1].strip()}\n{txt}"
             units.append(
                 ExtractedContentUnit(
                     document_id=doc_id,
@@ -634,14 +744,29 @@ class FileEvidenceRegistry:
         self._connectors: Dict[str, FileEvidenceConnector] = {}
         self._summaries: Dict[str, FileSourceSummary] = {}
         self._documents: Dict[str, ExtractedDocument] = {}
+        self._source_document_ids: Dict[str, List[str]] = {}
 
     def register_source(
         self,
         source_id: str,
         root_path: str | Path,
         domain: Optional[str] = None,
+        source_role: Optional[SourceRole] = None,
+        source_scope: Optional[str] = None,
+        actor_role: Optional[str] = None,
+        authority_level: Optional[int] = None,
+        applicable_entities: Optional[List[str]] = None,
     ) -> FileSourceSummary:
-        connector = FileEvidenceConnector(source_id=source_id, root_path=root_path, domain=domain)
+        connector = FileEvidenceConnector(
+            source_id=source_id,
+            root_path=root_path,
+            domain=domain,
+            source_role=source_role,
+            source_scope=source_scope,
+            actor_role=actor_role,
+            authority_level=authority_level,
+            applicable_entities=applicable_entities,
+        )
         self._connectors[source_id] = connector
         return self.inspect_source(source_id)
 
@@ -649,8 +774,11 @@ class FileEvidenceRegistry:
         connector = self._connectors[source_id]
         summary, docs = connector.discover_and_extract()
         self._summaries[source_id] = summary
+        for document_id in self._source_document_ids.get(source_id, []):
+            self._documents.pop(document_id, None)
         for d in docs:
             self._documents[d.metadata.document_id] = d
+        self._source_document_ids[source_id] = [d.metadata.document_id for d in docs]
         return summary
 
     def refresh_all(self) -> Dict[str, FileSourceSummary]:
@@ -676,6 +804,84 @@ class FileEvidenceRegistry:
 
     def get_document(self, document_id: str) -> Optional[ExtractedDocument]:
         return self._documents.get(document_id)
+
+    def select_evidence(
+        self,
+        source_ids: Optional[List[str]] = None,
+    ) -> Tuple[List[ExtractedContentUnit], Dict[str, List[str]], List[EvidenceSourceManifest]]:
+        selected = source_ids if source_ids is not None else list(self._source_document_ids)
+        unknown_sources = [source_id for source_id in selected if source_id not in self._source_document_ids]
+        if unknown_sources:
+            raise KeyError(f"Unknown evidence source ID(s): {unknown_sources}")
+        chunks: List[ExtractedContentUnit] = []
+        logs: Dict[str, List[str]] = {}
+        manifest: List[EvidenceSourceManifest] = []
+        for source_id in selected:
+            for document_id in self._source_document_ids.get(source_id, []):
+                document = self._documents.get(document_id)
+                if document is None:
+                    continue
+                metadata = document.metadata
+                units = document.content_units
+                if metadata.parse_status in ("parsed", "partial"):
+                    if metadata.file_type == "log":
+                        logs[metadata.document_id] = [unit.extracted_text for unit in units]
+                    else:
+                        chunks.extend(units)
+
+                timestamps = [
+                    str(unit.metadata["timestamp"])
+                    for unit in units
+                    if unit.metadata.get("timestamp")
+                ]
+                event_types = sorted(
+                    {
+                        str(key)
+                        for unit in units
+                        for key in unit.metadata.get("kv_fields", {})
+                    }
+                )
+                observed_entities = sorted(
+                    {
+                        match.group(0).upper()
+                        for unit in units
+                        for match in SOURCE_ENTITY_ID_RE.finditer(unit.extracted_text)
+                    }
+                )
+                manifest.append(
+                    EvidenceSourceManifest(
+                        source_id=metadata.document_id,
+                        source_path=metadata.source_path,
+                        document_id=metadata.document_id,
+                        document_name=metadata.document_name,
+                        file_type=metadata.file_type,
+                        parse_status=metadata.parse_status,
+                        read_status=(
+                            "success"
+                            if metadata.parse_status in ("parsed", "partial")
+                            else ("failure" if metadata.parse_status == "failed" else "not_attempted")
+                        ),
+                        content_hash=metadata.content_hash,
+                        source_role=metadata.source_role,
+                        source_scope=metadata.source_scope,
+                        actor_role=metadata.actor_role,
+                        authority_level=metadata.authority_level,
+                        applicable_entities=metadata.applicable_entities,
+                        observed_entities=observed_entities,
+                        event_types=event_types,
+                        observed_time_start=min(timestamps) if timestamps else None,
+                        observed_time_end=max(timestamps) if timestamps else None,
+                        extraction_methods=sorted({unit.extraction_method for unit in units}),
+                        warnings=list(metadata.warnings),
+                        coverage_scan_status=(
+                            "success"
+                            if metadata.parse_status == "parsed"
+                            else ("partial" if metadata.parse_status == "partial" else "failed")
+                        ),
+                        coverage_verified=False,
+                    )
+                )
+        return chunks, logs, manifest
 
 
 class UnifiedEvidenceSourceRegistry:

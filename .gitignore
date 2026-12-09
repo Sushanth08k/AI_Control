@@ -76,3 +76,5 @@ bench/results/_*/
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+.freebuff
