@@ -58,6 +58,7 @@ class EvidenceProvenance(BaseModel):
     extraction_method: Optional[str] = None
     validation_status: Optional[str] = None
     rejection_reason: Optional[str] = None
+    semantic_interpretation: Optional[Dict[str, Any]] = None
     timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 

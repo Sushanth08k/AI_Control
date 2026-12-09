@@ -535,8 +535,24 @@ def render_stage1() -> None:
                         st.caption(
                             f"Binding: {rep.binding_status} — {rep.binding_reason or 'no binding reason provided'}"
                         )
+                        st.caption(
+                            f"Mode/provider: {rep.mode}/{rep.configured_provider} → {rep.provider} · "
+                            f"Model: {rep.model_name} "
+                            f"({rep.model_status}) · API calls: {rep.actual_api_calls} · "
+                            f"Cache hits: {rep.cache_hits} · Retries: {rep.retry_attempts} · "
+                            f"Failures: {rep.api_failures} · Tokens: {rep.input_tokens}/"
+                            f"{rep.output_tokens} in/out · Latency: {rep.latency_ms:.1f} ms"
+                        )
                         if rep.source_issues:
                             st.warning("Evidence ingestion issues: " + "; ".join(rep.source_issues))
+                        if rep.cross_source_interpretations:
+                            with st.expander("Cross-source interpretation (diagnostic only)"):
+                                st.json(
+                                    [
+                                        interpretation.model_dump(mode="json")
+                                        for interpretation in rep.cross_source_interpretations
+                                    ]
+                                )
                         if res.explanation_text:
                             st.markdown(f"**Summary:** {res.explanation_text}")
                         if res.aspect_coverage:

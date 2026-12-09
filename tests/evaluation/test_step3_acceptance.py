@@ -8,7 +8,6 @@ from src.db_connector import BankDatabaseRegistry
 from src.evaluation.agents.critic import EvidenceCritic
 from src.evaluation.agents.document_agent import DocumentEvidenceAgent
 from src.evaluation.agents.governance import EvidenceTask, GovernanceController
-from src.evaluation.agents.llm_client import CachedLLMClient, default_agent_backend
 from src.evaluation.agents.narrator import ProofNarrator
 from src.evaluation.agents.orchestrator import EvidenceOrchestrator
 from src.evaluation.agents.sql_agent import SQLEvidenceAgent
@@ -267,7 +266,7 @@ def test_speech_acts_on_partner_emails_and_paraphrases():
             assert act != SpeechAct.APPROVAL
 
 
-def test_sql_safety_contract_crosscheck_grounding_injection_narrator_and_audit(tmp_path: Path):
+def test_sql_safety_contract_crosscheck_grounding_injection_narrator_and_audit():
     reg = BankDatabaseRegistry()
     gov = GovernanceController()
     sql_agent = SQLEvidenceAgent(reg.connectors["bank_core"], gov)
@@ -309,17 +308,15 @@ def test_sql_safety_contract_crosscheck_grounding_injection_narrator_and_audit(t
     assert approved == []
     assert creps[0].injection_detected is True
 
-    # 5. Offline LLM cache replay + Narrator fact check
-    llm = CachedLLMClient(cache_dir=tmp_path / "cache", backend_fn=lambda p: "Verdict is PASS on 2099-99-99 with 999 violations.")
-    narrator = ProofNarrator(gov, llm_client=llm)
+    # 5. Deterministic narrator does not generate unsupported facts
+    narrator = ProofNarrator(gov)
     from src.evaluation.evaluator import EvaluationResult
     ev_res = EvaluationResult(
         requirement_id="REQ-1", entity_id="V-1001", verdict=Verdict.FAIL, as_of="2026-11-28",
         explanation_text="Verdict for REQ-1 (V-1001) as of 2026-11-28: FAIL.",
     )
     narrated = narrator.narrate(ev_res)
-    # Hallucinated 2099-99-99 and 999 must trigger template fallback!
-    assert "2099-99-99" not in narrated
+    assert narrated == ev_res.explanation_text
     assert "FAIL" in narrated
     assert len(gov.audit_log) >= 2
 
@@ -368,10 +365,6 @@ def test_entity_binding_empty_sql_and_verified_coverage(tmp_path: Path):
     m4 = EvidenceOrchestrator(
         db_registry=registry,
         mode="M4",
-        llm_client=CachedLLMClient(
-            cache_dir=tmp_path / "m4-cache",
-            backend_fn=default_agent_backend,
-        ),
     ).evaluate_requirement(ir, "ARC-2026-041", as_of="2026-12-01")
     assert m1.result.verdict == m4.result.verdict == Verdict.INCONCLUSIVE
     assert m1.binding_status == m4.binding_status == "resolved"

@@ -4,7 +4,7 @@ import hashlib
 import re
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Dict, List, Set
 from pydantic import BaseModel, Field
 
 from ..evidence import EvidenceAtom
@@ -77,6 +77,8 @@ class GovernanceController:
         self.tool_allowlist: Dict[str, Set[str]] = {
             "sql_agent": {"sqlite_ro_query", "llm_sql_gen"},
             "document_agent": {"hybrid_retrieve", "speech_act_classify"},
+            "schema_binder": {"schema_binding_suggestion"},
+            "cross_source_interpreter": {"interpret_evidence_relationships"},
             "log_agent": {"log_kv_parse"},
             "critic": {"grounding_check", "injection_scan"},
             "narrator": {"narrate_proof"},

@@ -29,6 +29,7 @@ class ControlBinding(BaseModel):
 class BindingResolution(BaseModel):
     status: Literal["resolved", "unresolved", "ambiguous"]
     binding: Optional[ControlBinding] = None
+    candidates: List[ControlBinding] = Field(default_factory=list)
     entity_type: EntityType = "unknown"
     reason: str = ""
 
@@ -83,10 +84,34 @@ class SchemaBinder:
 
         selected = self._select_hint(text_low, entity_type)
         if selected is None:
+            candidate_hints = self._matching_hints(text_low, entity_type)
+            candidates: List[ControlBinding] = []
+            seen_candidates = set()
+            for db_key, table_name, columns, default_key, hint_name in candidate_hints:
+                candidate_key = (db_key, table_name, default_key)
+                if candidate_key in seen_candidates:
+                    continue
+                seen_candidates.add(candidate_key)
+                candidates.append(ControlBinding(
+                    control_id=ir.requirement_id,
+                    db_key=db_key,
+                    target_tables=[table_name],
+                    allowlisted_columns=columns,
+                    entity_id_column=default_key,
+                    entity_type=entity_type,
+                    binding_reason=f"Candidate '{hint_name}' mapping.",
+                    confidence=0.5,
+                ))
+            ambiguous = len({(c.db_key, c.target_tables[0], c.entity_id_column) for c in candidates}) > 1
             return BindingResolution(
-                status="unresolved",
+                status="ambiguous" if ambiguous else "unresolved",
+                candidates=candidates if ambiguous else [],
                 entity_type=entity_type,
-                reason="No deterministic table mapping matches the requirement and entity type.",
+                reason=(
+                    "Multiple deterministic table mappings match the requirement."
+                    if ambiguous
+                    else "No deterministic table mapping matches the requirement and entity type."
+                ),
             )
 
         db_key, table_name, columns, default_key, hint_name = selected
@@ -198,6 +223,47 @@ class SchemaBinder:
             reason=binding_reason,
         )
 
+    def validate_suggested_binding(
+        self,
+        suggestion,
+        candidates: List[ControlBinding],
+        db_registry: Optional[BankDatabaseRegistry],
+        entity_id: Optional[str],
+    ) -> Optional[ControlBinding]:
+        matches = [
+            candidate
+            for candidate in candidates
+            if candidate.db_key == suggestion.db_key
+            and candidate.target_tables == [suggestion.table_name]
+            and candidate.entity_id_column == suggestion.entity_id_column
+        ]
+        if len(matches) != 1 or db_registry is None:
+            return None
+
+        binding = matches[0]
+        status = db_registry.inspect_all().get(binding.db_key)
+        if status is None or not status.connected:
+            return None
+        table = next((item for item in status.tables if item.table_name == binding.target_tables[0]), None)
+        if table is None:
+            return None
+        schema_columns = {column.name: column for column in table.columns}
+        if binding.entity_id_column not in schema_columns:
+            return None
+        if any(column not in schema_columns for column in binding.allowlisted_columns):
+            return None
+        if entity_id and not self._value_matches_column(
+            entity_id,
+            schema_columns[binding.entity_id_column].data_type,
+        ):
+            return None
+        return binding.model_copy(
+            update={
+                "binding_reason": f"Gemini selected validated candidate: {suggestion.rationale}",
+                "confidence": suggestion.confidence,
+            }
+        )
+
     @staticmethod
     def _entity_type(entity_id: Optional[str]) -> EntityType:
         if not entity_id:
@@ -218,12 +284,24 @@ class SchemaBinder:
         text_low: str,
         entity_type: EntityType,
     ) -> Optional[tuple[str, str, List[str], str, str]]:
+        matches = self._matching_hints(text_low, entity_type)
+        if len(matches) > 1:
+            unique_targets = {(m[0], m[1], m[3]) for m in matches}
+            if len(unique_targets) > 1:
+                return None
+        return matches[0] if matches else None
+
+    def _matching_hints(
+        self,
+        text_low: str,
+        entity_type: EntityType,
+    ) -> List[tuple[str, str, List[str], str, str]]:
         if entity_type == "archival_batch":
             row = self.DEFAULT_HINTS["archive"]
-            return (*row, "archival batch")
+            return [(*row, "archival batch")]
         if entity_type == "vulnerability":
             row = self.DEFAULT_HINTS["vulnerability"]
-            return (*row, "vulnerability")
+            return [(*row, "vulnerability")]
 
         synonym_groups = (
             ("vulnerability", ("vulnerability", "vulnerabilities", "finding", "findings", "remediation", "patch")),
@@ -242,11 +320,12 @@ class SchemaBinder:
                 candidate for candidate in matches
                 if candidate[0] == "bank_archive" and candidate[1] == "transactions_archive"
             ]
-        if len(matches) > 1:
-            unique_targets = {(m[0], m[1], m[3]) for m in matches}
-            if len(unique_targets) > 1:
-                return None
-        return matches[0] if matches else None
+        if entity_type == "account":
+            matches = [
+                candidate for candidate in matches
+                if candidate[0] == "bank_core" and candidate[1] == "legal_holds"
+            ]
+        return matches
 
     @staticmethod
     def _value_matches_column(value: str, data_type: str) -> bool:

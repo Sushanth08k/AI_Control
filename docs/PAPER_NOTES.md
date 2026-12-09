@@ -1,5 +1,7 @@
 # Research Paper Notes & Measured Experimental Results
 
+> Historical benchmark note: Sections documenting `m4-offline-replay` describe the earlier offline implementation and its recorded results. They are not measurements of the current Gemini-backed M4 path; consult `docs/EVALUATION_DESIGN.md` for current runtime behavior. The optional live Gemini smoke test has not been run as part of these historical experiments.
+
 ## 1. Data Provenance Separation
 - **Partner-Provided Test Data** (`partner_provided_test_data`): 14 synthetic files in `ai_controls_unstructured_sample_evidence/` + `bank_core.db` (15 tables) + `bank_archive.db` (2 tables). Evaluated separately from generated cases (`bench/results/partner_results.json`).
 - **Generated Fault-Injection Benchmark** (`generated_fault_injection`): 100 `dev` cases + 100 `test` cases (`seed=42`, `10` cases per fault type per split), with **disjoint template families** (`DEV_TEMPLATES = {dev_tpl_alpha, dev_tpl_beta}` vs `TEST_TEMPLATES = {test_tpl_gamma, test_tpl_delta}`, manifest hash `32a2641d13afc1eb`).

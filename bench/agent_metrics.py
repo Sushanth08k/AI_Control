@@ -80,7 +80,7 @@ def compute_agent_layer_metrics(split: str = "test", seed: int = 42, cases_per_f
         binding = binder.bind(ir, db_registry=db_reg)
         if binding is not None:
             conn = db_reg.connectors[binding.db_key]
-            sql_agent = SQLEvidenceAgent(conn, GovernanceController(), llm_client=orch.llm_client)
+            sql_agent = SQLEvidenceAgent(conn, GovernanceController())
             gold_sql, gold_params = sql_agent.build_deterministic_sql(binding, c.entity_id)
             gold_rows = conn.query_readonly(gold_sql, gold_params)
             task = EvidenceTask(

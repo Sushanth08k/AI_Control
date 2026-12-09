@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
-import re
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Generic, Literal, Optional, TypeVar
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .governance import sha256_text
 
@@ -18,6 +16,8 @@ ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 class DocumentInterpretation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     requirement_id: str
     source_id: str
     source_entity_id: Optional[str] = None
@@ -43,6 +43,8 @@ class DocumentInterpretation(BaseModel):
 
 
 class CrossSourceInterpretation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     evidence_ids: list[str]
     relationship: Literal["supports", "contradicts", "contextualizes", "unrelated", "unclear"]
     contradiction_detected: bool
@@ -52,6 +54,8 @@ class CrossSourceInterpretation(BaseModel):
 
 
 class SchemaBindingSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     db_key: str
     table_name: str
     entity_id_column: str
@@ -60,6 +64,8 @@ class SchemaBindingSuggestion(BaseModel):
 
 
 class ConnectionCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     ok: bool
 
 
@@ -73,6 +79,7 @@ class GeminiUsageStats(BaseModel):
     provider: str = "google_gemini"
     model_name: str
     actual_api_calls: int = 0
+    valid_responses: int = 0
     cache_hits: int = 0
     retry_attempts: int = 0
     api_failures: int = 0
@@ -103,7 +110,7 @@ class GeminiLLMClient:
         *,
         api_key: Optional[str] = None,
         model_name: Optional[str] = None,
-        cache_dir: str | Path = "data/llm_cache/gemini",
+        cache_dir: str | Path | None = None,
         cache_enabled: bool = True,
         timeout_seconds: float = 30.0,
         max_attempts: int = 3,
@@ -113,8 +120,20 @@ class GeminiLLMClient:
         sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self._api_key = api_key if api_key is not None else os.getenv("GEMINI_API_KEY")
-        self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
-        self.cache_dir = Path(cache_dir)
+        if self._api_key is not None:
+            self._api_key = self._api_key.strip()
+        configured_model = model_name or os.getenv("GEMINI_MODEL") or "gemini-3.8-flash"
+        self.model_name = configured_model.strip() or "gemini-3.8-flash"
+        if cache_dir is None:
+            local_app_data = os.getenv("LOCALAPPDATA")
+            cache_root = (
+                Path(local_app_data) / "AI_Control" / "llm_cache" / "gemini"
+                if local_app_data
+                else Path.home() / ".cache" / "ai_control" / "gemini"
+            )
+            self.cache_dir = cache_root
+        else:
+            self.cache_dir = Path(cache_dir)
         self.cache_enabled = cache_enabled
         self.timeout_seconds = timeout_seconds
         self.max_attempts = max(1, max_attempts)
@@ -142,6 +161,19 @@ class GeminiLLMClient:
             use_cache=False,
         )
         return result.data.ok
+
+    def interpret_document(self, prompt: str) -> StructuredLLMResult[DocumentInterpretation]:
+        return self.generate_structured(prompt, DocumentInterpretation)
+
+    def interpret_cross_source(
+        self, prompt: str
+    ) -> StructuredLLMResult[CrossSourceInterpretation]:
+        return self.generate_structured(prompt, CrossSourceInterpretation)
+
+    def suggest_schema_binding(
+        self, prompt: str
+    ) -> StructuredLLMResult[SchemaBindingSuggestion]:
+        return self.generate_structured(prompt, SchemaBindingSuggestion)
 
     def generate_structured(
         self,
@@ -218,6 +250,8 @@ class GeminiLLMClient:
                         self._stats.retry_attempts += 1
                     self._sleep(self._retry_delay(attempt, exc))
                     continue
+                with self._stats_lock:
+                    self._stats.latency_ms += request_latency_ms
                 self._record_failure()
                 raise GeminiOperationError(
                     self._error_code(exc),
@@ -242,6 +276,8 @@ class GeminiLLMClient:
                 "invalid_structured_response",
                 "Gemini returned invalid JSON or a response that violated the required schema.",
             ) from None
+        with self._stats_lock:
+            self._stats.valid_responses += 1
 
         if self.cache_enabled and use_cache:
             self._write_cache(
