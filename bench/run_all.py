@@ -222,12 +222,12 @@ def run_benchmark(
         preds_by_variant["M1"].append(res_m1.result.verdict)
         _accum("M1", res_m1)
 
-        # M2 (two strong LLM judge models via offline replay cache)
+        # M2 (two real Gemini judge models; falls back to INCONCLUSIVE if offline/unconfigured)
         preds_by_variant["M2_gpt4o_judge"].append(
-            eval_m2_llm_judge(case, "m2-gpt4o-judge-replay", "gpt4o")
+            eval_m2_llm_judge(case, "gemini-2.5-flash")[0]
         )
         preds_by_variant["M2_gemini_pro_judge"].append(
-            eval_m2_llm_judge(case, "m2-gemini-pro-judge-replay", "gemini_pro")
+            eval_m2_llm_judge(case, "gemini-2.5-flash-lite")[0]
         )
 
         # M3

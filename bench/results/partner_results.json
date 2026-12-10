@@ -18,7 +18,7 @@
       "M1_doc_retrievals": 3,
       "M4_verdict": "FAIL",
       "M4_matches_gold": true,
-      "M4_llm_calls": 7,
+      "M4_llm_calls": 21,
       "M4_sql_queries": 1,
       "M4_doc_retrievals": 3
     },
@@ -36,7 +36,7 @@
       "M1_doc_retrievals": 3,
       "M4_verdict": "FAIL",
       "M4_matches_gold": false,
-      "M4_llm_calls": 7,
+      "M4_llm_calls": 21,
       "M4_sql_queries": 1,
       "M4_doc_retrievals": 3
     },
@@ -54,7 +54,7 @@
       "M1_doc_retrievals": 3,
       "M4_verdict": "FAIL",
       "M4_matches_gold": false,
-      "M4_llm_calls": 7,
+      "M4_llm_calls": 21,
       "M4_sql_queries": 1,
       "M4_doc_retrievals": 3
     },
@@ -72,9 +72,9 @@
       "M1_doc_retrievals": 2,
       "M4_verdict": "INCONCLUSIVE",
       "M4_matches_gold": true,
-      "M4_llm_calls": 10,
+      "M4_llm_calls": 54,
       "M4_sql_queries": 4,
-      "M4_doc_retrievals": 2
+      "M4_doc_retrievals": 4
     }
   ]
 }

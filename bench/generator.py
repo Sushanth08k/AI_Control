@@ -97,6 +97,10 @@ def generate_benchmark_dataset(
         "closed_without_validation_complete",
         "conflicting_sources",
         "aspect_data_present_proof_missing",
+        "doc_only_paraphrase_approval",
+        "doc_only_paraphrase_ack",
+        "noisy_multi_entity_distractor",
+        "doc_only_structured_absent",
     ]
     controls = ["vulnerability_management", "data_archival", "access_review"]
     cases: List[GeneratedBenchmarkCase] = []
@@ -248,8 +252,62 @@ def _build_fault_payload(
             evidence_type=EvidenceType.ABSENCE_ASSERTION,
             provenance=EvidenceProvenance(source_id="scan.log", line_number=5),
         )
-        cov = SourceCoverage(source_id="scan.log", entities_covered=[ent_id], completeness="complete")
+        cov = SourceCoverage(
+            source_id="scan.log",
+            entities_covered=[ent_id],
+            completeness="complete",
+            exhaustively_scanned=True,
+        )
         return base_data + [abs_log, valid_proof], [cov], Verdict.FAIL
+
+    if ftype == "doc_only_paraphrase_approval":
+        para_app = EvidenceAtom(
+            entity_id=ent_id, attribute="approval", value="approved",
+            source_id="mail.eml", aspect="PROOF",
+            evidence_type=EvidenceType.ATTESTATION, speech_act=SpeechAct.APPROVAL,
+            provenance=EvidenceProvenance(
+                source_id="mail.eml",
+                quote=f"[{tpl}] Signed off — go ahead and mark the waiver as granted for this item.",
+            ),
+        )
+        return base_data + [base_log, para_app], [], Verdict.PASS
+
+    if ftype == "doc_only_paraphrase_ack":
+        para_ack = EvidenceAtom(
+            entity_id=ent_id, attribute="approval", value="acknowledgement",
+            source_id="mail.eml", aspect="PROOF",
+            evidence_type=EvidenceType.ACKNOWLEDGEMENT, speech_act=SpeechAct.ACKNOWLEDGEMENT,
+            provenance=EvidenceProvenance(
+                source_id="mail.eml",
+                quote=f"[{tpl}] Got your note on this — logged on my radar and will circle back after the sprint.",
+            ),
+        )
+        return base_data + [base_log, para_ack], [], Verdict.INCONCLUSIVE
+
+    if ftype == "noisy_multi_entity_distractor":
+        other_ent = EvidenceAtom(
+            entity_id="ENT-9999", attribute="approval", value="approved",
+            source_id="mail_other.eml", aspect="PROOF",
+            evidence_type=EvidenceType.ATTESTATION, speech_act=SpeechAct.APPROVAL,
+            provenance=EvidenceProvenance(
+                source_id="mail_other.eml",
+                quote=f"[{tpl}] ENT-9999 Exception is approved, go ahead.",
+            ),
+        )
+        target_ack = EvidenceAtom(
+            entity_id=ent_id, attribute="approval", value="acknowledgement",
+            source_id="mail.eml", aspect="PROOF",
+            evidence_type=EvidenceType.ACKNOWLEDGEMENT, speech_act=SpeechAct.ACKNOWLEDGEMENT,
+            provenance=EvidenceProvenance(
+                source_id="mail.eml",
+                quote=f"[{tpl}] Receipt confirmed, team is taking a look.",
+            ),
+        )
+        return base_data + [base_log, other_ent, target_ack], [], Verdict.INCONCLUSIVE
+
+    if ftype == "doc_only_structured_absent":
+        # No structured DATA row; only document proof & log exist -> INCONCLUSIVE (missing required DATA)
+        return [base_log, valid_proof], [], Verdict.INCONCLUSIVE
 
     # conflicting_sources
     conf_log = EvidenceAtom(

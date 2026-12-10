@@ -7,7 +7,7 @@ from typing import Dict, List
 
 from bench.generator import GeneratedBenchmarkCase
 from src.db_connector import BankDatabaseRegistry
-from src.evaluation.binder import ControlBinding, SchemaBinder
+from src.evaluation.binder import BindingResolution, ControlBinding, SchemaBinder
 from src.evaluation.ir import RequirementIR
 from src.file_connector import ExtractedContentUnit
 
@@ -15,17 +15,33 @@ from src.file_connector import ExtractedContentUnit
 class BenchmarkSchemaBinder(SchemaBinder):
     """SchemaBinder for materialized benchmark DBs including status/discovered_at/exception_expires_at."""
 
-    def bind(
+    def resolve(
         self,
         ir: RequirementIR,
         db_registry: BankDatabaseRegistry | None = None,
-    ) -> ControlBinding | None:
-        b = super().bind(ir, db_registry=db_registry)
-        if b is not None:
-            for col in ("discovered_at", "status", "exception_expires_at"):
-                if col not in b.allowlisted_columns:
-                    b.allowlisted_columns.append(col)
-        return b
+        entity_id: str | None = None,
+    ) -> BindingResolution:
+        req = ir.normalized.source_requirement
+        text_low = " ".join(str(v or "") for v in (req.scope, req.object, req.action, req.requirement_text)).lower()
+        selected = self._select_hint(text_low, "unknown")
+        if selected is None:
+            return super().resolve(ir, db_registry=db_registry, entity_id=entity_id)
+        db_key, table_name, cols, pk, _ = selected
+        allow = list(cols)
+        for col in ("discovered_at", "status", "exception_expires_at"):
+            if col not in allow:
+                allow.append(col)
+        b = ControlBinding(
+            control_id=ir.requirement_id,
+            db_key=db_key,
+            target_tables=[table_name],
+            allowlisted_columns=allow,
+            entity_id_column=pk,
+            entity_type="vulnerability" if table_name == "db_vulnerabilities" else "archival_batch",
+            binding_reason="Benchmark schema binding.",
+            confidence=0.95,
+        )
+        return BindingResolution(status="resolved", binding=b, entity_type=b.entity_type, reason=b.binding_reason)
 
 
 def build_benchmark_db_registry(
@@ -50,8 +66,11 @@ def build_benchmark_db_registry(
             status TEXT,
             patched_at TEXT,
             exception_status TEXT,
+            exception_id TEXT,
+            exception_reason TEXT,
             exception_approved_by TEXT,
             exception_expires_at TEXT,
+            compensating_control TEXT,
             remediation_verified INTEGER
         )
         """
@@ -91,10 +110,10 @@ def build_benchmark_db_registry(
     )
 
     for case in cases:
-        data_map: Dict[str, str] = {}
-        for a in case.atoms:
-            if a.aspect == "DATA":
-                data_map[a.attribute] = str(a.value)
+        data_atoms = [a for a in case.atoms if a.aspect == "DATA"]
+        if not data_atoms:
+            continue
+        data_map: Dict[str, str] = {a.attribute: str(a.value) for a in data_atoms}
 
         disc = data_map.get("discovered_at", "2026-11-25")
         stat = data_map.get("status", "CLOSED")
@@ -105,8 +124,9 @@ def build_benchmark_db_registry(
                 """
                 INSERT OR REPLACE INTO db_vulnerabilities
                 (vulnerability_id, severity, discovered_at, status, patched_at,
-                 exception_status, exception_approved_by, exception_expires_at, remediation_verified)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 exception_status, exception_id, exception_reason, exception_approved_by,
+                 exception_expires_at, compensating_control, remediation_verified)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     case.entity_id,
@@ -115,8 +135,11 @@ def build_benchmark_db_registry(
                     stat,
                     disc if stat == "CLOSED" else None,
                     "APPROVED" if exp else None,
+                    f"EXC-{case.entity_id}" if exp else None,
+                    "Benchmark exception" if exp else None,
                     "CISO" if exp else None,
                     exp,
+                    "WAF" if exp else None,
                     1 if stat == "CLOSED" else 0,
                 ),
             )
@@ -171,7 +194,7 @@ def case_to_doc_chunks(case: GeneratedBenchmarkCase) -> List[ExtractedContentUni
     for idx, a in enumerate(case.atoms):
         if a.aspect in ("PROOF", "ATTESTATION", "PROCEDURE"):
             quote = a.provenance.quote or str(a.value)
-            text = f"{case.entity_id}: {quote}"
+            text = f"{a.entity_id}: {quote}"
             chunks.append(
                 ExtractedContentUnit(
                     document_id=f"DOC-{case.case_id}-{idx}",

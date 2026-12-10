@@ -453,8 +453,6 @@ def render_stage1() -> None:
             )
 
             if st.button("Run Step 3 Evaluation", type="primary", key="run_step3_btn"):
-                from pathlib import Path as _Path
-                from src.db_connector import BankDatabaseRegistry
                 from src.evaluation.agents.governance import GovernanceController
                 from src.evaluation.agents.orchestrator import EvidenceOrchestrator
                 from src.evaluation.compiler import RequirementIRCompiler

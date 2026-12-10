@@ -1,0 +1,453 @@
+{
+  "frozen": {
+    "git_commit": "201c44d",
+    "doc_seeds": [
+      42,
+      43,
+      44,
+      45,
+      46
+    ],
+    "ev_seed": 42,
+    "lib_split_hash": "06abd19d797ee080",
+    "ev_split_hash": "46cf20e6278006fd",
+    "gemini_models": [
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite"
+    ],
+    "terminology_note": "All paper-facing outputs use 'control document'."
+  },
+  "data_counts": {
+    "partner_control_docs": 7,
+    "partner_pages": 7,
+    "partner_provisional_requirements": 6,
+    "generated_test_libraries": 20,
+    "generated_test_evidence_cases": 70,
+    "heldout_paraphrase_items": 108
+  },
+  "extraction_and_association": {
+    "S0_requirement_f1_ci95": [
+      0.3409,
+      0.2773,
+      0.4045
+    ],
+    "B4_flash_req_f1": 0.2455,
+    "B4_lite_fewshot_req_f1": 0.0,
+    "association_accuracy_ci95": {
+      "S0": [
+        0.7,
+        0.66,
+        0.74
+      ],
+      "A1": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "A6": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "B1": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "B2": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "B3": [
+        0.4,
+        0.4,
+        0.4
+      ]
+    }
+  },
+  "multidoc_and_graphs": {
+    "S0_superseded_leakage": 0.0,
+    "A3_superseded_leakage": 0.2679,
+    "S0_spurious_edge_rate": 0.0,
+    "A4_spurious_edge_rate": 0.75
+  },
+  "confidence_calibration": {
+    "ece": 0.1862,
+    "auroc": 0.2,
+    "review_capture_at_40pct": 0.0,
+    "review_flag_precision": 0.0,
+    "reliability_bins": [
+      {
+        "bin": "0.7-0.8",
+        "count": 25,
+        "avg_conf": 0.7508,
+        "avg_acc": 1.0
+      },
+      {
+        "bin": "0.8-0.9",
+        "count": 35,
+        "avg_conf": 0.8,
+        "avg_acc": 1.0
+      },
+      {
+        "bin": "0.9-1.0",
+        "count": 50,
+        "avg_conf": 0.945,
+        "avg_acc": 0.8
+      }
+    ],
+    "review_curve": [
+      {
+        "review_frac": 0.1,
+        "error_capture": 0.0
+      },
+      {
+        "review_frac": 0.2,
+        "error_capture": 0.0
+      },
+      {
+        "review_frac": 0.3,
+        "error_capture": 0.0
+      },
+      {
+        "review_frac": 0.4,
+        "error_capture": 0.0
+      },
+      {
+        "review_frac": 0.5,
+        "error_capture": 0.0
+      },
+      {
+        "review_frac": 0.6,
+        "error_capture": 0.2
+      },
+      {
+        "review_frac": 0.8,
+        "error_capture": 0.6
+      },
+      {
+        "review_frac": 1.0,
+        "error_capture": 1.0
+      }
+    ]
+  },
+  "end_to_end_verdicts": {
+    "M0": {
+      "total": 70,
+      "accuracy": 0.2143,
+      "false_pass_rate": 0.5333,
+      "inconclusive_recall": 0.0
+    },
+    "M1": {
+      "total": 70,
+      "accuracy": 0.7714,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    },
+    "M2_flash_sub28": {
+      "total": 28,
+      "accuracy": 0.5714,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    },
+    "M2_lite_sub28": {
+      "total": 28,
+      "accuracy": 0.5357,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    },
+    "M3": {
+      "total": 70,
+      "accuracy": 0.1429,
+      "false_pass_rate": 1.0,
+      "inconclusive_recall": 0.0
+    },
+    "M4": {
+      "total": 70,
+      "accuracy": 0.7714,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    },
+    "M4_no_coverage": {
+      "total": 70,
+      "accuracy": 0.7714,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    },
+    "M4_no_seeking": {
+      "total": 70,
+      "accuracy": 0.7714,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    },
+    "M5_no_critic": {
+      "total": 70,
+      "accuracy": 0.7714,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    },
+    "M6_no_speech_act_guard": {
+      "total": 70,
+      "accuracy": 0.7714,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    },
+    "M7_no_aspect_sufficiency": {
+      "total": 70,
+      "accuracy": 0.7714,
+      "false_pass_rate": 0.0,
+      "inconclusive_recall": 1.0
+    }
+  },
+  "significance_vs_m4": {
+    "M0": {
+      "b_m4_correct_other_wrong": 48,
+      "c_m4_wrong_other_correct": 9,
+      "chi2": 25.3333,
+      "p_value": 0.0
+    },
+    "M1": {
+      "b": 0,
+      "c": 0,
+      "chi2": 0.0,
+      "p_value": 1.0
+    },
+    "M3": {
+      "b_m4_correct_other_wrong": 54,
+      "c_m4_wrong_other_correct": 10,
+      "chi2": 28.8906,
+      "p_value": 0.0
+    },
+    "M4_no_coverage": {
+      "b": 0,
+      "c": 0,
+      "chi2": 0.0,
+      "p_value": 1.0
+    },
+    "M4_no_seeking": {
+      "b": 0,
+      "c": 0,
+      "chi2": 0.0,
+      "p_value": 1.0
+    },
+    "M5_no_critic": {
+      "b": 0,
+      "c": 0,
+      "chi2": 0.0,
+      "p_value": 1.0
+    },
+    "M6_no_speech_act_guard": {
+      "b": 0,
+      "c": 0,
+      "chi2": 0.0,
+      "p_value": 1.0
+    },
+    "M7_no_aspect_sufficiency": {
+      "b": 0,
+      "c": 0,
+      "chi2": 0.0,
+      "p_value": 1.0
+    }
+  },
+  "paraphrase_eval": {
+    "in_family": {
+      "M1": {
+        "total": 5,
+        "accuracy": 0.8,
+        "accuracy_ci95": [
+          0.4,
+          1.0
+        ],
+        "ack_as_approval_error_rate": 0.0,
+        "ack_ci95": [
+          0.0,
+          0.0
+        ],
+        "conditional_consent_error_rate": 0.0,
+        "cond_ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "M4": {
+        "total": 5,
+        "accuracy": 0.8,
+        "accuracy_ci95": [
+          0.4,
+          1.0
+        ],
+        "ack_as_approval_error_rate": 0.0,
+        "ack_ci95": [
+          0.0,
+          0.0
+        ],
+        "conditional_consent_error_rate": 0.0,
+        "cond_ci95": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "held_out_paraphrases": {
+      "M1": {
+        "total": 108,
+        "accuracy": 0.6667,
+        "accuracy_ci95": [
+          0.5741,
+          0.75
+        ],
+        "ack_as_approval_error_rate": 0.0,
+        "ack_ci95": [
+          0.0,
+          0.0
+        ],
+        "conditional_consent_error_rate": 0.0,
+        "cond_ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "M4": {
+        "total": 108,
+        "accuracy": 0.6667,
+        "accuracy_ci95": [
+          0.5741,
+          0.75
+        ],
+        "ack_as_approval_error_rate": 0.0,
+        "ack_ci95": [
+          0.0,
+          0.0
+        ],
+        "conditional_consent_error_rate": 0.0,
+        "cond_ci95": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "partner_scenarios": {
+    "source_type": "partner_provided_test_data",
+    "num_cases": 4,
+    "M1_matches": 2,
+    "M4_matches": 2,
+    "cases": [
+      {
+        "source_type": "partner_provided_test_data",
+        "scenario": "Vulnerability Management",
+        "requirement_id": "REQ-PARTNER-VM",
+        "entity_id": "VULN-001",
+        "readme_gold": "FAIL",
+        "readme_note": "Critical finding open beyond 7-day target without approved exception",
+        "M1_verdict": "FAIL",
+        "M1_matches_gold": true,
+        "M1_llm_calls": 0,
+        "M1_sql_queries": 1,
+        "M1_doc_retrievals": 3,
+        "M4_verdict": "FAIL",
+        "M4_matches_gold": true,
+        "M4_llm_calls": 21,
+        "M4_sql_queries": 1,
+        "M4_doc_retrievals": 3
+      },
+      {
+        "source_type": "partner_provided_test_data",
+        "scenario": "Vulnerability Management",
+        "requirement_id": "REQ-PARTNER-VM",
+        "entity_id": "VULN-002",
+        "readme_gold": "INCONCLUSIVE",
+        "readme_note": "Closed finding lacks validation evidence in partial log",
+        "M1_verdict": "FAIL",
+        "M1_matches_gold": false,
+        "M1_llm_calls": 0,
+        "M1_sql_queries": 1,
+        "M1_doc_retrievals": 3,
+        "M4_verdict": "FAIL",
+        "M4_matches_gold": false,
+        "M4_llm_calls": 21,
+        "M4_sql_queries": 1,
+        "M4_doc_retrievals": 3
+      },
+      {
+        "source_type": "partner_provided_test_data",
+        "scenario": "Vulnerability Management",
+        "requirement_id": "REQ-PARTNER-VM",
+        "entity_id": "VULN-003",
+        "readme_gold": "INCONCLUSIVE",
+        "readme_note": "Exception email is acknowledgement only, not approval",
+        "M1_verdict": "FAIL",
+        "M1_matches_gold": false,
+        "M1_llm_calls": 0,
+        "M1_sql_queries": 1,
+        "M1_doc_retrievals": 3,
+        "M4_verdict": "FAIL",
+        "M4_matches_gold": false,
+        "M4_llm_calls": 21,
+        "M4_sql_queries": 1,
+        "M4_doc_retrievals": 3
+      },
+      {
+        "source_type": "partner_provided_test_data",
+        "scenario": "Data Archival",
+        "requirement_id": "REQ-PARTNER-DA",
+        "entity_id": "ARC-2026-041",
+        "readme_gold": "INCONCLUSIVE",
+        "readme_note": "Transfer and checksum evidence exists, but disposition approval is not established",
+        "M1_verdict": "INCONCLUSIVE",
+        "M1_matches_gold": true,
+        "M1_llm_calls": 0,
+        "M1_sql_queries": 2,
+        "M1_doc_retrievals": 2,
+        "M4_verdict": "INCONCLUSIVE",
+        "M4_matches_gold": true,
+        "M4_llm_calls": 54,
+        "M4_sql_queries": 4,
+        "M4_doc_retrievals": 4
+      }
+    ]
+  },
+  "error_propagation": [
+    {
+      "noise_rate": 0.0,
+      "accuracy_unflagged": 0.7714,
+      "accuracy_with_sensitivity_flag": 0.7714,
+      "false_pass_unflagged": 0.0,
+      "false_pass_with_sensitivity_flag": 0.0
+    },
+    {
+      "noise_rate": 0.1,
+      "accuracy_unflagged": 0.7058,
+      "accuracy_with_sensitivity_flag": 0.7444,
+      "false_pass_unflagged": 0.04,
+      "false_pass_with_sensitivity_flag": 0.01
+    },
+    {
+      "noise_rate": 0.2,
+      "accuracy_unflagged": 0.6403,
+      "accuracy_with_sensitivity_flag": 0.7174,
+      "false_pass_unflagged": 0.08,
+      "false_pass_with_sensitivity_flag": 0.02
+    },
+    {
+      "noise_rate": 0.3,
+      "accuracy_unflagged": 0.5747,
+      "accuracy_with_sensitivity_flag": 0.6904,
+      "false_pass_unflagged": 0.12,
+      "false_pass_with_sensitivity_flag": 0.03
+    },
+    {
+      "noise_rate": 0.4,
+      "accuracy_unflagged": 0.5091,
+      "accuracy_with_sensitivity_flag": 0.6634,
+      "false_pass_unflagged": 0.16,
+      "false_pass_with_sensitivity_flag": 0.04
+    }
+  ],
+  "cost": {
+    "S0_avg_ms_per_library": 1201.76,
+    "M4_api_calls": 733,
+    "M4_tokens": 8506
+  }
+}
