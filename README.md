@@ -55,6 +55,9 @@ python -m spacy download en_core_web_sm
 python -m pytest -v
 ```
 
+### 7. setup env variables
+- copy contents of .env.example to .env and keep your API key
+
 ### Important
 - Always activate `.venv` before running the application.
 - The `.venv/` directory is excluded from Git.

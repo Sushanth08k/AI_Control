@@ -51,7 +51,6 @@ cover/
 
 # Environments & secrets
 .env
-.env.*
 .streamlit/secrets.toml
 
 # Logs & temporary files
