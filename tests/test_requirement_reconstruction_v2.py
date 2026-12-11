@@ -405,6 +405,148 @@ def test_retention_table_rows_are_single_structured_records_with_provenance():
         assert requirement.action not in (source.text, None)
 
 
+def test_requirement_expectation_table_columns_are_reconstructed_independently():
+    text = (
+        "# Retention controls\n"
+        "| Requirement | Control expectation | Evidence to inspect |\n"
+        "| --- | --- | --- |\n"
+        "| DA-R1 | Retain transaction records for 7 year | Record dates and retention schedule |\n"
+        "| DA-R2 | Archive eligible records | Batch manifest and archive inventory |\n"
+    )
+    result = ControlExtractionPipeline().run_bytes(text.encode(), "retention_controls.md")
+
+    assert len(result.requirements) == 2
+    r1 = next(r for r in result.requirements if r.source_identifier == "DA-R1")
+    assert r1.requirement_text == "Retain transaction records for 7 year"
+    assert r1.action == "retain"
+    assert r1.object == "transaction records"
+    assert r1.scope is None
+    assert r1.retention_period == "7 years"
+    assert r1.actor is None and r1.frequency is None and r1.deadline is None
+    assert r1.modality == ModalityType.UNKNOWN
+    assert r1.evidence_requirement == "Record dates and retention schedule"
+    assert r1.original_requirement_text == (
+        "Requirement: DA-R1; Control expectation: Retain transaction records for 7 year; "
+        "Evidence to inspect: Record dates and retention schedule"
+    )
+    assert r1.attribute_provenance["source_identifier"][0].text == "DA-R1"
+    assert r1.attribute_provenance["source_identifier"][0].column_header == "Requirement"
+    assert r1.attribute_provenance["requirement_text"][0].text == "Retain transaction records for 7 year"
+    assert r1.attribute_provenance["requirement_text"][0].column_header == "Control expectation"
+    for attr in ("action", "object", "retention_period"):
+        assert r1.attribute_provenance[attr][0].column_header == "Control expectation"
+        assert r1.attribute_provenance[attr][0].text == "Retain transaction records for 7 year"
+    assert r1.attribute_provenance["evidence_requirement"][0].text == "Record dates and retention schedule"
+    assert r1.attribute_provenance["evidence_requirement"][0].column_header == "Evidence to inspect"
+
+    r2 = next(r for r in result.requirements if r.source_identifier == "DA-R2")
+    assert r2.requirement_text == "Archive eligible records"
+    assert r2.action == "archive" and r2.object == "eligible records"
+    assert r2.evidence_requirement == "Batch manifest and archive inventory"
+    assert all(value != "DA-R2" for value in (r2.action, r2.object, r2.scope))
+
+
+@pytest.mark.parametrize(
+    "headers,row,source_identifier,expected_text,expected_action,expected_object,expected_evidence",
+    [
+        (
+            ["Evidence Required", "Control Description", "Control Reference"],
+            ["Approval trail", "Verify count and checksum", "CTRL-4"],
+            "CTRL-4",
+            "Verify count and checksum",
+            "verify",
+            "count and checksum",
+            "Approval trail",
+        ),
+        (
+            ["Control Expectation"],
+            ["Archive eligible records"],
+            None,
+            "Archive eligible records",
+            "archive",
+            "eligible records",
+            None,
+        ),
+    ],
+)
+def test_requirement_expectation_header_order_and_optional_columns(
+    headers, row, source_identifier, expected_text, expected_action, expected_object, expected_evidence
+):
+    table = (
+        "| " + " | ".join(headers) + " |\n"
+        "| " + " | ".join("---" for _ in headers) + " |\n"
+        "| " + " | ".join(row) + " |\n"
+    )
+    result = ControlExtractionPipeline().run_bytes(table.encode(), "expectation_columns.md")
+
+    assert len(result.requirements) == 1
+    requirement = result.requirements[0]
+    assert requirement.source_identifier == source_identifier
+    assert requirement.requirement_text == expected_text
+    assert requirement.action == expected_action
+    assert requirement.object == expected_object
+    assert requirement.evidence_requirement == expected_evidence
+    if source_identifier is not None:
+        assert all(value != source_identifier for value in (requirement.action, requirement.object, requirement.scope))
+
+
+def test_control_id_and_prose_requirement_table_remain_separately_traceable():
+    text = (
+        "# Data controls\n"
+        "Customer records must be reviewed quarterly.\n\n"
+        "| Control ID | Control Expectation | Evidence Required |\n"
+        "| --- | --- | --- |\n"
+        "| CTRL-9 | Retain transaction records for 7 years | Retention schedule |\n"
+    )
+    result = ControlExtractionPipeline().run_bytes(text.encode(), "prose_and_table.md")
+
+    prose = next(r for r in result.requirements if "reviewed quarterly" in r.requirement_text.lower())
+    table = next(r for r in result.requirements if r.source_identifier == "CTRL-9")
+    assert prose.action_lemma == "review"
+    assert prose.frequency == "quarterly"
+    assert table.requirement_text == "Retain transaction records for 7 years"
+    assert table.action == "retain" and table.object == "transaction records"
+    assert len(table.source_fragments) == 1
+    assert table.source_fragments[0].table_id == "tbl-1"
+    assert table.source_fragments[0].row_index == 1
+    assert table.attribute_provenance["source_identifier"][0].column_header == "Control ID"
+    assert table.attribute_provenance["requirement_text"][0].column_header == "Control Expectation"
+
+
+def test_da01_table_requirements_preserve_source_expectations_and_cell_provenance():
+    sample = (
+        Path(__file__).parent.parent
+        / "ai_controls_unstructured_sample_evidence"
+        / "data_archival"
+        / "DA-01_retention_and_disposition_policy.pdf"
+    )
+    result = ControlExtractionPipeline().run_file(sample)
+
+    expected = {
+        "DA-R1": ("Retain transaction records for 7 years", "retain", "transaction records"),
+        "DA-R2": ("Archive eligible records", "archive", "eligible records"),
+        "DA-R3": ("Two distinct deletion approvals", None, None),
+        "DA-R4": ("Verify count and checksum", "verify", "count and checksum"),
+    }
+    for identifier, (source_text, action, obj) in expected.items():
+        requirement = next(r for r in result.requirements if r.source_identifier == identifier)
+        assert requirement.requirement_text == source_text
+        assert requirement.action == action
+        assert requirement.object == obj
+        assert requirement.original_requirement_text is not None
+        assert source_text in requirement.original_requirement_text
+        assert all(value != identifier for value in (requirement.action, requirement.object, requirement.scope))
+        assert requirement.attribute_provenance["source_identifier"][0].text == identifier
+        assert requirement.attribute_provenance["requirement_text"][0].text == source_text
+        assert requirement.attribute_provenance["evidence_requirement"][0].column_header == "Evidence to inspect"
+        assert requirement.evidence_requirement
+        assert not requirement.evidence_requirement.startswith("s ")
+        if identifier == "DA-R1":
+            assert requirement.evidence_requirement == "Record dates and retention schedule"
+            assert requirement.retention_period == "7 years"
+        assert requirement.actor is None and requirement.frequency is None and requirement.deadline is None
+
+
 def test_matrix_table_without_action_column_yields_one_requirement_per_activity(res):
     backups = [r for r in res.requirements if (r.action or "").lower() in ("backup", "restore test")]
     assert len(backups) == 4

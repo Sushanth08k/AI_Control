@@ -40,6 +40,9 @@ from .taxonomy import TerminologyNormalizer
 I = re.IGNORECASE
 
 HEADER_RULES: List[Tuple[str, re.Pattern]] = [
+    ("source_identifier", re.compile(r"^(?:requirement|control)\s+(?:id|identifier|reference|ref|number|no\.?)$", I)),
+    ("requirement", re.compile(r"^requirement$", I)),
+    ("requirement_text", re.compile(r"^(?:control\s+(?:expectation|description|objective|statement|requirement)|requirement\s+(?:description|text|statement))$", I)),
     ("retention_start_point", re.compile(r"start\s*point|retention\s+start|commence|clock\s+start", I)),
     ("retention_period", re.compile(r"retention|retain|archiv|storage\s+period|keep\b|disposal\s+after", I)),
     ("approval_requirement", re.compile(r"approv|authori[sz]|sign-?\s*off", I)),
@@ -89,6 +92,21 @@ def classify_header(header: str) -> Optional[str]:
         if rx.search(h):
             return name
     return None
+
+
+def _looks_like_identifier(value: str) -> bool:
+    value = value.strip()
+    return bool(
+        re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*[-_]?\d+(?:[.-]\d+)*", value)
+        or re.fullmatch(r"\d+(?:\.\d+)+", value)
+    )
+
+
+def _normalize_table_duration(value: str) -> str:
+    match = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s+(year|month|week|day|hour|minute|second)", value.strip(), I)
+    if match and float(match.group(1).replace(",", ".")) != 1:
+        return f"{match.group(1)} {match.group(2)}s"
+    return value
 
 
 def _header_parts(header: str) -> Tuple[str, str]:
@@ -505,6 +523,10 @@ class FragmentExtractor:
         total = sum(v for k, v in stats.items() if k != "empty") or 1
         dur, freq, role = (stats.get(k, 0) / total for k in ("duration", "frequency", "role"))
         attr = classify_header(main) or classify_header(hdr)
+        if attr == "action" and main.strip().lower() == "control" and _looks_like_identifier(cell.value):
+            attr = "source_identifier"
+        if attr == "requirement":
+            attr = "source_identifier" if _looks_like_identifier(cell.value) else "requirement_text"
         if attr in (None, "key") and dur >= 0.6:
             ctx = " ".join([info.get("caption", ""), info.get("context", ""), info.get("section_title", ""), hdr])
             if RETENTION_CONTEXT_RE.search(ctx) and not DEADLINE_CONTEXT_RE.search(ctx):
@@ -533,6 +555,8 @@ class FragmentExtractor:
             return []
         key_cells: List[TableCell] = []
         action_cell = None
+        identifier_cell = None
+        requirement_text_cell = None
         actor_cells: List[TableCell] = []
         exc_cells: List[TableCell] = []
         cond_cells: List[TableCell] = []
@@ -544,6 +568,10 @@ class FragmentExtractor:
             attr, prefix, sub = self._column_role(cell, info)
             if attr == "action" and action_cell is None:
                 action_cell = cell
+            elif attr == "source_identifier" and identifier_cell is None:
+                identifier_cell = cell
+            elif attr == "requirement_text" and requirement_text_cell is None:
+                requirement_text_cell = cell
             elif attr == "actor":
                 actor_cells.append(cell)
             elif attr == "exception":
@@ -552,7 +580,7 @@ class FragmentExtractor:
                 cond_cells.append(cell)
             elif attr in ("frequency", "deadline", "retention_period", "retention_start_point", "approval_requirement", "evidence_requirement", "time_period"):
                 params.setdefault((prefix.lower(), attr), []).append((cell, sub))
-            elif cell.col_index == 0 or attr == "key":
+            elif attr == "key" or (cell.col_index == 0 and attr not in ("source_identifier", "requirement", "requirement_text", "evidence_requirement")):
                 key_cells.append(cell)
             else:
                 k = _value_kind(v)
@@ -562,12 +590,12 @@ class FragmentExtractor:
                     params.setdefault(("", "time_period"), []).append((cell, _header_parts(cell.header or "")[0]))
                 else:
                     key_cells.append(cell)
-        if not key_cells:
+        if not key_cells and requirement_text_cell is None and identifier_cell is None:
             key_cells = [cells[0]]
         groups: Dict[str, Dict[str, List[Tuple[TableCell, str]]]] = {}
         for (prefix, attr), lst in params.items():
             # with an explicit control/action column every parameter belongs to that one control
-            groups.setdefault("" if action_cell is not None else prefix, {}).setdefault(attr, []).extend(lst)
+            groups.setdefault("" if action_cell is not None or requirement_text_cell is not None else prefix, {}).setdefault(attr, []).extend(lst)
         if not groups:
             groups[""] = {}
 
@@ -577,11 +605,37 @@ class FragmentExtractor:
             val = kc.value.strip()
             parts.append(f"{_header_parts(kc.header or '')[0]}: {val}" if hm and hm[-1] in DIMENSION_WORDS and hm[-1] not in val.lower() else val)
         key_text = ", ".join(parts)
-        key_obj = key_cells[0].value.strip()
+        key_obj = key_cells[0].value.strip() if key_cells else None
+
+        expectation_attrs: Dict[str, str] = {}
+        expectation_params: Dict[str, str] = {}
+        expectation_modality: Optional[str] = None
+        if requirement_text_cell is not None:
+            expectation = requirement_text_cell.value.strip()
+            parsed = self.parser.parse(expectation)
+            synthetic_modality = False
+            first_word = re.match(r"([A-Za-z][A-Za-z-]*)", expectation)
+            if not parsed.segments and first_word and is_known_verb(first_word.group(1)):
+                parsed = self.parser.parse(f"Records must {expectation}")
+                synthetic_modality = True
+            if parsed.segments:
+                segment = parsed.segments[0]
+                expectation_attrs["action"] = segment.surface.lower()
+                if segment.object:
+                    expectation_attrs["object"] = segment.object
+                if not synthetic_modality and parsed.modality_explicit:
+                    expectation_modality = parsed.modality
+                for name, value in segment.params.items():
+                    if value and not name.startswith("_") and name != "approver":
+                        expectation_params[name] = (
+                            _normalize_table_duration(value) if name == "retention_period" else value
+                        )
 
         frags: List[RequirementFragment] = []
         for prefix, amap in groups.items():
             attrs: Dict[str, str] = {"modality": "unknown"}
+            if expectation_modality:
+                attrs["modality"] = expectation_modality
             acells: Dict[str, List[TableCell]] = {}
             ptypes: Dict[str, str] = {}
             review_reasons: List[str] = []
@@ -607,10 +661,36 @@ class FragmentExtractor:
             if cond_cells:
                 attrs["condition"] = cond_cells[0].value.strip()
                 acells["condition"] = [cond_cells[0]]
-            if action_cell is not None:
+            if action_cell is not None and requirement_text_cell is None:
                 v = action_cell.value.strip()
                 attrs["action"] = attrs["object"] = attrs["scope"] = v
                 acells["action"] = acells["object"] = acells["scope"] = [action_cell]
+            if requirement_text_cell is not None:
+                if identifier_cell is not None:
+                    attrs["source_identifier"] = identifier_cell.value.strip()
+                    acells["source_identifier"] = [identifier_cell]
+                attrs["requirement_text"] = requirement_text_cell.value.strip()
+                acells["requirement_text"] = [requirement_text_cell]
+                for name, value in expectation_attrs.items():
+                    attrs[name] = value
+                    acells[name] = [requirement_text_cell]
+                for name, value in expectation_params.items():
+                    attrs[name] = value
+                    acells[name] = [requirement_text_cell]
+                    ptypes[name] = name
+                if key_cells:
+                    attrs["scope"] = key_text
+                    acells["scope"] = list(key_cells)
+                if not attrs.get("object") and key_obj:
+                    attrs["object"] = key_obj
+                    acells["object"] = list(key_cells)
+            elif identifier_cell is not None:
+                attrs["source_identifier"] = identifier_cell.value.strip()
+                acells["source_identifier"] = [identifier_cell]
+                if key_cells:
+                    attrs["object"] = key_obj or ""
+                    attrs["scope"] = key_text
+                    acells["scope"] = acells["object"] = list(key_cells)
             else:
                 if "retention_period" in attrs:
                     attrs["action"] = "retain"
@@ -618,9 +698,10 @@ class FragmentExtractor:
                     attrs["action"] = prefix.strip()
                 else:
                     review_reasons.append("Table row has no explicit action; action left unknown.")
-                attrs["object"] = key_obj
-                attrs["scope"] = key_text
-                acells["scope"] = acells["object"] = list(key_cells)
+                if key_obj:
+                    attrs["object"] = key_obj
+                    attrs["scope"] = key_text
+                    acells["scope"] = acells["object"] = list(key_cells)
             if "deadline" in attrs:
                 attrs.setdefault("time_period", attrs["deadline"])
             lem = verb_lemma(attrs["action"].split()[0]) if attrs.get("action") else None

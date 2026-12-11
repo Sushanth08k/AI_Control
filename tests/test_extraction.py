@@ -103,6 +103,9 @@ def test_tables_and_lists_markdown_and_docx(
     )
     md_res = pipeline.run_file(md_path)
     assert md_res.metadata.num_requirements >= 2
+    table_requirement = next(r for r in md_res.requirements if r.source_identifier == "AC-1")
+    assert table_requirement.requirement_text == "Firewall rules must be reviewed by Network Team."
+    assert table_requirement.action_lemma == "review"
 
     # DOCX with heading, paragraph, and table
     docx_path = tmp_path / "policy.docx"

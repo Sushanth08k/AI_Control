@@ -92,6 +92,54 @@ def _flatten_multirow_headers(raw_rows: List[List[str]]) -> Tuple[List[str], int
     return unique_headers, data_start
 
 
+def _recover_boundary_split_words(
+    table: Any,
+    extracted: List[List[Any]],
+    row_index: int,
+    row_cells: List[str],
+    page_words: List[Tuple[float, float, float, float, str, int, int, int]],
+) -> List[str]:
+    """Reassign any word crossing a detected column boundary by its center point."""
+    column_count = len(row_cells)
+    row_count = len(extracted)
+    table_cells = getattr(table, "cells", [])
+    if column_count < 2 or len(table_cells) != column_count * row_count:
+        return row_cells
+
+    boxes = [table_cells[col * row_count + row_index] for col in range(column_count)]
+    if any(box is None for box in boxes):
+        return row_cells
+    boundaries = [boxes[0][0]] + [box[2] for box in boxes]
+    if any(boundaries[i] >= boundaries[i + 1] for i in range(column_count)):
+        return row_cells
+    row_top = min(box[1] for box in boxes)
+    row_bottom = max(box[3] for box in boxes)
+    words = [
+        word for word in page_words
+        if row_top <= (word[1] + word[3]) / 2 <= row_bottom
+        and boundaries[0] <= (word[0] + word[2]) / 2 <= boundaries[-1]
+    ]
+    if not any(
+        word[0] < boundary < word[2]
+        for word in words
+        for boundary in boundaries[1:-1]
+    ):
+        return row_cells
+
+    columns: List[List[Tuple[int, int, int, str]]] = [[] for _ in range(column_count)]
+    for word in words:
+        center_x = (word[0] + word[2]) / 2
+        col_index = next(
+            (i for i in range(column_count - 1) if center_x < boundaries[i + 1]),
+            column_count - 1,
+        )
+        columns[col_index].append((word[5], word[6], word[7], word[4]))
+    return [
+        " ".join(token for _, _, _, token in sorted(column_words))
+        for column_words in columns
+    ]
+
+
 def _section_hierarchy(section_stack: List[DocumentSection]) -> List[str]:
     return [f"{s.number}. {s.title}" if s.number else s.title for s in section_stack]
 
@@ -263,6 +311,7 @@ class DocumentParser:
                 for tbl in tables:
                     extracted = tbl.extract()
                     if extracted and len(extracted) >= 2:
+                        page_words = page.get_text("words")
                         if getattr(tbl, "bbox", None):
                             table_bboxes.append(tuple(tbl.bbox))
                         headers = [str(c or "").strip() for c in extracted[0]]
@@ -304,6 +353,9 @@ class DocumentParser:
                             row_cells = [str(c or "").strip() for c in row]
                             if not any(row_cells):
                                 continue
+                            row_cells = _recover_boundary_split_words(
+                                tbl, extracted, r_offset, row_cells, page_words
+                            )
                             r_idx = row_start + r_offset
                             row_text, cells, row_uncertain = _build_table_row_payload(headers, row_cells, r_idx)
                             if row_uncertain:

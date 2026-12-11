@@ -332,6 +332,7 @@ class ValidationIssue(BaseModel):
 
 class ControlRequirement(BaseModel):
     requirement_id: str
+    source_identifier: Optional[str] = None
     clause_id: Optional[str] = None
     requirement_text: str
     original_requirement_text: Optional[str] = None

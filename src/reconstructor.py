@@ -28,6 +28,7 @@ from .models import (
 from .validator import RequirementValidator
 
 SINGLE_ATTR_KEYS = (
+    "source_identifier",
     "actor",
     "object",
     "scope",
@@ -230,8 +231,15 @@ class RequirementReconstructor:
                                 explanation=f"Conflicting {key}: '{attrs[key]}' vs '{val}'."))
                         review_reasons.append(f"Conflicting {key}: '{attrs[key]}' vs '{val}' (from {supp.fragment_id}).")
 
-            req_text = self._build_requirement_text(anchor.text, attrs)
+            table_requirement_text = (
+                anchor.attributes.get("requirement_text")
+                if anchor.fragment_kind == "table_row"
+                else None
+            )
+            req_text = table_requirement_text or self._build_requirement_text(anchor.text, attrs)
             norm_text = self._build_normalized_text(req_text, term_mappings)
+            if table_requirement_text:
+                self._add_attribute_provenance(provenance, "requirement_text", anchor, anchor_doc_name)
             actor_conf = 0.9 if attrs["actor"] else 0.4
             action_conf = 0.9 if attrs["action"] else 0.3
             scope_conf = 0.9 if (attrs["scope"] or attrs["object"]) else 0.4
@@ -262,7 +270,7 @@ class RequirementReconstructor:
                         deadlines[lbl] = cell.value
             if len(deadlines) == 1 and not table_instance_donor:
                 deadlines = {}
-            if anchor.block_type and anchor.block_type.value == "table_row" and retention_periods and (attrs.get("scope") or attrs.get("object")):
+            if not table_requirement_text and anchor.block_type and anchor.block_type.value == "table_row" and retention_periods and (attrs.get("scope") or attrs.get("object")):
                 subj = attrs.get("scope") or attrs.get("object")
                 mod_verb = "must be" if modality == ModalityType.MANDATORY else "should be"
                 ret_str = " and ".join(f"{v} {k}" for k, v in retention_periods.items())
@@ -272,7 +280,7 @@ class RequirementReconstructor:
                 if attrs.get("exception"):
                     req_text = f"{req_text.rstrip('.')}. Exception: {attrs['exception'].rstrip('.')}."
                 norm_text = self._build_normalized_text(req_text, term_mappings)
-            elif anchor.fragment_kind == "table_row" and (attrs.get("action") or attrs.get("scope")):
+            elif not table_requirement_text and anchor.fragment_kind == "table_row" and (attrs.get("action") or attrs.get("scope")):
                 base = f"{attrs['action']} {attrs['scope']}" if attrs.get("action") and attrs.get("scope") and attrs["action"] != attrs["scope"] else (attrs.get("scope") or attrs["action"])
                 mod_word = {"must": "must", "should": "should", "may": "may", "must_not": "must not"}.get(modality.value)
                 if mod_word and attrs.get("actor"):
@@ -287,7 +295,7 @@ class RequirementReconstructor:
 
             dedup_reasons = list(dict.fromkeys(review_reasons))
             requirements.append(ControlRequirement(
-                requirement_id=req_id, clause_id=anchor.clause_id, requirement_text=req_text,
+                requirement_id=req_id, source_identifier=attrs["source_identifier"], clause_id=anchor.clause_id, requirement_text=req_text,
                 original_requirement_text=anchor.text, normalized_requirement_text=norm_text, modality=modality,
                 action=attrs["action"], actor=attrs["actor"], object=attrs["object"], scope=attrs["scope"],
                 frequency=attrs["frequency"], time_period=attrs["time_period"], retention_period=attrs["retention_period"],
