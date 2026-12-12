@@ -32,7 +32,7 @@ from .models import (
     RequirementFragment,
     SourceFragmentRef,
 )
-from .taxonomy import EmbeddingProvider
+from .taxonomy import DomainTaxonomy, EmbeddingProvider, default_banking_taxonomy
 
 PARAM_KEYS = (
     "frequency", "deadline", "time_period", "retention_period", "retention_start_point", "approval_requirement",
@@ -59,6 +59,9 @@ class AssociationCandidate:
     reasons: List[str]
     relationship_type: Rel = Rel.SUPPORTS
     decision_category: Cat = Cat.CONTEXTUALLY_SUPPORTED
+    evidence_type: Optional[str] = None
+    semantic_relationship: Optional[str] = None
+    guard_result: Optional[str] = None
     contradictory_signals: List[str] = field(default_factory=list)
     review_required: bool = False
     attrs: Optional[List[str]] = None  # whitelist of attributes the reconstructor may copy from this fragment
@@ -117,9 +120,19 @@ class ContextIndex:
 
 
 class CrossContextAssociator:
-    def __init__(self, min_score: float = 0.38, embedding_provider: Optional[EmbeddingProvider] = None) -> None:
+    def __init__(
+        self,
+        min_score: float = 0.38,
+        embedding_provider: Optional[EmbeddingProvider] = None,
+        enable_semantic_evidence: bool = True,
+        enable_general_semantic: bool = True,
+        taxonomy: Optional[DomainTaxonomy] = None,
+    ) -> None:
         self.min_score = min_score
         self.embedding_provider = embedding_provider
+        self.enable_semantic_evidence = enable_semantic_evidence
+        self.enable_general_semantic = enable_general_semantic
+        self.taxonomy = taxonomy or default_banking_taxonomy()
         self.last_relationships: List[FragmentRelationship] = []
         self.promoted_table_anchors: List[RequirementFragment] = []
         self.consolidated_anchor_ids: Set[str] = set()
@@ -148,7 +161,11 @@ class CrossContextAssociator:
             assoc.setdefault(target.fragment_id, []).append(cand)
             rels.append(FragmentRelationship(
                 source_fragment_id=src.fragment_id, target_fragment_id=target.fragment_id, relationship_type=cand.relationship_type,
-                decision_category=cand.decision_category, supporting_signals=list(cand.reasons),
+                decision_category=cand.decision_category,
+                evidence_type=cand.evidence_type,
+                semantic_relationship=cand.semantic_relationship,
+                guard_result=cand.guard_result,
+                supporting_signals=list(cand.reasons),
                 contradictory_signals=list(cand.contradictory_signals), confidence=round(cand.score, 3),
                 source_document_id=src.document_id, target_document_id=target.document_id,
                 source_reference=_to_source_ref(src), target_reference=_to_source_ref(target),
@@ -231,10 +248,11 @@ class CrossContextAssociator:
             allowed = [k for k in PARAM_KEYS if f.attributes.get(k)] or [attr]
             for t in targets:
                 weak = "lexical" in " ".join(reasons)
+                ev_t = "WORD_OVERLAP" if weak else ("EXPLICIT_REFERENCE" if cat == Cat.EXPLICITLY_SUPPORTED else "STRUCTURAL")
                 cand = AssociationCandidate(
-                    anchor_id=t.fragment_id, fragment_id=f.fragment_id, score=0.9 if cat == Cat.EXPLICITLY_SUPPORTED else (0.5 if weak else 0.75),
+                    anchor_id=t.fragment_id, fragment_id=f.fragment_id, score=0.9 if cat == Cat.EXPLICITLY_SUPPORTED else (0.49 if weak else 0.75),
                     reasons=reasons, relationship_type=Rel.EXCEPTION_TO if attr == "exception" else Rel.QUALIFIES,
-                    decision_category=cat, attrs=allowed,
+                    decision_category=cat, evidence_type=ev_t, attrs=allowed,
                     contradictory_signals=["weak lexical association (shared terms only); verify"] if weak else [])
                 add(t, f, cand)
                 used.add(f.fragment_id)
@@ -315,6 +333,63 @@ class CrossContextAssociator:
                     used.add(d.fragment_id)
             used.add(d.fragment_id)  # definitions are reference material, never "unresolved"
 
+        # ---- 9. semantic relationship evidence (below defined-term/structural, above word-overlap <0.5) ----
+        if self.enable_semantic_evidence:
+            linked_pairs = {(r.source_fragment_id, r.target_fragment_id) for r in rels}
+            linked_pairs |= {(r.target_fragment_id, r.source_fragment_id) for r in rels}
+            for f in fragments:
+                if f.fragment_kind in ("table_row", "definition") or f.evidence_list_parent:
+                    continue
+                if not f.is_anchor and f.fragment_id in used:
+                    continue
+                if f.fragment_id in self.consolidated_anchor_ids:
+                    continue
+                if f.is_anchor and any(f.fragment_id in p for p in linked_pairs):
+                    continue
+                host, sem_score, sem_rel, sem_reasons, guard_res = self._resolve_semantic_relationship(f, anchors)
+                if host is None:
+                    continue
+                if (f.fragment_id, host.fragment_id) in linked_pairs:
+                    continue
+                cand = AssociationCandidate(
+                    anchor_id=host.fragment_id,
+                    fragment_id=f.fragment_id,
+                    score=sem_score,
+                    reasons=sem_reasons,
+                    relationship_type=Rel.SUPPORTS,
+                    decision_category=Cat.CONTEXTUALLY_SUPPORTED,
+                    evidence_type="SEMANTIC_RELATIONSHIP",
+                    semantic_relationship=sem_rel,
+                    guard_result=guard_res,
+                    attrs=[k for k in PARAM_KEYS if f.attributes.get(k)] if not f.is_anchor else [],
+                    flags=["semantic_relationship"],
+                )
+                expl_txt = f"Semantic relationship ({sem_rel}): {f.fragment_id} -> {host.fragment_id}; guard={guard_res}"
+                if f.is_anchor:
+                    rels.append(FragmentRelationship(
+                        source_fragment_id=f.fragment_id,
+                        target_fragment_id=host.fragment_id,
+                        relationship_type=cand.relationship_type,
+                        decision_category=cand.decision_category,
+                        evidence_type="SEMANTIC_RELATIONSHIP",
+                        semantic_relationship=sem_rel,
+                        guard_result=guard_res,
+                        supporting_signals=list(cand.reasons),
+                        contradictory_signals=[],
+                        confidence=round(cand.score, 3),
+                        source_document_id=f.document_id,
+                        target_document_id=host.document_id,
+                        source_reference=_to_source_ref(f),
+                        target_reference=_to_source_ref(host),
+                        review_required=False,
+                        resolved=True,
+                        explanation=expl_txt,
+                    ))
+                else:
+                    add(host, f, cand, expl=expl_txt)
+                    used.add(f.fragment_id)
+                self.fragment_links.append((f.fragment_id, host.fragment_id, "SEMANTIC_RELATIONSHIP", f"{sem_rel}: {'; '.join(sem_reasons)}"))
+
         # a continuation that found no antecedent still states an obligation: keep it as a (review-flagged) requirement
         for f in fragments:
             if f.fragment_kind == "continuation" and f.fragment_id not in used and f.fragment_id not in promoted_ids:
@@ -356,6 +431,8 @@ class CrossContextAssociator:
             elif kind == "REFERS_TO":
                 is_exc = bool(sf and (concept_stem("exception") in stems_of(sf) or (sf.action_lemma or "") == "request" and "except" in " ".join(stems_of(sf))))
                 out.append((s_req, t_req, "EXCEPTION_TO" if is_exc else "RELATED_TO", why))
+            elif kind == "SEMANTIC_RELATIONSHIP":
+                out.append((t_req, s_req, "RELATED_TO", f"semantic relationship: {why}"))
         return out
 
     # ---------------------------------------------------------------- rules
@@ -491,7 +568,6 @@ class CrossContextAssociator:
         if host is not None and any(a.startswith("pronoun:") for a in f.anaphors):
             return host, 0.6, [f"pronoun resolved to nearest preceding obligation {host.fragment_id}"]
         return None, 0.0, []
-
     def _resolve_derived(self, f: RequirementFragment, anchors, idx) -> Tuple[Optional[RequirementFragment], float, List[str]]:
         fp = idx.pos[f.fragment_id]
         prior = [a for a in anchors if idx.pos[a.fragment_id] < fp or True]
@@ -518,6 +594,278 @@ class CrossContextAssociator:
             if host is not None:
                 return host, 0.7, [f"'{f.derived_head}' resolved to the preceding activity {host.fragment_id}"]
         return None, 0.0, []
+
+    # ---------------------------------------------------------------- semantic relationship & guard
+    _TIER_PATTERNS = {
+        "production": re.compile(r"\b(?:production|prod|tier[- ]?1|live)\b", re.I),
+        "staging": re.compile(r"\b(?:staging|stage|pre[- ]?prod|uat)\b", re.I),
+        "development": re.compile(r"\b(?:development|dev|sandbox|non[- ]?prod(?:uction)?|test(?:ing)?|qa)\b", re.I),
+    }
+    _SYSTEM_PATTERNS = {
+        "database": re.compile(r"\b(?:database|databases|db|sql|postgres|oracle|mysql)\b", re.I),
+        "firewall": re.compile(r"\b(?:firewall|waf|network\s+gateway)\b", re.I),
+        "workstation": re.compile(r"\b(?:workstation|laptop|endpoint|desktop)\b", re.I),
+        "application": re.compile(r"\b(?:application|web\s+app|portal|api)\b", re.I),
+    }
+    _CONFLICT_ACTION_PAIRS = (
+        ({"encrypt", "protect"}, {"delete", "purge", "erase", "destroy"}),
+        ({"backup", "archive", "retain", "store"}, {"delete", "purge", "erase", "destroy"}),
+        ({"grant", "enable", "allow"}, {"revoke", "disable", "block", "deny"}),
+    )
+    _SUPPORT_ARTIFACTS = {
+        "log", "logs", "record", "records", "trail", "report", "reports",
+        "evidence", "plan", "checklist", "assessment", "certificate",
+        "custody", "attestation", "receipt", "proof", "notice", "notification",
+    }
+    _SUPPORT_GOVERNANCE_VERBS = {
+        "retain", "archive", "verify", "validate", "confirm", "review",
+        "audit", "approve", "authorize", "escalate", "report", "notify",
+        "submit", "document", "remediate", "mitigate", "test", "rehearse",
+        "conduct", "complete",
+    }
+
+    @classmethod
+    def _extract_tiers(cls, text: str) -> Set[str]:
+        return {k for k, pat in cls._TIER_PATTERNS.items() if pat.search(text)}
+
+    @classmethod
+    def _extract_systems(cls, text: str) -> Set[str]:
+        return {k for k, pat in cls._SYSTEM_PATTERNS.items() if pat.search(text)}
+
+    @classmethod
+    def _consistency_guard(cls, frag: RequirementFragment, anchor: RequirementFragment) -> Tuple[bool, str]:
+        """Gamma(g, a) consistency guard across document boundary, modality, tier, system, actor, action, scope."""
+        # Cross-document restriction: semantic similarity alone never links across documents
+        if frag.document_id != anchor.document_id:
+            return False, "blocked:cross_document_requires_explicit_ref_or_definition"
+
+        # Modality check (when both carry an explicit non-unknown modality)
+        raw_mf = frag.attributes.get("modality") or getattr(frag, "modality", None)
+        raw_ma = anchor.attributes.get("modality") or getattr(anchor, "modality", None)
+        m_f = raw_mf.value if hasattr(raw_mf, "value") else raw_mf
+        m_a = raw_ma.value if hasattr(raw_ma, "value") else raw_ma
+        if m_f and m_a and m_f != "unknown" and m_a != "unknown" and m_f != m_a:
+            return False, f"blocked:modality_conflict({m_f}!={m_a})"
+
+        f_text = f"{frag.text} {' '.join(str(v) for v in frag.attributes.values())}"
+        a_text = f"{anchor.text} {' '.join(str(v) for v in anchor.attributes.values())}"
+
+        # Environment tier check
+        f_tiers = cls._extract_tiers(f_text)
+        a_tiers = cls._extract_tiers(a_text)
+        if f_tiers and a_tiers and not (f_tiers & a_tiers):
+            return False, f"blocked:tier_conflict({sorted(f_tiers)}!={sorted(a_tiers)})"
+
+        # Target system check (allow evidence/log fragments that omit system name, block disjoint systems)
+        f_sys = cls._extract_systems(f_text)
+        a_sys = cls._extract_systems(a_text)
+        if f_sys and a_sys and not (f_sys & a_sys):
+            return False, f"blocked:system_conflict({sorted(f_sys)}!={sorted(a_sys)})"
+
+        # Responsible actor / role check
+        act_f = (frag.attributes.get("actor") or "").strip().lower()
+        act_a = (anchor.attributes.get("actor") or "").strip().lower()
+        if act_f and act_a and act_f != act_a:
+            f_toks = set(act_f.split()) - {"the", "team", "department"}
+            a_toks = set(act_a.split()) - {"the", "team", "department"}
+            if not (f_toks & a_toks):
+                return False, f"blocked:actor_conflict({act_f}!={act_a})"
+
+        # Applicable scope check
+        sc_f = (frag.attributes.get("applicable_scope") or "").strip().lower()
+        sc_a = (anchor.attributes.get("applicable_scope") or "").strip().lower()
+        if sc_f and sc_a and sc_f != sc_a:
+            return False, f"blocked:scope_conflict({sc_f}!={sc_a})"
+
+        # Conflicting actions check
+        al_f = verb_lemma(frag.action_lemma or frag.attributes.get("action") or "")
+        al_a = verb_lemma(anchor.action_lemma or anchor.attributes.get("action") or "")
+        if al_f and al_a:
+            for g1, g2 in cls._CONFLICT_ACTION_PAIRS:
+                if (al_f in g1 and al_a in g2) or (al_f in g2 and al_a in g1):
+                    return False, f"blocked:action_conflict({al_f}!={al_a})"
+
+        return True, "passed"
+
+    @staticmethod
+    def _detect_semantic_pair(frag: RequirementFragment, anchor: RequirementFragment) -> Optional[Tuple[str, float, str]]:
+        """Detect meaningful conceptual relationship pairs; returns (rel_name, base_score, reason) or None."""
+        f_low = f"{frag.text} {' '.join(str(v) for v in frag.attributes.values())}".lower()
+        a_low = f"{anchor.text} {' '.join(str(v) for v in anchor.attributes.values())}".lower()
+
+        def has_any(txt: str, words: Tuple[str, ...]) -> bool:
+            return any(re.search(rf"\b{re.escape(w)}\b", txt) for w in words)
+
+        # 1. Backup operations <-> backup-log retention
+        if (has_any(a_low, ("backup", "backups", "backed up")) and has_any(f_low, ("backup log", "backup logs", "backups")) and has_any(f_low, ("retain", "retained", "retention"))):
+            return "backup_to_log_retention", 0.62, "backup operation connected to backup-log retention requirement"
+
+        # 2. Vulnerability identification <-> remediation
+        if has_any(a_low, ("vulnerability", "vulnerabilities", "cve", "scan", "scanning")) and has_any(f_low, ("remediate", "remediated", "remediation", "patch", "patched", "mitigate")):
+            return "vulnerability_to_remediation", 0.60, "vulnerability identification connected to remediation requirement"
+
+        # 3. Access management <-> access reviews
+        if has_any(a_low, ("access", "privileged access", "accounts")) and has_any(f_low, ("access review", "review", "recertify", "recertification", "audit")) and has_any(f_low, ("access", "accounts", "privileges")):
+            return "access_management_to_review", 0.60, "access management connected to access review requirement"
+
+        # 4. Data archival <-> retention / disposition
+        if has_any(a_low, ("archive", "archived", "archival")) and has_any(f_low, ("retain", "retained", "retention", "disposition", "years", "months")):
+            return "archival_to_retention", 0.60, "data archival connected to retention requirement"
+
+        # 5. Process <-> verification / validation
+        if has_any(a_low, ("remediate", "remediated", "deploy", "configure", "backup", "backed up", "archive", "archived", "patch", "patched")) and has_any(f_low, ("verify", "verified", "verification", "validate", "validated", "validation", "confirm")):
+            return "process_to_verification", 0.58, "operational process connected to verification requirement"
+
+        # 6. Activity <-> associated evidence / audit logs
+        if has_any(a_low, ("review", "reviewed", "remediate", "approve", "approved", "backup", "backed up", "encrypt", "encrypted", "patch", "patched")) and has_any(f_low, ("evidence", "audit log", "audit logs", "audit trail", "log", "logs", "records")) and has_any(f_low, ("retain", "retained", "retention", "maintain", "maintained", "store", "stored")):
+            return "activity_to_evidence", 0.57, "control activity connected to associated evidence retention"
+
+        return None
+
+    def _detect_taxonomy_relation(
+        self, frag: RequirementFragment, anchor: RequirementFragment
+    ) -> Optional[Tuple[str, float, str]]:
+        """Check DomainTaxonomy related_concepts graph between anchor and fragment."""
+        f_txt = f"{frag.text} {' '.join(str(v) for v in frag.attributes.values())}".lower()
+        a_txt = f"{anchor.text} {' '.join(str(v) for v in anchor.attributes.values())}".lower()
+        by_id = {c.concept_id: c for c in self.taxonomy.concepts}
+
+        def _matched_concepts(txt: str) -> Set[str]:
+            hits: Set[str] = set()
+            for c in self.taxonomy.concepts:
+                if any(ex in txt for ex in c.excluded_context_keywords):
+                    continue
+                terms = [c.canonical_term.lower()] + [s.lower() for s in c.synonyms]
+                if any(t in txt for t in terms):
+                    hits.add(c.concept_id)
+            return hits
+
+        a_hits = _matched_concepts(a_txt)
+        f_hits = _matched_concepts(f_txt)
+        for ac in a_hits:
+            c_obj = by_id.get(ac)
+            if not c_obj:
+                continue
+            for rel_id in c_obj.related_concepts:
+                if rel_id in f_hits and rel_id != ac:
+                    return f"taxonomy:{ac}->{rel_id}", 0.59, f"taxonomy graph link {ac} -> {rel_id}"
+        return None
+
+    @classmethod
+    def _detect_general_support_relation(
+        cls, frag: RequirementFragment, anchor: RequirementFragment
+    ) -> Optional[Tuple[str, float, str]]:
+        """
+        Generalizable detector for unseen control domains:
+        Requires BOTH domain/concept linkage AND a supporting governance/artifact role
+        (rejecting topical-only parallel obligations such as 'monitored continuously').
+        """
+        f_txt = f"{frag.text} {' '.join(str(v) for v in frag.attributes.values())}".lower()
+        a_txt = f"{anchor.text} {' '.join(str(v) for v in anchor.attributes.values())}".lower()
+        f_words = set(re.findall(r"[a-z]{3,}", f_txt))
+        a_words = set(re.findall(r"[a-z]{3,}", a_txt))
+
+        has_artifact = bool(f_words & cls._SUPPORT_ARTIFACTS)
+        f_verb = verb_lemma(frag.action_lemma or frag.attributes.get("action") or "")
+        a_verb = verb_lemma(anchor.action_lemma or anchor.attributes.get("action") or "")
+        has_gov_verb = (f_verb in cls._SUPPORT_GOVERNANCE_VERBS) or bool(f_words & cls._SUPPORT_GOVERNANCE_VERBS)
+
+        # Reject reverse direction: downstream retention/verification/submission hosts do not get supported by upstream operations
+        if a_verb in ("retain", "verify", "validate", "submit") and f_verb not in ("retain", "verify", "validate", "submit"):
+            return None
+
+        # Reject parallel non-supporting obligations sharing only topical nouns (e.g., 'monitored continuously')
+        if not has_artifact and not has_gov_verb:
+            return None
+        if f_verb and a_verb and f_verb == a_verb and not has_artifact:
+            return None
+
+        # Check domain linkage via shared content stems (excluding generic boilerplate and time units)
+        generic = {
+            "must", "shall", "should", "within", "day", "days", "month", "months",
+            "year", "years", "hour", "hours", "week", "weeks", "quarter",
+            "system", "systems", "production", "staging", "control", "data",
+        }
+        f_stems = content_stems(f_txt) - generic
+        a_stems = content_stems(a_txt) - generic
+        shared = f_stems & a_stems
+        if not shared:
+            return None
+        # If shared stems are ONLY target-system nouns (e.g. 'databas') without an artifact or verb-derived link, reject as topical-only
+        sys_stems = {concept_stem(s) for s in ("database", "databases", "server", "servers", "application", "workstation", "firewall")}
+        non_sys_shared = shared - sys_stems
+        if not non_sys_shared and not has_artifact:
+            return None
+        if not non_sys_shared and has_artifact and not has_gov_verb:
+            return None
+        # Require at least one non-system shared concept or artifact derived from anchor activity
+        if not non_sys_shared:
+            return None
+
+        role_tag = "artifact_support" if has_artifact else "governance_followup"
+        return f"general:{role_tag}", 0.56, f"general supporting role ({role_tag}) over shared concept(s) {sorted(non_sys_shared)[:3]}"
+
+    def _resolve_semantic_relationship(
+        self,
+        frag: RequirementFragment,
+        anchors: List[RequirementFragment],
+    ) -> Tuple[Optional[RequirementFragment], float, Optional[str], List[str], str]:
+        best_host: Optional[RequirementFragment] = None
+        best_score = 0.0
+        best_rel: Optional[str] = None
+        best_reasons: List[str] = []
+        last_guard = "no_semantic_candidate"
+
+        for a in anchors:
+            if a is frag or a.fragment_id in self.consolidated_anchor_ids or a.fragment_kind == "table_row" or a.evidence_list_parent:
+                continue
+            ok_guard, guard_res = self._consistency_guard(frag, a)
+            last_guard = guard_res
+            if not ok_guard:
+                continue
+
+            is_typed = True
+            pair = self._detect_semantic_pair(frag, a)
+            if pair is None:
+                pair = self._detect_taxonomy_relation(frag, a)
+            if pair is None and self.enable_general_semantic:
+                pair = self._detect_general_support_relation(frag, a)
+                is_typed = False
+            if pair is None:
+                continue
+            rel_name, base_score, rel_reason = pair
+
+            # Separate confidence calibration: typed/taxonomy [0.58, 0.68] vs general [0.55, 0.63]
+            bonus = 0.0
+            if self.embedding_provider is not None:
+                try:
+                    vecs = self.embedding_provider.embed([frag.text, a.text])
+                    if len(vecs) == 2 and len(vecs[0]) == len(vecs[1]):
+                        dot = sum(x * y for x, y in zip(vecs[0], vecs[1]))
+                        n1 = sum(x * x for x in vecs[0]) ** 0.5
+                        n2 = sum(y * y for y in vecs[1]) ** 0.5
+                        cos = dot / max(n1 * n2, 1e-9)
+                        if cos > 0:
+                            bonus = min(0.06, 0.08 * cos)
+                except Exception:
+                    bonus = 0.0
+            else:
+                shared = stems_of(frag) & stems_of(a)
+                bonus = min(0.05, 0.025 * len(shared))
+
+            cap = 0.68 if is_typed else 0.63
+            score = round(min(cap, base_score + bonus), 3)
+            if score < max(self.min_score, 0.55):
+                last_guard = f"blocked:insufficient_confidence({score})"
+                continue
+            if score > best_score:
+                best_score = score
+                best_host = a
+                best_rel = rel_name
+                best_reasons = [rel_reason, f"semantic_relationship={rel_name}"]
+                last_guard = guard_res
+
+        return best_host, best_score, best_rel, best_reasons, last_guard
 
     def _pick_specific(self, f, cands) -> Tuple[Optional[RequirementFragment], List[str]]:
         """Among retention rules in a referenced section prefer the one whose subject matches this requirement."""

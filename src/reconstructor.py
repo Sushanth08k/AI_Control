@@ -52,6 +52,11 @@ class RequirementReconstructor:
 
     """Stage E: Anchor-based, constraint-aware, provenance-preserving requirement reconstruction."""
 
+    _REFERENTIAL_DEADLINE_RE = re.compile(
+        r"^(?:(?:within|by|before|no\s+later\s+than)\s+)?(?:the\s+)?(?:stated|established|required|applicable)?\s*deadline\b",
+        re.IGNORECASE,
+    )
+
     def reconstruct(
         self,
         fragments: List[RequirementFragment],
@@ -215,6 +220,15 @@ class RequirementReconstructor:
                             attrs[key] = val  # pointer ("per Table 1") replaced by the concrete value
                             self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
                             continue
+                        if key in ("deadline", "time_period") and self._REFERENTIAL_DEADLINE_RE.match(val.strip()):
+                            # Resolve anaphoric/referential deadline ("within the deadline") to established deadline
+                            self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
+                            explanation.append(f"Resolved referential {key} '{val}' to established '{attrs[key]}'.")
+                            continue
+                        if key in ("deadline", "time_period") and self._REFERENTIAL_DEADLINE_RE.match(attrs[key].strip()):
+                            attrs[key] = val
+                            self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
+                            continue
                         self._add_attribute_provenance(provenance, key, supp, supp_doc_name)
                         existing = next((c for c in contradictions if c.attribute == key), None)
                         if existing:
@@ -293,6 +307,8 @@ class RequirementReconstructor:
                 req_text = self._build_requirement_text(base, {**attrs, "actor": None, "deadline": None if deadlines else attrs.get("deadline")})
                 norm_text = self._build_normalized_text(req_text, term_mappings)
 
+            if attrs.get("deadline") and self._REFERENTIAL_DEADLINE_RE.match(attrs["deadline"].strip()):
+                review_reasons.append(f"Unresolved deadline reference: '{attrs['deadline']}'.")
             dedup_reasons = list(dict.fromkeys(review_reasons))
             requirements.append(ControlRequirement(
                 requirement_id=req_id, source_identifier=attrs["source_identifier"], clause_id=anchor.clause_id, requirement_text=req_text,
@@ -310,8 +326,71 @@ class RequirementReconstructor:
                 attribute_provenance=provenance, contradictions=contradictions, document_ids=doc_ids, document_names=doc_names,
                 section_hierarchy=sec_hierarchy,
                 association_explanation=" ".join(explanation) if explanation else "Single-fragment requirement; no cross-section associations needed."))
+        requirements = self._deduplicate_same_doc_requirements(requirements, req_ids)
         self.fragment_to_requirement = req_ids
         return requirements
+
+    @staticmethod
+    def _norm_field(val: Optional[str]) -> str:
+        return re.sub(r"\s+", " ", (val or "").strip().lower()).rstrip(".")
+
+    @classmethod
+    def _deduplicate_same_doc_requirements(
+        cls,
+        requirements: List[ControlRequirement],
+        req_ids: Dict[str, str],
+    ) -> List[ControlRequirement]:
+        """Merge repeated extractions of the exact same source block/table obligation while preserving distinct sections/blocks."""
+        kept: List[ControlRequirement] = []
+        seen_keys: Dict[tuple, ControlRequirement] = {}
+        for req in requirements:
+            norm_txt = re.sub(r"^\d+(?:\.\d+)*\.?\s*", "", cls._norm_field(req.requirement_text))
+            has_table = any(sf.table_id is not None for sf in req.source_fragments)
+            frag_sig = tuple(sorted({sf.fragment_id for sf in req.source_fragments}))
+            key = (
+                tuple(sorted(req.document_ids)),
+                req.modality.value,
+                cls._norm_field(req.actor),
+                cls._norm_field(req.action),
+                cls._norm_field(req.object),
+                cls._norm_field(req.scope),
+                cls._norm_field(req.frequency),
+                cls._norm_field(req.deadline),
+                cls._norm_field(req.condition),
+                cls._norm_field(req.exception),
+                norm_txt,
+            )
+            prev = seen_keys.get(key)
+            prev_has_table = any(sf.table_id is not None for sf in prev.source_fragments) if prev else False
+            prev_frag_sig = tuple(sorted({sf.fragment_id for sf in prev.source_fragments})) if prev else ()
+            should_merge = prev is not None and (
+                frag_sig == prev_frag_sig or (has_table != prev_has_table)
+            )
+            if should_merge and prev is not None:
+                canon = prev
+                existing_fids = {sf.fragment_id for sf in canon.source_fragments}
+                for sf in req.source_fragments:
+                    if sf.fragment_id not in existing_fids:
+                        canon.source_fragments.append(sf)
+                        existing_fids.add(sf.fragment_id)
+                for attr_k, refs in req.attribute_provenance.items():
+                    bucket = canon.attribute_provenance.setdefault(attr_k, [])
+                    seen_r = {(r.fragment_id, r.col_index, r.text) for r in bucket}
+                    for r in refs:
+                        rk = (r.fragment_id, r.col_index, r.text)
+                        if rk not in seen_r:
+                            bucket.append(r)
+                            seen_r.add(rk)
+                for fid, rid in list(req_ids.items()):
+                    if rid == req.requirement_id:
+                        req_ids[fid] = canon.requirement_id
+                canon.association_explanation = (
+                    f"{canon.association_explanation} Merged duplicate extraction ({[sf.fragment_id for sf in req.source_fragments]})."
+                ).strip()
+            else:
+                seen_keys[key] = req
+                kept.append(req)
+        return kept
 
     @classmethod
     def _add_attribute_provenance(
@@ -610,6 +689,27 @@ class MultiDocumentRequirementReconstructor:
             )
             order_offset += len(pkg.parsed_doc.blocks) + 100
 
+        total_pages_processed = 0
+        has_pages_processed = False
+        all_empty_pages: List[str] = []
+        for p in packages:
+            p_meta_dict = p.parsed_doc.metadata or {}
+            if "pages_processed" in p_meta_dict:
+                has_pages_processed = True
+                pp = p_meta_dict["pages_processed"]
+                total_pages_processed += len(pp) if isinstance(pp, (list, tuple, set)) else int(pp)
+            elif p.parsed_doc.num_pages:
+                has_pages_processed = True
+                total_pages_processed += len({b.page for b in p.parsed_doc.blocks if b.page is not None})
+            for ep in p_meta_dict.get("empty_pages") or []:
+                all_empty_pages.append(f"{p.parsed_doc.document_name}:p{ep}")
+
+        combined_meta: Dict[str, Any] = {"tables": all_table_metas}
+        if has_pages_processed:
+            combined_meta["pages_processed"] = total_pages_processed
+        if all_empty_pages:
+            combined_meta["empty_pages"] = all_empty_pages
+
         combined_parsed = ParsedDocument(
             document_name=", ".join(p.parsed_doc.document_name for p in packages),
             file_type="multi_document",
@@ -617,7 +717,7 @@ class MultiDocumentRequirementReconstructor:
             sections=all_sections,
             blocks=all_blocks,
             warnings=warnings,
-            metadata={"tables": all_table_metas},
+            metadata=combined_meta,
         )
 
         # Build context graph & evaluate cross-document fragment relationships

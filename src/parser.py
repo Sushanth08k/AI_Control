@@ -236,9 +236,13 @@ class DocumentParser:
         last_table_id: Optional[str] = None
         pending_caption: Optional[str] = None
         last_block_was_table = False
+        pages_processed: List[int] = []
+        empty_pages: List[int] = []
 
         for page_idx in range(len(doc)):
             page_num = page_idx + 1
+            pages_processed.append(page_num)
+            blocks_before_page = len(blocks)
             page = doc[page_idx]
             page_text = page.get_text("text").strip()
 
@@ -539,9 +543,14 @@ class DocumentParser:
                             list_level=list_lvl,
                         )
                     )
+            if len(blocks) == blocks_before_page:
+                empty_pages.append(page_num)
+                warnings.append(f"Page {page_num} is empty (no extractable text or tables).")
 
         meta_out = dict(meta)
         meta_out["tables"] = list(table_metas.values())
+        meta_out["pages_processed"] = pages_processed
+        meta_out["empty_pages"] = empty_pages
         return ParsedDocument(
             document_name=filename,
             file_type="pdf",

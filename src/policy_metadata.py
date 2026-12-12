@@ -11,22 +11,30 @@ import pymupdf
 
 from .models import DocumentStatus, PolicyDocumentMetadata
 
-VERSION_RE = re.compile(r"\b(?:Version|Ver\.?|v)\s*[:\-]?\s*(\d+(?:\.\d+)*)\b", re.IGNORECASE)
+VERSION_RE = re.compile(r"\b(?:Version|Ver\.?|v)\s*[:\-|]?\s*(\d+(?:\.\d+)*)\b", re.IGNORECASE)
+VERSION_STATUS_RE = re.compile(
+    r"(?:^|\n|\|)\s*Version\s*/\s*Status\s*[:\-|]\s*([0-9]+(?:\.[0-9]+)*)\s*/\s*([A-Za-z]+)",
+    re.IGNORECASE,
+)
 EFFECTIVE_DATE_RE = re.compile(
-    r"\b(?:Effective\s+Date|Effective\s+From)\s*[:\-]?\s*([A-Za-z0-9,\-/ ]{4,25})",
+    r"(?:^|\n|\|)\s*(?:Effective\s+Date|Effective\s+From)\s*[:\-|]\s*([A-Za-z0-9,\-/ ]{4,25}?)(?=\s*(?:\n|\||$))",
     re.IGNORECASE,
 )
 EXPIRY_DATE_RE = re.compile(
-    r"\b(?:Expiry\s+Date|Expiration\s+Date|Valid\s+Until)\s*[:\-]?\s*([A-Za-z0-9,\-/ ]{4,25})",
+    r"(?:^|\n|\|)\s*(?:Expiry\s+Date|Expiration\s+Date|Valid\s+Until)\s*[:\-|]\s*([A-Za-z0-9,\-/ ]{4,25}?)(?=\s*(?:\n|\||$))",
     re.IGNORECASE,
 )
 DEPT_RE = re.compile(
-    r"(?:^|\n|\|)\s*(?:Department|Policy\s+Owner|Owner|Issued\s+by)\s*[:\-]\s*([A-Za-z0-9 &,\-]{3,50}?)(?=\s*(?:\n|\||$))",
+    r"(?:^|\n|\|)\s*(?:Department|Policy\s+Owner|Owner|Issued\s+by)\s*[:\-|]\s*([A-Za-z0-9 &,\-]{3,80}?)(?=\s*(?:\n|\||$))",
     re.IGNORECASE,
 )
-POLICY_ID_RE = re.compile(r"\b(?:Policy\s+ID|Document\s+ID|Doc\s+ID)\s*[:\-]?\s*([A-Z0-9\-_]+)", re.IGNORECASE)
+DOC_TYPE_FAMILY_RE = re.compile(
+    r"(?:^|\n|\|)\s*(?:Document\s+type\s*/\s*family|Document\s+type|Policy\s+type)\s*[:\-|]\s*([^\n|]{3,100}?)(?=\s*(?:\n|\||$))",
+    re.IGNORECASE,
+)
+POLICY_ID_RE = re.compile(r"\b(?:Control\s+ID|Policy\s+ID|Document\s+ID|Doc\s+ID)\s*[:\-|]?\s*([A-Z0-9\-_]+)", re.IGNORECASE)
 SCOPE_RE = re.compile(
-    r"(?:^|\n|\|)\s*(?:Applicable\s+Scope|Applies\s+to|Scope)\s*[:\-]\s*([A-Za-z0-9 &,\-]{3,80}?)(?=\s*(?:\n|\||$))",
+    r"(?:^|\n|\|)\s*(?:Applicable\s+Scope|Applies\s+to|Scope)\s*[:\-|]\s*([A-Za-z0-9 &,\-/]{3,120}?)(?=\s*(?:\n|\||$))",
     re.IGNORECASE,
 )
 
@@ -69,7 +77,16 @@ class PolicyMetadataExtractor:
                 meta = doc.metadata or {}
                 file_meta_title = meta.get("title") or None
                 if len(doc) > 0:
-                    header_text = doc[0].get_text("text")[:2000]
+                    parts = [doc[0].get_text("text")[:2000]]
+                    try:
+                        for tbl in doc[0].find_tables().tables:
+                            for r in tbl.extract():
+                                cleaned_r = [str(c or "").replace("\n", " ").strip() for c in r]
+                                if any(cleaned_r):
+                                    parts.append(" | ".join(cleaned_r))
+                    except Exception:
+                        pass
+                    header_text = "\n".join(parts)
                 doc.close()
             except Exception:
                 pass
@@ -80,7 +97,13 @@ class PolicyMetadataExtractor:
                 d = docx.Document(io.BytesIO(data))
                 if d.core_properties and d.core_properties.title:
                     file_meta_title = d.core_properties.title
-                header_text = "\n".join(p.text for p in d.paragraphs[:15] if p.text.strip())
+                parts = [p.text for p in d.paragraphs[:15] if p.text.strip()]
+                for tbl in d.tables[:2]:
+                    for row in tbl.rows:
+                        cleaned_r = [c.text.replace("\n", " ").strip() for c in row.cells]
+                        if any(cleaned_r):
+                            parts.append(" | ".join(cleaned_r))
+                header_text = "\n".join(parts)
             except Exception:
                 pass
         else:
@@ -92,32 +115,46 @@ class PolicyMetadataExtractor:
         policy_name = file_meta_title or (
             first_line if first_line and len(first_line) <= 100 and not first_line.endswith(".") else None
         )
+        ver_status_m = VERSION_STATUS_RE.search(header_text)
         ver_m = VERSION_RE.search(header_text)
         eff_m = EFFECTIVE_DATE_RE.search(header_text)
         exp_m = EXPIRY_DATE_RE.search(header_text)
         dept_m = DEPT_RE.search(header_text)
         scope_m = SCOPE_RE.search(header_text)
         pid_m = POLICY_ID_RE.search(header_text)
+        dtf_m = DOC_TYPE_FAMILY_RE.search(header_text)
 
         lower_hdr = header_text.lower()
         policy_type: Optional[str] = None
-        for ptype in ("policy", "standard", "procedure", "guideline", "regulation"):
-            if ptype in lower_hdr or ptype in filename.lower():
-                policy_type = ptype.capitalize()
-                break
-
         policy_category: Optional[str] = None
-        for cat in ("access control", "backup", "recovery", "retention", "archival", "security", "privacy", "vendor"):
-            if cat in lower_hdr or cat in filename.lower():
-                policy_category = cat.title()
-                break
+        if dtf_m:
+            raw_dtf = dtf_m.group(1).strip()
+            if "/" in raw_dtf:
+                left, right = [p.strip() for p in raw_dtf.split("/", 1)]
+                policy_type = left or None
+                policy_category = right or None
+            else:
+                policy_type = raw_dtf or None
+
+        if policy_type is None:
+            for ptype in ("policy", "standard", "procedure", "guideline", "regulation"):
+                if ptype in lower_hdr or ptype in filename.lower():
+                    policy_type = ptype.capitalize()
+                    break
+
+        if policy_category is None:
+            for cat in ("access control", "backup", "recovery", "retention", "archival", "security", "privacy", "vendor"):
+                if cat in lower_hdr or cat in filename.lower():
+                    policy_category = cat.title()
+                    break
 
         doc_status = DocumentStatus.ACTIVE
-        if "draft" in lower_hdr[:400]:
+        explicit_status = ver_status_m.group(2).strip().lower() if ver_status_m else ""
+        if explicit_status == "draft" or (not explicit_status and "draft" in lower_hdr[:400]):
             doc_status = DocumentStatus.DRAFT
-        elif "superseded" in lower_hdr[:400]:
+        elif explicit_status == "superseded" or (not explicit_status and "superseded" in lower_hdr[:400]):
             doc_status = DocumentStatus.SUPERSEDED
-        elif "archived" in lower_hdr[:400]:
+        elif explicit_status == "archived" or (not explicit_status and "archived" in lower_hdr[:400]):
             doc_status = DocumentStatus.ARCHIVED
 
         doc_id = pid_m.group(1).strip() if pid_m else f"DOC-{uuid.uuid4().hex[:8].upper()}"
@@ -127,7 +164,7 @@ class PolicyMetadataExtractor:
             "policy_type": policy_type,
             "policy_category": policy_category,
             "department": dept_m.group(1).strip() if dept_m else None,
-            "version": ver_m.group(1).strip() if ver_m else None,
+            "version": ver_status_m.group(1).strip() if ver_status_m else (ver_m.group(1).strip() if ver_m else None),
             "effective_date": eff_m.group(1).strip() if eff_m else None,
             "expiry_date": exp_m.group(1).strip() if exp_m else None,
             "applicable_scope": scope_m.group(1).strip() if scope_m else None,

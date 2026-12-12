@@ -23,3 +23,16 @@ The primary system (**M4**, governed multi-agent) separates **evidence gathering
    - Analyzes extraction sensitivity (`ExtractionSensitivityAnalyzer`) when Stage 1 fragments are flagged for review or unresolved.
 
 M4 is not considered to have used live Gemini unless a structured model response has passed validation. A cache-only result is reported separately from a successful API response. The optional live smoke test requires both `GEMINI_API_KEY` and explicit `GEMINI_LIVE_SMOKE=1`; mocked tests do not establish live connectivity.
+
+## Stage D: Semantic Relationship Evidence (`src/associator.py`)
+Fragments and anchors are ranked under the extended evidential hierarchy:
+1. **Explicit References** (`0.85–1.00`): List lead-ins, `REFERS_TO` tables/sections, declared scope.
+2. **Structural Relationships** (`0.72–0.88`): Table rows, same-section anaphora, structural qualifiers.
+3. **Defined-Term Relationships** (`0.90`): Glossary term usage.
+4. **Semantic Relationship Evidence (`SEMANTIC_RELATIONSHIP`)** (`0.55–0.68`): Conceptually linked pairs (`backup_to_log_retention`, `vulnerability_to_remediation`, `access_management_to_review`, `archival_to_retention`, `process_to_verification`, `activity_to_evidence`), gated by $\sigma(g,a) \ge \max(\tau, 0.55)$ and consistency guard $\Gamma(g,a) = 1$ (validating same-document boundary, modality, environment tier, target system, actor, action, and applicable scope).
+5. **Word Overlap** (`<= 0.49`): Strictly capped below `0.50`.
+
+### Hybrid Generalizable Semantic Relationship Scoring (Updated)
+- **Tier 4a (Typed & Taxonomy Graph Relations, `0.58–0.68`)**: Predefined 6 domain pairs plus `DomainTaxonomy.related_concepts` (`TAX-*` concept graph links).
+- **Tier 4b (General Obligation-Support Detector, `0.55–0.63`)**: Generalizes to unseen control domains by requiring BOTH shared non-system domain concepts AND a supporting artifact/governance role (`_SUPPORT_ARTIFACTS`, `_SUPPORT_GOVERNANCE_VERBS`) with directional priority (downstream retention/verification/submission attaches to upstream operations).
+- **Topical-Only & Contradiction Rejection**: Parallel independent obligations sharing only target-system nouns (e.g., `backed up` vs `monitored continuously` on `production databases`) are rejected (`< 0.55`), and contradictory actions (`backup`/`archive`/`retain` vs `delete`/`purge`) are blocked by `_consistency_guard`.

@@ -316,6 +316,8 @@ class ClauseParser:
         pc = ParsedClause(original=original, text=original)
 
         mid = re.match(r"^(?P<id>[A-Z]{2,8}[-_]?\d+(?:\.\d+)*)\s*[:.\-]\s+(?P<rest>.+)$", text, re.S)
+        if not mid:
+            mid = re.match(r"^(?P<id>R\d+(?:\.\d+)*)\s*[—–\-:·•]\s*(?:[^:\n]{1,40}:\s*)?(?P<rest>.+)$", text, re.S)
         if mid:
             pc.clause_id = mid.group("id")
             text = mid.group("rest").strip()
@@ -476,7 +478,8 @@ class ClauseParser:
                 pc.review_reasons.append("Passive obligation has an explicit method but no stated responsible actor.")
         else:
             subject_head = head_noun(subj_clean).lower()
-            if not subj_is_pronoun and subj_clean and subject_head in DERIVED_NOUNS:
+            non_actor_heads = DERIVED_NOUNS | {"review", "exception", "control", "requirement", "process", "procedure"}
+            if not subj_is_pronoun and subj_clean and subject_head in non_actor_heads:
                 pc.actor = None
                 pc.actor_is_role = False
                 pc.review_reasons.append("Grammatical subject is a record/evidence theme, not an identified responsible actor.")
@@ -739,13 +742,23 @@ class ClauseParser:
 
     COORD_RE = re.compile(r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+(?:then\s+)?|\s+then\s+)(?P<v>[A-Za-z][A-Za-z\-]+)\b")
 
-    def _coord_points(self, rest: str, passive: bool) -> List[Tuple[int, int, str]]:
+    _LIST_OBJECT_VERBS = {"record", "identify", "log", "capture", "contain", "include", "list", "provide"}
+    _NOUN_HEAD_AFTER_MODIFIER = {"timestamp", "log", "logs", "record", "records", "register", "ticket", "notice", "procedure", "period", "date", "outcome", "reference"}
+    _LIST_NOUN_HOMOGRAPHS = {"timestamp", "log", "record", "review", "outcome", "reference", "date", "register", "ticket", "notice", "reason"}
+
+    def _coord_points(self, rest: str, passive: bool, first_lemma: str = "") -> List[Tuple[int, int, str]]:
         pts: List[Tuple[int, int, str]] = []
-        for m in self.COORD_RE.finditer(" " + rest):
-            pass
         for m in self.COORD_RE.finditer(" " + rest):
             v = m.group("v")
             lv = v.lower()
+            after_str = rest[m.end() - 1:].lstrip()
+            after = after_str.split(None, 1)
+            next_tok = re.sub(r"[^a-z]", "", after[0].lower()) if after else ""
+            if not passive and next_tok in self._NOUN_HEAD_AFTER_MODIFIER:
+                continue
+            if not passive and first_lemma in self._LIST_OBJECT_VERBS and not lv.endswith("ing"):
+                if lv in self._LIST_NOUN_HOMOGRAPHS or not after_str or after_str[0] in ",.;:)":
+                    continue
             if passive:
                 ok = is_known_verb(v) and lv.endswith(("ed", "en", "wn", "t")) or (lv.endswith("ed") and verb_lemma(v) != lv)
             else:
@@ -764,7 +777,7 @@ class ClauseParser:
         """
         rest = (rest or "").strip()
         out: List[VerbSegment] = []
-        pts = self._coord_points(rest, passive)
+        pts = self._coord_points(rest, passive, first.lemma)
         first_text = rest[: pts[0][0]] if pts else rest
         if passive:
             first.complement = clean_phrase(first_text)

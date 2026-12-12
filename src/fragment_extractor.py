@@ -545,6 +545,30 @@ class FragmentExtractor:
             prefix = re.sub(r"\b(?:minimum|maximum|min\.?|max\.?|frequency|cadence|interval|schedule|cycle|deadline|sla|timeline|timeframe|retention|period|duration|time)\b", "", main, flags=I).strip(" -:/")
         return attr, prefix, sub
 
+    _METADATA_ROW_KEYS = {
+        "document type", "document family", "document type / family", "policy type",
+        "owner", "policy owner", "department", "version", "status", "version / status",
+        "effective date", "expiry date", "expiration date", "applicable scope",
+        "document id", "policy id", "doc id", "classification", "review cycle",
+    }
+
+    def _is_metadata_table_row(self, block: Any, key_text: str) -> bool:
+        """Return True if a table row is pure document metadata (no modal verb or obligation parameter)."""
+        low_key = re.sub(r"\s+", " ", (key_text or "").strip().lower()).rstrip(":")
+        if low_key not in self._METADATA_ROW_KEYS:
+            # Also check first cell directly
+            cells = getattr(block, "table_cells", None) or []
+            if cells:
+                c0 = re.sub(r"\s+", " ", (cells[0].value or "").strip().lower()).rstrip(":")
+                if c0 not in self._METADATA_ROW_KEYS:
+                    return False
+            else:
+                return False
+        low_txt = (block.text or "").lower()
+        if re.search(r"\b(?:must|shall|should|may\s+not|must\s+not|required\s+to)\b", low_txt):
+            return False
+        return True
+
     def _analyze_table_row(self, block, info: Dict) -> List[RequirementFragment]:
         cells: List[TableCell] = list(block.cells or [])
         if not cells and block.table_data and len(block.table_data) >= 2:
@@ -552,6 +576,10 @@ class FragmentExtractor:
             for i, val in enumerate(vals):
                 cells.append(TableCell(row_index=block.row_index or 1, col_index=i, header=headers[i] if i < len(headers) else f"col_{i+1}", row_header=vals[0] if vals else None, value=val))
         if not cells:
+            return []
+        if self._is_metadata_table_row(block, cells[0].value):
+            block.metadata["intentionally_ignored"] = True
+            block.metadata["metadata_row_excluded"] = True
             return []
         key_cells: List[TableCell] = []
         action_cell = None

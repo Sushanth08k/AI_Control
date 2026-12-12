@@ -42,16 +42,30 @@ class RequirementValidator:
         for blk in parsed_doc.blocks:
             if blk.block_type in (BlockType.HEADING, BlockType.CAPTION, BlockType.FOOTNOTE) or blk.block_id in frag_block_ids:
                 accounted += 1
-            elif blk.metadata.get("scope_statement_handled"):
+            elif blk.metadata.get("scope_statement_handled") or blk.metadata.get("intentionally_ignored"):
                 accounted += 1
             elif fragments is not None and cue_re.search(blk.text):
                 issues.append(f"Block {blk.block_id} contains obligation/scope cue but yielded no fragment.")
             else:
                 accounted += 1
 
-        if parsed_doc.num_pages and len(pages_seen) < parsed_doc.num_pages:
+        meta_dict = parsed_doc.metadata or {}
+        attempted_pages = meta_dict.get("pages_processed")
+        empty_pages = meta_dict.get("empty_pages", [])
+        if isinstance(attempted_pages, list) and attempted_pages:
+            pages_processed_count = len(attempted_pages)
+        elif isinstance(attempted_pages, int) and attempted_pages > 0:
+            pages_processed_count = attempted_pages
+        else:
+            pages_processed_count = len(pages_seen) if parsed_doc.num_pages else (1 if parsed_doc.blocks else 0)
+
+        if parsed_doc.num_pages and pages_processed_count < parsed_doc.num_pages:
             issues.append(
-                f"Only {len(pages_seen)} of {parsed_doc.num_pages} pages yielded extractable blocks."
+                f"Only {pages_processed_count} of {parsed_doc.num_pages} pages were processed."
+            )
+        elif empty_pages:
+            issues.append(
+                f"Genuinely empty page(s) with no extractable text or tables: {empty_pages}."
             )
         if not parsed_doc.blocks:
             issues.append("No content blocks were extracted from the document.")
@@ -81,7 +95,7 @@ class RequirementValidator:
 
         return CompletenessReport(
             pages_total=parsed_doc.num_pages,
-            pages_processed=len(pages_seen) if parsed_doc.num_pages else (1 if parsed_doc.blocks else 0),
+            pages_processed=pages_processed_count,
             sections_identified=len(parsed_doc.sections),
             paragraphs_extracted=paragraphs,
             tables_extracted=tables,

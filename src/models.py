@@ -269,6 +269,9 @@ class FragmentRelationship(BaseModel):
     target_fragment_id: str
     relationship_type: FragmentRelationType
     decision_category: Optional[AssociationDecisionCategory] = None
+    evidence_type: Optional[str] = None
+    semantic_relationship: Optional[str] = None
+    guard_result: Optional[str] = None
     supporting_signals: List[str] = Field(default_factory=list)
     contradictory_signals: List[str] = Field(default_factory=list)
     confidence: float = 0.0
