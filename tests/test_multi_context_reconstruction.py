@@ -107,7 +107,7 @@ def test_c_paragraph_plus_table(pipeline: ControlExtractionPipeline, tmp_path: P
 
 
 def test_d_cross_document_reconstruction(pipeline: ControlExtractionPipeline, tmp_path: Path):
-    """Test D: Actor defined in Doc A, obligation and frequency in Doc B -> cross-document reconstruction."""
+    """Test D: Actor defined in Doc A, obligation and frequency in Doc B -> retain two independent obligations."""
     p1 = tmp_path / "doc_roles.txt"
     p1.write_text(
         "Policy ID: POL-ROLES | Version 1.0\n"
@@ -123,15 +123,12 @@ def test_d_cross_document_reconstruction(pipeline: ControlExtractionPipeline, tm
         encoding="utf-8",
     )
     res = pipeline.run_files([p1, p2])
-    assert res.metadata.num_requirements == 1
-    req = res.requirements[0]
-    assert req.actor == "Database Administrator"
-    assert req.frequency == "every 24 hours"
-    assert set(req.document_names) == {"doc_roles.txt", "doc_backup.txt"}
-    assert len(req.source_fragments) == 2
-    assert "actor" in req.attribute_provenance
-    assert req.attribute_provenance["actor"][0].document_name == "doc_roles.txt"
-    assert req.attribute_provenance["frequency"][0].document_name == "doc_backup.txt"
+    role, backup = res.requirements
+    assert role.actor == "Database Administrator" and not role.frequency
+    assert backup.actor is None and backup.frequency == "every 24 hours"
+    assert role.document_names == ["doc_roles.txt"]
+    assert backup.document_names == ["doc_backup.txt"]
+    assert "actor" not in backup.attribute_provenance
 
 
 def test_e_independent_requirements_not_merged(pipeline: ControlExtractionPipeline, tmp_path: Path):
@@ -176,11 +173,11 @@ def test_f_conflicting_requirements_cross_document(pipeline: ControlExtractionPi
     )
     res = pipeline.run_files([p1, p2])
     assert res.metadata.num_requirements == 2
-    conflicts = [d for d in res.dependencies if d.relationship_type == DependencyRelationType.CONFLICTS_WITH]
+    conflicts = [d for d in pipeline.compare_documents(res) if d.relationship_type == DependencyRelationType.CONFLICTS_WITH]
     assert len(conflicts) == 1
     assert conflicts[0].review_required is True
-    assert all(r.review_required for r in res.requirements)
-    assert any(vi.category == ValidationIssueCategory.REQUIREMENT_CONFLICT for vi in res.validation_issues)
+    assert not any(d.relationship_type == DependencyRelationType.CONFLICTS_WITH for d in res.dependencies)
+    assert not any(vi.category == ValidationIssueCategory.REQUIREMENT_CONFLICT for vi in res.validation_issues)
 
 
 def test_g_exception_handling_across_sections(pipeline: ControlExtractionPipeline, tmp_path: Path):
@@ -220,7 +217,7 @@ def test_h_duplicate_requirements_different_terminology(pipeline: ControlExtract
     )
     res = pipeline.run_files([p1, p2])
     assert res.metadata.num_requirements == 2
-    dups = [d for d in res.dependencies if d.relationship_type == DependencyRelationType.DUPLICATES]
+    dups = [d for d in pipeline.compare_documents(res) if d.relationship_type == DependencyRelationType.DUPLICATES]
     assert len(dups) == 1
     assert {r.document_names[0] for r in res.requirements} == {"dup_a.txt", "dup_b.txt"}
 

@@ -1,5 +1,29 @@
 # Evaluation Datasets Layout
 
+## Local development comparisons
+
+The links under `output/` point to local files excluded from Git. The banking
+comparison requires the private `output/banking_controls/` folder with its
+labels and saved baseline snapshots. The PDF archive alone cannot recreate
+those annotations. Synthetic fixtures and relationship checks live in `dev/`.
+
+- [Five development fixtures and expected answers](dev/extraction_baseline/annotations.md)
+- [Ten banking PDFs, clause labels and before/after results](../output/banking_controls/comparison.md)
+- [Banking annotations in spreadsheet format](../output/banking_controls/all_checks.csv)
+- [Four remaining action differences and dependency review](../output/banking_controls/action_review.md)
+- [Banking relationship labels](dev/relationships/banking.csv), [synthetic policy labels](dev/relationships/synthetic.csv) and [scored relationships](../output/banking_controls/relationships.md)
+
+Run `python -m bench.relationship_review --refresh` after refreshing the banking outputs.
+The command preserves the first synthetic run. These provisional labels were authored
+during development and have not received independent expert review.
+
+The banking examples are internal development material. Keep them separate from
+independently adjudicated test data. Use `python -m bench.banking_comparison` to
+refresh the comparison from the four saved JSON extractions. Pass
+`--archive "path/to/the/original.zip"` to rerun extraction on the annotated files.
+The command checks each PDF against its stored hash before updating the current
+output. The original baseline remains in `output/banking_controls/before/`.
+
 This directory organizes independently annotated policy documents and ground-truth manifests for external research evaluation of **AI for Controls — Step 1**.
 
 ## Directory Structure

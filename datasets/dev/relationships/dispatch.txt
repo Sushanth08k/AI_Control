@@ -1,0 +1,8 @@
+1. Release checks
+Dispatch supervisors must approve shipment releases.
+
+2. Dispatch
+Warehouse staff must dispatch shipments only after dispatch supervisors approve shipment releases.
+
+3. Evidence
+Warehouse staff must retain dispatch logs for two years unless a longer period is required.

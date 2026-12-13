@@ -1,0 +1,21 @@
+ORION FINANCIAL SERVICES - AML TRANSACTION LIFECYCLE & RETENTION
+POLICY
+Policy ID: AML-RET-2026-07
+Applicable System: Enterprise Core Database (bank_core.db)
+Target Entities: source_transactions, accounts
+1. EXECUTIVE MANDATE
+Under Bank Secrecy Act (BSA) and Financial Crimes Enforcement Network (FinCEN)
+requirements, financial institutions must maintain customer transaction histories for a
+minimum statutory period of 7 years.
+2. RETENTION & ARCHIVAL SPECIFICATION
+Rule AML-01: Financial transaction records whose transaction_date is older than 7 years
+must be systematically transferred to the secondary compliance archive repository.
+3. MANDATORY COMPLIANCE EXCEPTIONS
+Exception EXC-01 (Active Investigation Freeze): Any transaction associated with an open
+compliance inquiry or flagged with an active investigation status (investigation_status =
+'ACTIVE') is strictly exempt from archival and source deletion.
+Exception EXC-02 (Statutory Legal Hold): Any account or record marked under legal hold
+(legal_hold = 1) must be preserved indefinitely until investigation resolution.
+4. AUDIT AUDITABILITY
+Source records may only be deleted following 100% cryptographic reconciliation and
+dual-officer electronic signoff.

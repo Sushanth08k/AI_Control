@@ -133,6 +133,10 @@ class TerminologyMapping(BaseModel):
     mapping_status: MappingStatus = MappingStatus.PENDING_REVIEW
 
 
+TABLE_MISSING_ACTION = "Table row has no explicit action; action left unknown."
+TABLE_MISSING_MODALITY = "Table row does not state an obligation modality."
+
+
 class RequirementFragment(BaseModel):
     fragment_id: str
     document_id: Optional[str] = None
@@ -265,6 +269,8 @@ class AssociationDecisionCategory(str, Enum):
 
 
 class FragmentRelationship(BaseModel):
+    retrieval_rank: Optional[int] = None
+    semantic_similarity: Optional[float] = None
     source_fragment_id: str
     target_fragment_id: str
     relationship_type: FragmentRelationType
@@ -345,6 +351,9 @@ class ControlRequirement(BaseModel):
     actor: Optional[str] = None
     object: Optional[str] = None
     scope: Optional[str] = None
+    normalized_frequency: Optional[str] = None
+    normalized_deadline: Optional[str] = None
+    normalized_retention_period: Optional[str] = None
     frequency: Optional[str] = None
     time_period: Optional[str] = None
     retention_period: Optional[str] = None
@@ -416,6 +425,12 @@ class ExtractedTable(BaseModel):
 
 
 class RequirementDependency(BaseModel):
+    applicable_action: Optional[str] = None
+    applicable_requirement_id: Optional[str] = None
+    review_only: bool = False
+    applicability: Optional[str] = None
+    semantic_similarity: Optional[float] = None
+    target_fragment_id: Optional[str] = None
     source_requirement_id: str
     target_requirement_id: str
     relationship_type: DependencyRelationType

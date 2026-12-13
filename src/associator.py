@@ -17,7 +17,8 @@ The context graph produced by Stage C is used for section containment / table me
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Set, Tuple
 
 import networkx as nx
@@ -25,8 +26,6 @@ import networkx as nx
 from .linguistics import concept_stem, content_stems, verb_lemma
 from .models import (
     AssociationDecisionCategory as Cat,
-    AttributeType,
-    BlockType,
     FragmentRelationship,
     FragmentRelationType as Rel,
     RequirementFragment,
@@ -146,6 +145,8 @@ class CrossContextAssociator:
         return a, u
 
     def associate_detailed(self, fragments: List[RequirementFragment], graph: Optional[nx.DiGraph] = None):
+        if len({f.document_id for f in fragments}) > 1:
+            raise ValueError("Fragment association requires a single document.")
         idx = ContextIndex(fragments, graph)
         self.consolidated_anchor_ids = set()
         self.fragment_links = []
@@ -203,11 +204,63 @@ class CrossContextAssociator:
                     for r in trs:
                         self.fragment_links.append((a.fragment_id, r.fragment_id, "REFERS_TO", f"{a.fragment_id} refers to Table {num}"))
 
+        # The lead supplies obligation strength only. Row values remain cell-sourced.
+        leads = {(f.document_id, f.block_id): f for f in fragments if f.fragment_kind == "table_lead"}
+        for row in rows:
+            lead = leads.get((row.document_id, row.lead_in_block_id))
+            if not lead:
+                continue
+            used.add(lead.fragment_id)
+            if row.attributes.get("modality", "unknown") != "unknown" or row.fragment_id in promoted_ids:
+                continue
+            promoted.append(row)
+            promoted_ids.add(row.fragment_id)
+            add(row, lead, AssociationCandidate(
+                anchor_id=row.fragment_id, fragment_id=lead.fragment_id, score=0.95,
+                reasons=["mandatory schedule introduced directly above this table"],
+                relationship_type=Rel.SUPPORTS, decision_category=Cat.EXPLICITLY_SUPPORTED,
+                evidence_type="STRUCTURAL", attrs=[], inherit=["modality"], flags=["table_lead"]))
+
+            if row.attributes.get("matrix_kind") == "activity":
+                self._link_activity_restatements(row, anchors, assoc, add)
+
+        # A checklist may summarize the policy in compact imperatives. Only
+        # collapse unique, same-document matches in both directions.
+        summaries = {}
+        for row in rows:
+            if row.fragment_id not in promoted_ids:
+                host = self._summary_host(row, anchors)
+                if host:
+                    summaries.setdefault(host.fragment_id, []).append(row)
+        for host_id, matches in summaries.items():
+            if len(matches) != 1:
+                continue
+            row = matches[0]
+            host = idx.by_id[host_id]
+            add(host, row, AssociationCandidate(
+                anchor_id=host_id, fragment_id=row.fragment_id, score=0.9,
+                reasons=["unique policy clause matching the control expectation and its qualifiers"],
+                relationship_type=Rel.SUPPORTS, decision_category=Cat.CONTEXTUALLY_SUPPORTED,
+                attrs=["source_identifier", "evidence_requirement"], flags=["control_summary"]))
+            used.add(row.fragment_id)
+
         # ---- 2. remaining table rows: merge into a matching prose anchor, or stand alone -----------------
         for r in rows:
-            if r.fragment_id in promoted_ids:
+            if r.fragment_id in promoted_ids or r.fragment_id in used:
                 continue
-            host = self._row_host(r, anchors, idx)
+            if (not r.attributes.get("action") and not r.attributes.get("requirement_text")
+                    and not any(r.attributes.get(k) for k in PARAM_KEYS)):
+                continue
+            # A separately identified control cannot be consumed as a parameter.
+            standalone = r.attributes.get("source_identifier") or (
+                r.attributes.get("retention_period") and r.attributes.get("retention_start_point")
+                and r.attributes.get("object")
+            )
+            host = None if standalone else self._row_host(r, anchors, idx)
+            if host is None and not standalone and not r.attributes.get("action") and not r.attributes.get("requirement_text"):
+                # An unlinked parameter is not a control. Keep the source row available for review.
+                r.review_reasons = list(dict.fromkeys(r.review_reasons + ["No governing obligation for table parameters."]))
+                continue
             if host is not None:
                 cand = AssociationCandidate(
                     anchor_id=host.fragment_id, fragment_id=r.fragment_id, score=0.88,
@@ -241,7 +294,30 @@ class CrossContextAssociator:
                 used.add(item.fragment_id)
 
         for f in fragments:
-            if f.fragment_kind not in ("exception", "qualifier"):
+            # A separately numbered exemption remains an obligation of its
+            # own. Link each named activity only when its target is unique.
+            if f.is_anchor and f.is_exception and f.exempt_from:
+                for activity in re.split(r"\s+(?:and|or)\s+|,\s*", f.exempt_from.rstrip("."), flags=re.I):
+                    targets = [a for a in anchors if a is not f and not a.is_exception
+                               and a.fragment_id not in self.consolidated_anchor_ids
+                               and self._matches_exemption(activity, a)]
+                    if len(targets) != 1:
+                        f.review_reasons.append(f"Check exemption scope for '{activity}' ({len(targets)} targets).")
+                        continue
+                    target = targets[0]
+                    why = f"Named exemption for {activity} matches one activity in this document"
+                    add(target, f, AssociationCandidate(
+                        anchor_id=target.fragment_id, fragment_id=f.fragment_id, score=0.87,
+                        reasons=[why], relationship_type=Rel.EXCEPTION_TO,
+                        decision_category=Cat.CONTEXTUALLY_SUPPORTED, attrs=["exception"],
+                        flags=["named_exemption"]))
+                    self.fragment_links.append((f.fragment_id, target.fragment_id, "EXCEPTION_TO", why))
+                continue
+            if f.is_anchor or f.fragment_kind not in ("exception", "qualifier"):
+                continue
+            if f.attributes.get("schedule_activity"):
+                # A named activity can refer to an entirely different section.
+                # Do not attach its frequency by proximity.
                 continue
             targets, reasons, cat = self._resolve_qualifier(f, anchors, rows, idx, promoted_ids, assoc)
             attr = "exception" if f.fragment_kind == "exception" else "condition"
@@ -267,6 +343,7 @@ class CrossContextAssociator:
             cand = AssociationCandidate(
                 anchor_id=host.fragment_id, fragment_id=f.fragment_id, score=score, reasons=why,
                 relationship_type=Rel.CONTINUES, decision_category=Cat.CONTEXTUALLY_SUPPORTED,
+                flags=["supporting_clause"] if f.action_lemma in {"include", "specify", "contain", "explain", "describe"} else [],
                 attrs=[k for k in PARAM_KEYS if f.attributes.get(k)])
             add(host, f, cand)
             used.add(f.fragment_id)
@@ -315,7 +392,7 @@ class CrossContextAssociator:
                     add(f, best, cand)
 
         # ---- 7. role assignments (actor stated in another sentence / document) ---------------------------------
-        self._role_assignments(anchors, assoc, rels, add)
+        self._role_assignments(anchors, assoc, rels, add, idx)
 
         # ---- 8. definitions ------------------------------------------------------------------------------------
         defs = [f for f in fragments if f.fragment_kind == "definition"]
@@ -338,6 +415,8 @@ class CrossContextAssociator:
             linked_pairs = {(r.source_fragment_id, r.target_fragment_id) for r in rels}
             linked_pairs |= {(r.target_fragment_id, r.source_fragment_id) for r in rels}
             for f in fragments:
+                if f.attributes.get("schedule_activity") or (f.exempt_from and not f.is_anchor):
+                    continue
                 if f.fragment_kind in ("table_row", "definition") or f.evidence_list_parent:
                     continue
                 if not f.is_anchor and f.fragment_id in used:
@@ -399,12 +478,46 @@ class CrossContextAssociator:
 
         # ---- unresolved: dependent fragments nobody claimed ------------------------------------------------------
         unresolved: List[RequirementFragment] = []
+        pending = []
         for f in fragments:
-            if f.is_anchor or f.fragment_kind in ("table_row", "definition"):
+            if f.is_anchor or f.fragment_kind == "definition":
+                continue
+            if f.fragment_kind == "table_row" and f.fragment_id in promoted_ids:
                 continue
             if f.fragment_id in used:
                 continue
+            pending.append((f, self._retrieve_support(f, anchors)))
+
+        # Resolve competing schedules together, independent of source order.
+        claims = Counter(ps[0].target_fragment_id for f, ps in pending
+                         if ps and f.attributes.get("frequency"))
+        for f, proposals in pending:
+            if proposals and f.attributes.get("schedule_activity"):
+                top = proposals[0]
+                host = idx.by_id[top.target_fragment_id]
+                if claims[host.fragment_id] > 1:
+                    top.contradictory_signals.append("Multiple schedules target this obligation")
+                if (len(proposals) == 1 and not top.contradictory_signals
+                        and top.semantic_similarity >= 0.55
+                        and not assoc.get(host.fragment_id)
+                        and self._same_activity(f, host)):
+                    top.resolved = True
+                    top.review_required = False
+                    top.decision_category = Cat.CONTEXTUALLY_SUPPORTED
+                    top.evidence_type = "SEMANTIC_SCHEDULE"
+                    top.confidence = top.semantic_similarity
+                    top.explanation = (f"Applied {f.attributes['frequency']} from {f.fragment_id}. "
+                                       "One compatible activity matched both action and object.")
+                    assoc.setdefault(host.fragment_id, []).append(AssociationCandidate(
+                        anchor_id=host.fragment_id, fragment_id=f.fragment_id, score=top.confidence,
+                        reasons=[top.explanation], relationship_type=Rel.QUALIFIES,
+                        attrs=["frequency"], flags=["semantic_schedule"]))
+                    rels.append(top)
+                    continue
             unresolved.append(f)
+            if proposals:
+                rels.extend(proposals)
+                continue
             rels.append(FragmentRelationship(
                 source_fragment_id=f.fragment_id, target_fragment_id=f.fragment_id, relationship_type=Rel.INDEPENDENT_OF,
                 decision_category=Cat.INSUFFICIENT_EVIDENCE, supporting_signals=[], contradictory_signals=["no antecedent could be resolved"],
@@ -417,6 +530,111 @@ class CrossContextAssociator:
             assoc.setdefault(r.fragment_id, [])
         return assoc, unresolved, rels, promoted
 
+    @staticmethod
+    def _same_activity(fragment, anchor):
+        """Require an unqualified mandatory duty and exact normalized activity."""
+        attrs = anchor.attributes
+        if attrs.get("modality") != "must" or any(attrs.get(k) for k in PARAM_KEYS):
+            return False
+        if not re.search(r"\b(?:schedule|calendar|frequencies)\b", fragment.section_title or "", re.I):
+            return False
+        aliases = {"assessment": "evaluate", "assess": "evaluate", "evaluation": "evaluate",
+                   "vendor": "supplier", "testing": "test", "inspection": "inspect",
+                   "verification": "verify", "reconciliation": "reconcile"}
+
+        def terms(text):
+            words = re.findall(r"[\w-]+", text.casefold())
+            tokens = []
+            for word in words:
+                if word in {"the", "a", "an"}:
+                    continue
+                if word.endswith("s") and not word.endswith("ss"):
+                    word = word[:-1]
+                tokens.append(aliases.get(word, word))
+            return tokens
+
+        action = terms(anchor.action_lemma or "")
+        obj = terms(attrs.get("object", ""))
+        topic = terms(fragment.attributes["schedule_activity"])
+        if len(action) != 1 or not obj or not topic:
+            return False
+        if topic[-1] == action[0]:
+            topic.pop()
+        elif topic[0] == action[0]:
+            topic.pop(0)
+        else:
+            return False
+        if obj == ["third-party", "supplier"] and topic == ["supplier"]:
+            return True
+        return obj == topic
+
+    def _retrieve_support(self, fragment, anchors):
+        """Search the whole document for unclaimed qualifiers, outside lexical rules.
+
+        Keep suggestions out of assoc, fragment_links and the resolved graph.
+        Similarity alone cannot establish which obligation a qualifier governs.
+        """
+        if (not self.enable_semantic_evidence or not self.embedding_provider or not fragment.document_id
+                or fragment.fragment_kind not in {"qualifier", "exception"}
+                or fragment.table_id or fragment.ref_targets or fragment.scope_ref_targets
+                or fragment.lead_in_block_id or fragment.evidence_list_parent):
+            return []
+        fields = [k for k in PARAM_KEYS if fragment.attributes.get(k)]
+        if not fields:
+            return []
+        query = fragment.attributes.get("schedule_activity") or fragment.text
+        if len(content_stems(query, {"days", "months", "years", "within", "every"})) < 2:
+            return []
+        ranked = []
+        for anchor in anchors:
+            if (anchor.document_id != fragment.document_id or anchor.fragment_kind != "obligation"
+                    or anchor.fragment_id in self.consolidated_anchor_ids or anchor.is_exception
+                    or anchor.evidence_list_parent or anchor.table_id
+                    or not self._consistency_guard(fragment, anchor)[0]):
+                continue
+            try:
+                score = self.embedding_provider.similarity(query, anchor.text)
+                basis = "anchor sentence"
+                # The responsible role can dominate short schedule descriptions.
+                # Also compare a multi-word object while preserving the full citation.
+                obj = anchor.attributes.get("object", "")
+                if fragment.attributes.get("schedule_activity") and len(content_stems(obj)) >= 2:
+                    object_score = self.embedding_provider.similarity(query, obj)
+                    if object_score > score:
+                        # A weak noun-only match may connect different activities
+                        # in a common domain. Require the predicate to agree too.
+                        if object_score < 0.40 and score < 0.35:
+                            action = anchor.action_lemma or anchor.attributes.get("action")
+                            if not action or self.embedding_provider.similarity(query, f"{action} {obj}") < 0.35:
+                                continue
+                        score, basis = object_score, f"anchor object '{obj}'"
+            except Exception:
+                return []
+            if 0.35 <= score <= 1:
+                ranked.append((score, anchor, basis))
+        ranked.sort(key=lambda item: (-item[0], item[1].fragment_id))
+        proposals = []
+        for rank, (score, anchor, basis) in enumerate(ranked[:3], 1):
+            warnings = []
+            if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 0.08:
+                warnings.append("Similar scores for multiple anchors")
+            if score < 0.5:
+                warnings.append("Weak semantic match")
+            for key in fields:
+                if anchor.attributes.get(key):
+                    warnings.append(f"Anchor already states {key}")
+            proposals.append(FragmentRelationship(
+                source_fragment_id=fragment.fragment_id, target_fragment_id=anchor.fragment_id,
+                source_document_id=fragment.document_id, target_document_id=anchor.document_id,
+                source_reference=_to_source_ref(fragment), target_reference=_to_source_ref(anchor),
+                relationship_type=Rel.EXCEPTION_TO if fragment.is_exception else Rel.QUALIFIES,
+                evidence_type="SEMANTIC_RETRIEVAL", decision_category=Cat.INSUFFICIENT_EVIDENCE,
+                retrieval_rank=rank, semantic_similarity=round(score, 4), guard_result="passed",
+                supporting_signals=fields, contradictory_signals=warnings,
+                review_required=True, resolved=False,
+                explanation=f"Compared '{query}' with the {basis}. Confirm the action and scope."))
+        return proposals
+
     def requirement_links(self, frag_to_req: Dict[str, str], fragments: List[RequirementFragment]) -> List[Tuple[str, str, str, str]]:
         """Translate fragment-level structural links into requirement-level (source, target, type, explanation)."""
         by_id = {f.fragment_id: f for f in fragments}
@@ -426,8 +644,13 @@ class CrossContextAssociator:
             if not s_req or not t_req or s_req == t_req:
                 continue
             sf = by_id.get(src)
-            if kind == "DERIVED_FROM":
-                out.append((t_req, s_req, "PREREQUISITE_OF", f"{s_req} operates on a by-product of {t_req}: {why}"))
+            if kind == "EXCEPTION_TO":
+                out.append((s_req, t_req, kind, why))
+            elif kind == "DERIVED_FROM":
+                # Shared topics alone do not establish an ordering constraint.
+                parent = by_id[tgt]
+                explicit = not sf.derived_stems or concept_stem(parent.action_lemma or "") in sf.derived_stems
+                out.append((t_req, s_req, "PREREQUISITE_OF" if explicit else "RELATED_TO", why))
             elif kind == "REFERS_TO":
                 is_exc = bool(sf and (concept_stem("exception") in stems_of(sf) or (sf.action_lemma or "") == "request" and "except" in " ".join(stems_of(sf))))
                 out.append((s_req, t_req, "EXCEPTION_TO" if is_exc else "RELATED_TO", why))
@@ -436,6 +659,22 @@ class CrossContextAssociator:
         return out
 
     # ---------------------------------------------------------------- rules
+    @staticmethod
+    def _matches_exemption(activity, anchor):
+        action = (anchor.action_lemma or "").casefold()
+        term = activity.casefold().strip()
+        named = re.fullmatch(r"(\w+) of (?:the )?(.+)", term)
+        if named:
+            obj = re.sub(r"^the ", "", anchor.attributes.get("object", "").casefold())
+            return concept_stem(named[1]) == concept_stem(action) and named[2] == obj
+        if term in {"archive", "archival", "archiving"}:
+            return action == "archive" or (action in {"move", "transfer"} and
+                bool(re.search(r"\b(?:to|into)\b[^.;]*\barchiv(?:e|al)\b", anchor.text, re.I)))
+        if term in {"deletion", "source deletion"}:
+            return action == "delete" and (term == "deletion" or
+                bool(re.search(r"\bsource\b", anchor.attributes.get("object", ""), re.I)))
+        return bool(action and concept_stem(term) == concept_stem(action))
+
     @staticmethod
     def _is_table_donor(a: RequirementFragment, num: str) -> bool:
         pat = re.compile(rf"\btable\s+{num}\b", re.I)
@@ -449,6 +688,79 @@ class CrossContextAssociator:
     @staticmethod
     def _shared(a: RequirementFragment, b: RequirementFragment) -> str:
         return ", ".join(sorted(stems_of(a) & stems_of(b))[:4])
+
+    def _link_activity_restatements(self, row, anchors, assoc, add):
+        """Absorb a prose schedule only when its activity, scope and timing are covered."""
+        def cadence(value):
+            value = re.sub(r"^(?:at least )?(?:once )?", "", value.casefold())
+            return re.sub(r"^every (?:calendar )?(month|year|quarter)$",
+                          lambda m: {"month": "monthly", "year": "annually", "quarter": "quarterly"}[m[1]], value)
+
+        attrs = row.attributes
+        extra = attrs.get("condition", "")
+        for a in anchors:
+            fields = a.attributes
+            if (a.document_id != row.document_id or a.section_id != row.section_id
+                    or a.fragment_id in self.consolidated_anchor_ids or assoc.get(a.fragment_id)
+                    or fields.get("actor") != attrs.get("actor") or fields.get("modality") != "must"
+                    or a.clause_id or any(fields.get(k) for k in ("exception", "deadline", "approval_requirement",
+                                                                  "evidence_requirement", "retention_period"))):
+                continue
+            obj = fields.get("object", "")
+            freq = cadence(fields.get("frequency", ""))
+            same = (a.action_lemma in {"perform", "conduct", "execute"}
+                    and content_stems(obj) == content_stems(attrs["object"])
+                    and freq == cadence(attrs["frequency"]) and not fields.get("condition"))
+            # A narrower schedule is supported only by an explicit conditional interval
+            # in this row, never by a match on the interval alone.
+            scope = content_stems(obj)
+            scope -= {"asset", "servic", "bank", "support", "supporting", "banking"}
+            extra_terms = content_stems(extra.replace("-service", " service"))
+            narrower = (a.action_lemma and concept_stem(a.action_lemma) in content_stems(attrs["object"])
+                        and freq and extra.casefold().startswith(freq + " for ")
+                        and scope and scope <= extra_terms and not fields.get("condition"))
+            if same or narrower:
+                self.consolidated_anchor_ids.add(a.fragment_id)
+                add(row, a, AssociationCandidate(
+                    anchor_id=row.fragment_id, fragment_id=a.fragment_id, score=0.94,
+                    reasons=["same activity and covered schedule in this section"],
+                    relationship_type=Rel.SUPPORTS, decision_category=Cat.CONTEXTUALLY_SUPPORTED,
+                    attrs=[], flags=["schedule_condition" if narrower else "schedule_frequency"]))
+
+    def _summary_host(self, row, anchors):
+        attrs = row.attributes
+        if not all(attrs.get(k) for k in ("source_identifier", "requirement_text", "evidence_requirement")):
+            return None
+        if attrs.get("modality") != "unknown" or any(attrs.get(k) for k in (
+                "condition", "exception", "actor", "frequency", "deadline", "retention_start_point")):
+            return None
+
+        def terms(text):
+            numbers = "zero one two three four five six seven eight nine ten eleven twelve".split()
+            text = re.sub(r"\b\d+\b", lambda m: numbers[int(m[0])] if len(m[0]) <= 2 and int(m[0]) < len(numbers)
+                          else m[0], text.casefold())
+            return content_stems(text) | set(re.findall(r"\d+", text))
+
+        wanted = terms(attrs["requirement_text"])
+        if len(wanted) < 3:
+            return None
+        matches = []
+        for anchor in anchors:
+            if (anchor.document_id != row.document_id or anchor.fragment_kind != "obligation"
+                    or anchor.attributes.get("source_identifier") or anchor.attributes.get("modality") != "must"
+                    or anchor.sentence_group):
+                continue
+            text = anchor.attributes.get("clause_text", anchor.text)
+            actual = terms(text)
+            if attrs.get("retention_period") and terms(attrs["retention_period"]) != terms(
+                    anchor.attributes.get("retention_period", "")):
+                continue
+            # Eligibility may be stated as reaching a threshold in the detailed clause.
+            if re.search(r"\breach(?:ing|ed|es)?\b[^.;]*\bthreshold\b", text, re.I):
+                actual.add(concept_stem("eligible"))
+            if wanted <= actual and anchor.fragment_id not in self.consolidated_anchor_ids:
+                matches.append(anchor)
+        return matches[0] if len(matches) == 1 else None
 
     def _row_host(self, row: RequirementFragment, anchors: List[RequirementFragment], idx: ContextIndex) -> Optional[RequirementFragment]:
         """A prose obligation in the same section whose object is the thing the row parameterises."""
@@ -515,6 +827,26 @@ class CrossContextAssociator:
         # (d) content-based: exemption target ("excluded from deletion") named in an anchor of this section
         if f.exempt_from:
             st = content_stems(f.exempt_from)
+            # A fully named exemption can span sections. Prefer the single
+            # parameterized rule to a repeated statement of responsibility.
+            exact = [a for a in anchors if a.document_id == f.document_id
+                     and a.fragment_id not in self.consolidated_anchor_ids
+                     and a.attributes.get("object", "").casefold() == f.exempt_from.casefold()]
+            named_action = re.fullmatch(r"(\w+)\s+of\s+(?:the\s+)?(.+)", f.exempt_from, re.I)
+            if named_action:
+                exact = [a for a in anchors if a.document_id == f.document_id
+                         and a.fragment_id not in self.consolidated_anchor_ids
+                         and self._matches_exemption(f.exempt_from, a)]
+                if not exact or len({a.attributes.get("actor") for a in exact if a.attributes.get("actor")}) > 1:
+                    return [], [], Cat.INSUFFICIENT_EVIDENCE
+            if len(st) >= 2 and exact:
+                scheduled = [a for a in exact if a.attributes.get("frequency") or a.attributes.get("deadline")]
+                if len(scheduled) == 1 and len({a.action_lemma for a in exact}) == 1:
+                    exact = scheduled
+                if len(exact) == 1:
+                    return exact, [f"exact exemption target '{f.exempt_from}'"], Cat.CONTEXTUALLY_SUPPORTED
+            if named_action:
+                return [], [], Cat.INSUFFICIENT_EVIDENCE
             hosts = [a for a in anchors if a.document_id == f.document_id and a.section_id == f.section_id and st & stems_of(a) and a.fragment_id not in self.consolidated_anchor_ids]
             if hosts:
                 return hosts, [f"exemption refers to '{f.exempt_from}'"], Cat.CONTEXTUALLY_SUPPORTED
@@ -549,15 +881,23 @@ class CrossContextAssociator:
         for a in cands:  # nearest first
             if ns in stems_of(a):
                 return a
-        # cross-document fallback: the antecedent lives in another document of the batch
-        others = [a for a in anchors if a.document_id != f.document_id and a.fragment_kind != "table_row"]
-        for a in sorted(others, key=lambda a: -idx.pos[a.fragment_id]):
-            if ns in stems_of(a):
-                return a
         return None
 
     def _resolve_anaphor(self, f: RequirementFragment, anchors, idx) -> Tuple[Optional[RequirementFragment], float, List[str]]:
         nouns = [a.split(":", 1)[1] for a in f.anaphors if a.startswith("demonstrative:") and a.split(":", 1)[1]]
+        # A short demonstrative noun can be shared by unrelated activities.
+        # Prefer the entire named subject before falling back to recency.
+        subject = f.attributes.get("object", "").casefold()
+        if nouns and len(subject.split()) >= 2:
+            exact = [a for a in anchors if a.document_id == f.document_id
+                     and idx.pos[a.fragment_id] < idx.pos[f.fragment_id]
+                     and a.fragment_id not in self.consolidated_anchor_ids
+                     and a.attributes.get("object", "").casefold() == subject
+                     and a.action_lemma == f.action_lemma]
+            if len(exact) == 1:
+                return exact[0], 0.92, [f"full subject and action match in {exact[0].fragment_id}"]
+            if len(exact) > 1 and len({a.text.casefold() for a in exact}) > 1:
+                return None, 0.0, []
         for n in nouns:
             host = self._match_noun(n, f, anchors, idx)
             if host is not None:
@@ -570,8 +910,9 @@ class CrossContextAssociator:
         return None, 0.0, []
     def _resolve_derived(self, f: RequirementFragment, anchors, idx) -> Tuple[Optional[RequirementFragment], float, List[str]]:
         fp = idx.pos[f.fragment_id]
-        prior = [a for a in anchors if idx.pos[a.fragment_id] < fp or True]
-        prior = [a for a in prior if a.document_id == f.document_id and a is not f and a.fragment_kind != "table_row"
+        # A change to a retention period is not the activity that created the records.
+        prior = [a for a in anchors if not re.search(r"\bretention\b", a.attributes.get("object", ""), re.I)
+                 and a.document_id == f.document_id and a is not f and a.fragment_kind != "table_row"
                  and a.action_class not in ("retention", "disposal") and a.fragment_id not in self.consolidated_anchor_ids]
         if f.derived_stems:
             want = set(f.derived_stems)
@@ -836,22 +1177,15 @@ class CrossContextAssociator:
             rel_name, base_score, rel_reason = pair
 
             # Separate confidence calibration: typed/taxonomy [0.58, 0.68] vs general [0.55, 0.63]
-            bonus = 0.0
+            shared = stems_of(frag) & stems_of(a)
+            bonus = min(0.05, 0.025 * len(shared))
+            cos = None
             if self.embedding_provider is not None:
                 try:
-                    vecs = self.embedding_provider.embed([frag.text, a.text])
-                    if len(vecs) == 2 and len(vecs[0]) == len(vecs[1]):
-                        dot = sum(x * y for x, y in zip(vecs[0], vecs[1]))
-                        n1 = sum(x * x for x in vecs[0]) ** 0.5
-                        n2 = sum(y * y for y in vecs[1]) ** 0.5
-                        cos = dot / max(n1 * n2, 1e-9)
-                        if cos > 0:
-                            bonus = min(0.06, 0.08 * cos)
+                    cos = self.embedding_provider.similarity(frag.text, a.text)
+                    bonus = max(bonus, min(0.06, 0.08 * cos))
                 except Exception:
-                    bonus = 0.0
-            else:
-                shared = stems_of(frag) & stems_of(a)
-                bonus = min(0.05, 0.025 * len(shared))
+                    cos = None
 
             cap = 0.68 if is_typed else 0.63
             score = round(min(cap, base_score + bonus), 3)
@@ -863,6 +1197,8 @@ class CrossContextAssociator:
                 best_host = a
                 best_rel = rel_name
                 best_reasons = [rel_reason, f"semantic_relationship={rel_name}"]
+                if cos is not None:
+                    best_reasons.append(f"embedding_similarity={cos:.3f}")
                 last_guard = guard_res
 
         return best_host, best_score, best_rel, best_reasons, last_guard
@@ -892,24 +1228,36 @@ class CrossContextAssociator:
             return True
         return tl in GENERIC_ACTIONS or (dl in GENERIC_ACTIONS and tl in GENERIC_ACTIONS)
 
-    def _role_assignments(self, anchors, assoc, rels, add) -> None:
+    def _role_assignments(self, anchors, assoc, rels, add, idx) -> None:
         donors = [a for a in anchors if a.attributes.get("actor") and not any(a.attributes.get(k) for k in PARAM_KEYS)
                   and a.fragment_id not in self.consolidated_anchor_ids and not a.table_id
-                  and (a.action_lemma in GENERIC_ACTIONS or a.wrapper_donor)]
+                  and a.fragment_kind == "obligation"]
         for d in donors:
             d_obj = content_stems(d.attributes.get("object", "") or d.attributes.get("scope", ""))
             if len(d_obj) < 1:
                 continue
             best, bo = None, 0.0
+            tied = False
             for t in anchors:
                 if t is d or t.attributes.get("actor") or t.fragment_id in self.consolidated_anchor_ids or t.fragment_kind == "table_row":
                     continue
                 if not any(t.attributes.get(k) for k in PARAM_KEYS):
                     continue
                 t_obj = content_stems(t.attributes.get("object", "") or t.attributes.get("scope", ""))
+                if d.action_lemma not in GENERIC_ACTIONS and not d.wrapper_donor:
+                    # Specific actions need an exact local active/passive pair.
+                    if (not d.action_lemma or d.action_lemma != t.action_lemma
+                            or d.document_id != t.document_id or d.clause_id or t.clause_id
+                            or d.attributes.get("object", "").casefold() != t.attributes.get("object", "").casefold()
+                            or not any(t.attributes.get(k) for k in ("frequency", "deadline", "retention_period"))):
+                        continue
                 shared = d_obj & t_obj
                 ov = len(shared) / max(min(len(d_obj), len(t_obj)), 1) if t_obj else 0
-                if len(shared) >= 2 and ov >= 0.5 and ov > bo:
+                if d_obj == t_obj and d.document_id == t.document_id:
+                    ov += 1  # Full subject match outranks a subset.
+                if len(shared) >= 2 and ov >= 0.5 and ov >= bo:
+                    if d.attributes.get("modality") != t.attributes.get("modality") and not d.wrapper_donor:
+                        continue
                     if not self._actions_compatible(d, t):
                         if not any(r.source_fragment_id == d.fragment_id and r.target_fragment_id == t.fragment_id for r in rels):
                             add(t, d, AssociationCandidate(
@@ -921,13 +1269,31 @@ class CrossContextAssociator:
                                 expl=f"Uncertain cross-context role link {d.fragment_id} -> {t.fragment_id}: incompatible actions; preserved for human review without assigning actor.")
                             assoc[t.fragment_id] = [c for c in assoc[t.fragment_id] if c.decision_category != Cat.INSUFFICIENT_EVIDENCE]
                         continue
+                    tied = ov == bo
                     best, bo = t, ov
-            if best is not None:
+            if best is not None and not tied:
+                assigned = [idx.by_id[c.fragment_id].attributes.get("actor")
+                            for c in assoc.get(best.fragment_id, []) if "role_assignment" in c.flags]
+                if assigned and d.attributes["actor"] not in assigned:
+                    continue
                 self.consolidated_anchor_ids.add(d.fragment_id)
                 add(best, d, AssociationCandidate(
                     anchor_id=best.fragment_id, fragment_id=d.fragment_id, score=0.85,
                     reasons=["complementary actor role assignment", f"shared object/scope ({self._shared(d, best)})"],
                     relationship_type=Rel.SUPPORTS, decision_category=Cat.EXPLICITLY_SUPPORTED, attrs=[], inherit=["actor"], flags=["role_assignment"]))
+                # The donor disappears from reconstruction. Carry its previously resolved
+                # qualifiers to the surviving anchor, with the original fragment as source.
+                attached = {c.fragment_id for c in assoc[best.fragment_id]}
+                for support in assoc.get(d.fragment_id, []):
+                    if support.fragment_id in attached or support.fragment_id == best.fragment_id:
+                        continue
+                    if support.decision_category == Cat.INSUFFICIENT_EVIDENCE:
+                        continue
+                    add(best, idx.by_id[support.fragment_id], replace(
+                        support, anchor_id=best.fragment_id,
+                        reasons=[*support.reasons, f"via role assignment {d.fragment_id}"]))
+                    attached.add(support.fragment_id)
+
 
 
 def idx_key(f: RequirementFragment) -> int:

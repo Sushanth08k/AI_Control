@@ -37,7 +37,7 @@ def test_doc1_access_notes_acceptance():
 
     # R3: 5.1.3 Emergency access must be approved by the CISO before it is granted. Break-glass accounts are exempt.
     assert r3.clause_id == "5.1.3"
-    assert r3.actor is None
+    assert r3.actor == "CISO"  # Explicit agent of the approval action.
     assert "ciso" in (r3.approval_requirement or "").lower()
     assert "before it is granted" in (r3.dependency or "").lower()
     assert "break-glass" in (r3.exception or "").lower()

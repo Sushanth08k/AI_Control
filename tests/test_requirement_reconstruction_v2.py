@@ -523,28 +523,29 @@ def test_da01_table_requirements_preserve_source_expectations_and_cell_provenanc
     result = ControlExtractionPipeline().run_file(sample)
 
     expected = {
-        "DA-R1": ("Retain transaction records for 7 years", "retain", "transaction records"),
-        "DA-R2": ("Archive eligible records", "archive", "eligible records"),
-        "DA-R3": ("Two distinct deletion approvals", None, None),
-        "DA-R4": ("Verify count and checksum", "verify", "count and checksum"),
+        "DA-R1": ("Retain transaction records for 7 years", "retained", "Customer transaction records"),
+        "DA-R2": ("Archive eligible records", "transferred", "Records reaching the archival threshold"),
+        "DA-R3": ("Two distinct deletion approvals", "require", "two distinct approvals"),
+        "DA-R4": ("Verify count and checksum", "have", "verified SHA-256 checksum manifest"),
     }
-    for identifier, (source_text, action, obj) in expected.items():
-        requirement = next(r for r in result.requirements if r.source_identifier == identifier)
-        assert requirement.requirement_text == source_text
-        assert requirement.action == action
-        assert requirement.object == obj
-        assert requirement.original_requirement_text is not None
-        assert source_text in requirement.original_requirement_text
-        assert all(value != identifier for value in (requirement.action, requirement.object, requirement.scope))
+    assert len(result.requirements) == 10
+    for identifier, (summary, action, obj) in expected.items():
+        requirement, = [r for r in result.requirements if r.source_identifier == identifier]
+        assert requirement.action == action and obj in requirement.object
+        assert requirement.modality == ModalityType.MANDATORY
+        assert summary in [ref.text for ref in requirement.attribute_provenance["requirement_text"]]
+        assert requirement.original_requirement_text in requirement.requirement_text
         assert requirement.attribute_provenance["source_identifier"][0].text == identifier
-        assert requirement.attribute_provenance["requirement_text"][0].text == source_text
         assert requirement.attribute_provenance["evidence_requirement"][0].column_header == "Evidence to inspect"
-        assert requirement.evidence_requirement
-        assert not requirement.evidence_requirement.startswith("s ")
+        assert any(ref.table_id for ref in requirement.source_fragments)
+        assert any(not ref.table_id for ref in requirement.source_fragments)
+        assert requirement.evidence_requirement and not requirement.evidence_requirement.startswith("s ")
         if identifier == "DA-R1":
             assert requirement.evidence_requirement == "Record dates and retention schedule"
-            assert requirement.retention_period == "7 years"
-        assert requirement.actor is None and requirement.frequency is None and requirement.deadline is None
+            assert requirement.retention_period == "seven years"
+            assert "transaction close date" in requirement.retention_start_point
+        if identifier == "DA-R3":
+            assert "Records Owner and the Compliance Reviewer" in requirement.approval_requirement
 
 
 def test_matrix_table_without_action_column_yields_one_requirement_per_activity(res):

@@ -199,18 +199,19 @@ def build_annotated_ground_truth_cases() -> List[GroundTruthCase]:
             ],
             expected_requirements=[
                 GroundTruthRequirement(
-                    expected_id="GT-5",
+                    expected_id="GT-5A",
                     category="cross_document",
                     anchor_substring="Full database backups",
-                    expected_attributes={
-                        "actor": "Database Administrator",
-                        "frequency": "every 24 hours",
-                    },
-                    expected_source_substrings=[
-                        "Full database backups must be performed every 24 hours",
-                        "The Database Administrator is responsible for maintaining database backups",
-                    ],
-                )
+                    expected_attributes={"frequency": "every 24 hours"},
+                    expected_source_substrings=["Full database backups must be performed every 24 hours"],
+                ),
+                GroundTruthRequirement(
+                    expected_id="GT-5B",
+                    category="cross_document",
+                    anchor_substring="responsible for maintaining",
+                    expected_attributes={"actor": "Database Administrator"},
+                    expected_source_substrings=["The Database Administrator is responsible for maintaining database backups"],
+                ),
             ],
         ),
         GroundTruthCase(
@@ -326,6 +327,17 @@ def run_annotated_benchmark_evaluation() -> BenchmarkEvaluationReport:
     for gt_case in build_annotated_ground_truth_cases():
         batch = [(content.encode("utf-8"), fname) for fname, content in gt_case.documents]
         res = pipeline.run_bytes_batch(batch)
+        if len(batch) > 1:
+            # The relationship benchmark explicitly measures inter-policy comparisons.
+            comparisons = pipeline.compare_documents(res)
+            res = res.model_copy(deep=True)
+            res.dependencies.extend(comparisons)
+            # The benchmark scores comparison review flags per affected requirement.
+            affected = {rid for edge in comparisons if edge.review_required
+                        for rid in (edge.source_requirement_id, edge.target_requirement_id)}
+            for req in res.requirements:
+                if req.requirement_id in affected:
+                    req.review_required = True
         cases_with_results.append((gt_case, res))
     return ExtractionBenchmarkEvaluator().evaluate_cases(
         cases_with_results, dataset_type="manually_annotated"

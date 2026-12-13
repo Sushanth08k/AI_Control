@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import networkx as nx
+from .linguistics import content_stems, concept_stem
 
 from .models import (
     ControlRequirement,
@@ -44,6 +45,13 @@ def _actions_equivalent(a1: Optional[str], a2: Optional[str]) -> bool:
         if (t1 & grp) and (t2 & grp):
             return True
     return False
+
+
+def _different_populations(left: Optional[str], right: Optional[str]) -> bool:
+    """Recognize a common scope qualified by an explicit residual group."""
+    a, b = (re.split(r"\s+(?:for|to)\s+", (s or "").casefold()) for s in (left, right))
+    return (len(a) == len(b) and len(a) > 1 and a[:-1] == b[:-1]
+            and a[-1].startswith("other ") != b[-1].startswith("other "))
 
 
 def _normalized_scope_tokens(req: ControlRequirement) -> Set[str]:
@@ -106,6 +114,24 @@ def _tokens(text: str) -> Set[str]:
     return {t for t in re.findall(r"[a-zA-Z0-9]{3,}", text.lower()) if t not in STOPWORDS}
 
 
+def _passive_prerequisite(dependency: str, candidate: ControlRequirement) -> bool:
+    """Match a complete passive gate to the same action and object."""
+    match = re.fullmatch(
+        r"(?:only )?(?:after|following) (.+?) (?:is|are|was|were|has been|have been) ([a-z]+)[.]?",
+        dependency.casefold().strip(),
+    )
+    verb = (candidate.action_lemma or "").casefold()
+    if not match or not re.fullmatch("[a-z]+", verb):
+        return False
+    subject, participle = match.groups()
+    scope = (candidate.scope or "").casefold().strip()
+    if subject != scope or not (_tokens(scope) - GENERIC_POLICY_TOKENS):
+        return False
+    if re.search("[^aeiou]y$", verb):
+        return participle == verb[:-1] + "ied"
+    return participle == verb + ("d" if verb.endswith("e") else "ed")
+
+
 def _jaccard(a: Set[str], b: Set[str]) -> float:
     if not a or not b:
         return 0.0
@@ -114,6 +140,63 @@ def _jaccard(a: Set[str], b: Set[str]) -> float:
 
 class RequirementDependencyBuilder:
     """Builds a separate Requirement Dependency Graph after reconstruction and validation."""
+
+    def __init__(self, embedding_provider=None):
+        self.embedding_provider = embedding_provider
+
+    def _conditional_candidates(self, rules):
+        """Only propose a link for an explicit trigger and a matching action branch."""
+        if self.embedding_provider is None:
+            return
+        for rule in rules:
+            if len(rule.document_ids) != 1 or not rule.source_fragments:
+                continue
+            exclusion = re.search(
+                r"\b(?:excluded|exempt) from ([\w -]+?)(?= until | unless |[.,;]|$)",
+                rule.requirement_text, re.I)
+            after = re.fullmatch(r"(?:only )?after ([a-z]+)", rule.dependency or "", re.I)
+            if exclusion and rule.action_lemma in {"exclude", "exempt"}:
+                cue = exclusion.group(1)
+                kind = DependencyRelationType.EXCEPTION_TO
+                condition = rule.requirement_text
+            elif after:
+                cue = after.group(1)
+                kind = DependencyRelationType.PREREQUISITE_OF
+                condition = rule.dependency
+            else:
+                continue
+            subject = re.split(r"\s+(?:subject to|under|marked for|with)\s+", rule.scope or "",
+                               maxsplit=1, flags=re.I)[0] if exclusion else rule.scope
+            scope = content_stems(subject or "", GENERIC_POLICY_TOKENS | EXCEPTION_META_TERMS)
+            for other in rules:
+                if (other is rule or other.document_ids != rule.document_ids
+                        or not other.source_fragments or other.modality != ModalityType.MANDATORY):
+                    continue
+                other_scope = content_stems(other.scope or "", GENERIC_POLICY_TOKENS | EXCEPTION_META_TERMS)
+                if not scope or not other_scope or not (scope <= other_scope or other_scope <= scope):
+                    continue
+                branches = re.split(r"\s+(?:or|and)\s+", other.action_lemma or "")
+                matches = [v for v in branches if v and concept_stem(v) in content_stems(cue)]
+                if len(matches) != 1:
+                    continue
+                src, dst = (rule, other) if exclusion else (other, rule)
+                a, b = src.source_fragments[0], dst.source_fragments[0]
+                if not a.document_id or a.document_id != b.document_id or a.document_id != rule.document_ids[0]:
+                    continue
+                try:
+                    similarity = self.embedding_provider.similarity(src.requirement_text, dst.requirement_text)
+                except Exception:
+                    continue
+                if not 0.5 <= similarity <= 1:
+                    continue
+                yield RequirementDependency(
+                    source_requirement_id=src.requirement_id, target_requirement_id=dst.requirement_id,
+                    relationship_type=kind, source_fragment_id=a.fragment_id, target_fragment_id=b.fragment_id,
+                    evidence=f"{a.text}\n{b.text}", applicability=condition,
+                    applicable_action=matches[0], applicable_requirement_id=other.requirement_id,
+                    semantic_similarity=round(similarity, 4), review_required=True, review_only=True,
+                    explanation=f"Review only. '{condition}' matches the '{matches[0]}' action "
+                                f"of {other.requirement_id}. Other alternatives are outside this link.")
 
     def build(
         self,
@@ -188,7 +271,6 @@ class RequirementDependencyBuilder:
                 if i < j:
                     r1_actor = (r1.actor or "").strip().lower()
                     r2_actor = (r2.actor or "").strip().lower()
-                    actors_compatible = not (r1_actor and r2_actor and r1_actor != r2_actor)
                     sig1 = (
                         r1.modality.value,
                         r1_actor,
@@ -218,7 +300,12 @@ class RequirementDependencyBuilder:
                     r1_concepts = {m.taxonomy_concept_id for m in r1.terminology_mappings if m.mapping_status.value == "accepted"}
                     r2_concepts = {m.taxonomy_concept_id for m in r2.terminology_mappings if m.mapping_status.value == "accepted"}
                     constraints_match = (
-                        actors_compatible
+                        r1_actor == r2_actor
+                        and all(getattr(r1, field) == getattr(r2, field) for field in (
+                            "approval_requirement", "method", "purpose", "evidence_requirement",
+                            "evidence_items", "conditions", "exceptions", "dependency", "deadlines",
+                            "retention_periods", "retention_start_point", "time_period",
+                            "normalized_retention_period", "normalized_deadline", "normalized_frequency"))
                         and r1.modality == r2.modality
                         and (r1.frequency or "").lower() == (r2.frequency or "").lower()
                         and (r1.deadline or "").lower() == (r2.deadline or "").lower()
@@ -234,7 +321,7 @@ class RequirementDependencyBuilder:
                         and ("exception" in norm_t1) == ("exception" in norm_t2)
                     )
 
-                    if exact_dup or semantic_dup:
+                    if constraints_match and (exact_dup or semantic_dup):
                         add_dep(
                             RequirementDependency(
                                 source_requirement_id=r2.requirement_id,
@@ -279,7 +366,9 @@ class RequirementDependencyBuilder:
                     freq_conflict = (
                         r1.frequency
                         and r2.frequency
-                        and r1.frequency.lower() != r2.frequency.lower()
+                        and conditions_compatible
+                        and (r1.normalized_frequency or r1.frequency).lower() != (r2.normalized_frequency or r2.frequency).lower()
+                        and not _different_populations(r1.scope, r2.scope)
                         and not r1.exception
                         and not r2.exception
                         and (r1_exc_topic == r2_exc_topic)
@@ -358,6 +447,10 @@ class RequirementDependencyBuilder:
                     re.search(r"\b(return\s+to\s+standard|normal\s+operations\s+are\s+restored|once\s+restored)\b", r1.requirement_text.lower())
                 )
                 r1_is_exc = bool(EXCEPTION_CUE_RE.search(r1.original_requirement_text or r1.requirement_text)) and not r1_is_restoration
+                # An inline "unless approved" qualifies its own duty. It
+                # does not waive other controls mentioning the same objects.
+                if r1.exception and not re.search(r"\b(?:exception to|exempt from|excluded from|bypass)\b", r1.original_requirement_text or "", re.I):
+                    r1_is_exc = False
                 r2_is_exc = bool(EXCEPTION_CUE_RE.search(r2.original_requirement_text or r2.requirement_text))
                 r2_governs_exceptions = bool(
                     re.search(r"\bexceptions?\b", (r2.scope or "").lower())
@@ -379,7 +472,9 @@ class RequirementDependencyBuilder:
                                 explanation=f"{r1.requirement_id} restores normal operation of {r2.requirement_id} after temporary deviation.",
                             )
                         )
-                elif r1_is_exc and not r2_is_exc and not r2_governs_exceptions and len(non_meta_shared) >= 2:
+                elif (r1_is_exc and not r2_is_exc and not r2_governs_exceptions
+                      and len(non_meta_shared - {"legal", "requirements", "regulatory"}) >= 2
+                      and not re.search(r"\b(?:excluded|exempt) from\b", r1.original_requirement_text or "", re.I)):
                     conf = round(min(0.55 + 0.1 * len(non_meta_shared), 0.92), 3)
                     add_dep(
                         RequirementDependency(
@@ -462,7 +557,10 @@ class RequirementDependencyBuilder:
                     )
 
                 # 6. Canonical PREREQUISITE_OF via explicit section reference or prerequisite cue
-                if ref_secs and (ref_secs & r2_secs):
+                if (ref_secs & r2_secs and r2.modality == ModalityType.MANDATORY
+                        and re.search(r"\b(?:after|following|requires?|in accordance with|subject to|"
+                                      r"dependent on|conditional on)\b[^.;]*\b(?:section|clause|article)\s+\d",
+                                      r1.requirement_text, re.I)):
                     add_dep(
                         RequirementDependency(
                             source_requirement_id=r2.requirement_id,
@@ -475,11 +573,17 @@ class RequirementDependencyBuilder:
                             explanation=f"{r2.requirement_id} is referenced as a prerequisite by {r1.requirement_id} (Section {', '.join(sorted(ref_secs & r2_secs))}).",
                         )
                     )
-                elif (r1.dependency or PREREQ_CUE_RE.search(r1.requirement_text)) and len(shared_domain) >= 2:
+                elif (r1.dependency and re.match(r"^(?:only )?(?:after|following|upon completion of)\b", r1.dependency, re.I)
+                      and r2.modality == ModalityType.MANDATORY and len(shared_domain) >= 2):
                     # Check if r2's action or approval satisfies r1's dependency/prerequisite text
                     dep_text = (r1.dependency or r1.requirement_text).lower()
                     r2_action_tokens = _tokens(r2.action or "")
-                    if r2_action_tokens and (r2_action_tokens & _tokens(dep_text)):
+                    action_hits = r2_action_tokens & _tokens(dep_text)
+                    if not action_hits and _passive_prerequisite(dep_text, r2):
+                        action_hits = {r2.action_lemma}
+                    if (action_hits and t2_scope - GENERIC_POLICY_TOKENS
+                            and t2_scope <= _tokens(dep_text)
+                            and not re.search(r"\b(?:or|and)\b", r2.action_lemma or "", re.I)):
                         conf = round(min(0.60 + 0.08 * len(shared_domain), 0.90), 3)
                         add_dep(
                             RequirementDependency(
@@ -490,16 +594,17 @@ class RequirementDependencyBuilder:
                                 source_fragment_id=r1_src_frag,
                                 confidence=conf,
                                 review_required=conf < 0.65,
-                                explanation=f"{r2.requirement_id} is a prerequisite of {r1.requirement_id} ({', '.join(sorted(r2_action_tokens & _tokens(dep_text)))}).",
+                                explanation=f"{r2.requirement_id} is a prerequisite of {r1.requirement_id} ({', '.join(sorted(action_hits))}).",
                             )
                         )
-                elif (
-                    APPROVAL_ACTION_RE.search(r2.action or "") or r2.approval_requirement
-                ) and APPROVAL_ACTION_RE.search(r1.requirement_text) and not APPROVAL_ACTION_RE.search(r1.action or ""):
+                elif (r2.modality == ModalityType.MANDATORY
+                      and APPROVAL_ACTION_RE.search(r2.action or "")
+                      and APPROVAL_ACTION_RE.search(r1.requirement_text)
+                      and not APPROVAL_ACTION_RE.search(r1.action or "")):
                     # r2 is an approval obligation for a target (e.g. emergency access exceptions)
                     # that r1 requires to be in an "approved" state before exercising.
                     r2_scope_tokens = _tokens(r2.scope or "")
-                    if r2_scope_tokens and len(r2_scope_tokens & t1_full) >= 2:
+                    if len(r2_scope_tokens) >= 2 and r2_scope_tokens <= t1_full:
                         conf = round(min(0.65 + 0.08 * len(r2_scope_tokens & t1_full), 0.90), 3)
                         add_dep(
                             RequirementDependency(
@@ -525,6 +630,9 @@ class RequirementDependencyBuilder:
                     evidence=src_r.original_requirement_text or src_r.requirement_text,
                     source_fragment_id=src_r.source_fragments[0].fragment_id if src_r.source_fragments else None,
                     confidence=0.9, review_required=False, explanation=why))
+
+        for candidate in self._conditional_candidates(requirements):
+            add_dep(candidate)
 
         rel_counts: Dict[str, int] = {}
         for d in dependencies:

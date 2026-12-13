@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from src.associator import CrossContextAssociator
 from src.models import (
     AttributeType,
@@ -193,8 +195,8 @@ def test_6_related_statements_across_unrelated_documents_blocked():
         action_lemma="retain",
     )
     assoc = CrossContextAssociator()
-    _, _, rels, _ = assoc.associate_detailed([f1, f2], None)
-    assert not [r for r in rels if r.evidence_type == "SEMANTIC_RELATIONSHIP"]
+    with pytest.raises(ValueError, match="single document"):
+        assoc.associate_detailed([f1, f2], None)
 
 
 def test_7_insufficient_semantic_confidence_left_unresolved():

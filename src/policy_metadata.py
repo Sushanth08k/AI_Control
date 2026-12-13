@@ -25,7 +25,7 @@ EXPIRY_DATE_RE = re.compile(
     re.IGNORECASE,
 )
 DEPT_RE = re.compile(
-    r"(?:^|\n|\|)\s*(?:Department|Policy\s+Owner|Owner|Issued\s+by)\s*[:\-|]\s*([A-Za-z0-9 &,\-]{3,80}?)(?=\s*(?:\n|\||$))",
+    r"(?:^|\n|\|)\s*(?:Department|(?:Policy|Document)\s+Owner|Owner|Issued\s+by)\s*[:\-|]\s*([A-Za-z0-9 &,\-]{3,80}?)(?=\s*(?:\n|\||$))",
     re.IGNORECASE,
 )
 DOC_TYPE_FAMILY_RE = re.compile(
@@ -34,7 +34,7 @@ DOC_TYPE_FAMILY_RE = re.compile(
 )
 POLICY_ID_RE = re.compile(r"\b(?:Control\s+ID|Policy\s+ID|Document\s+ID|Doc\s+ID)\s*[:\-|]?\s*([A-Z0-9\-_]+)", re.IGNORECASE)
 SCOPE_RE = re.compile(
-    r"(?:^|\n|\|)\s*(?:Applicable\s+Scope|Applies\s+to|Scope)\s*[:\-|]\s*([A-Za-z0-9 &,\-/]{3,120}?)(?=\s*(?:\n|\||$))",
+    r"(?:^|\n|\|)\s*(?:Applicable\s+(?:Scope|To)|Applies\s+to|Scope)\s*[:\-|]\s*([A-Za-z0-9 &,\-/]{3,120}?)(?=\s*(?:\n|\||$))",
     re.IGNORECASE,
 )
 
@@ -77,7 +77,10 @@ class PolicyMetadataExtractor:
                 meta = doc.metadata or {}
                 file_meta_title = meta.get("title") or None
                 if len(doc) > 0:
-                    parts = [doc[0].get_text("text")[:2000]]
+                    # Keep wrapped field values together within their PDF block.
+                    parts = [" ".join(b[4].split()) for b in doc[0].get_text("blocks")
+                             if b[6] == 0 and b[1] < doc[0].rect.height / 2]
+                    parts.append(doc[0].get_text("text")[:2000])
                     try:
                         for tbl in doc[0].find_tables().tables:
                             for r in tbl.extract():

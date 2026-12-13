@@ -32,6 +32,81 @@ MODAL_GUARD_RE = re.compile(
 )
 
 
+# Restore boundaries lost when a converter joins a numbered uppercase
+# heading to the following sentence. Require at least two heading words.
+_INLINE_HEADING = re.compile(
+    r"(?<!\S)(\d+(?:\.\d+)*\.[ \t]+[A-Z][A-Z-]+(?:[ \t]+(?:&|[A-Z][A-Z-]+)){1,9})"
+    r"(?=[ \t]+[A-Z][a-z])"
+)
+
+
+def _restore_headings(text: str) -> str:
+    boundaries = set()
+    for match in _INLINE_HEADING.finditer(text):
+        if match.start():
+            boundaries.add(match.start() - 1)
+        boundaries.add(match.end())
+    if not boundaries:
+        return text
+    chars = list(text)
+    for index in boundaries:
+        chars[index] = "\n"
+    return "".join(chars)
+
+
+def _docx_parts(doc):
+    from docx.oxml.text.paragraph import CT_P
+    from docx.text.paragraph import Paragraph
+
+    for child in doc.element.body.iterchildren():
+        if not isinstance(child, CT_P):
+            yield child, None
+            continue
+        text = _restore_headings(Paragraph(child, doc).text)
+        # Keep ordinary soft wraps inside their original paragraph.
+        parts = re.split(r"\n(?=\d+(?:\.\d+)*\.\s+[A-Z][A-Z-]+\b)", text)
+        for part in parts:
+            heading, sep, body = part.partition("\n")
+            if sep and heading.isupper() and HEADING_NUMBER_RE.match(heading):
+                yield child, heading
+                yield child, body
+            else:
+                yield child, part
+
+
+def _pdf_section_blocks(blocks):
+    """Keep numbered headings separate when the PDF groups several sections together."""
+    for block in blocks:
+        lines = []
+        for line in block.get("lines", []):
+            spans = line.get("spans", [])
+            raw = "".join(span.get("text", "") for span in spans)
+            restored = _restore_headings(raw)
+            if restored == raw:
+                lines.append(line)
+            else:
+                for part in restored.splitlines():
+                    lines.append({**line, "spans": [{**spans[0], "text": part}]})
+        # Some PDF producers group the bold role label with the first bullet.
+        if len(lines) >= 2:
+            label = lines[0].get("spans", [])
+            bullet = "".join(x.get("text", "") for x in lines[1].get("spans", [])).strip()
+            if (bullet.startswith("\u2022") and label
+                    and all("bold" in x.get("font", "").lower() for x in label)):
+                yield {**block, "lines": lines[:1], "list_label": True}
+                lines = lines[1:]
+        start = 0
+        for index, line in enumerate(lines):
+            title = "".join(span.get("text", "") for span in line.get("spans", [])).strip()
+            if HEADING_NUMBER_RE.match(title) and title.isupper() and _is_likely_heading_line(title):
+                if start < index:
+                    yield {**block, "lines": lines[start:index]}
+                yield {**block, "lines": [line]}
+                start = index + 1
+        if not start or start < len(lines):
+            yield {**block, "lines": lines[start:]}
+
+
 def _extract_heading_info(text: str) -> Tuple[Optional[str], str]:
     m = HEADING_NUMBER_RE.match(text.strip())
     if m:
@@ -308,6 +383,7 @@ class DocumentParser:
                             )
                     continue
 
+            table_positions = {}
             # Extract tables on page if supported
             table_bboxes: List[Tuple[float, float, float, float]] = []
             try:
@@ -390,17 +466,42 @@ class DocumentParser:
                                     table_data=[headers, row_cells],
                                 )
                             )
+                            if getattr(tbl, "bbox", None):
+                                table_positions[blocks[-1].block_id] = tbl.bbox[1]
                             last_table_id = t_id
                             last_block_was_table = True
             except Exception:
                 pass
 
+            # Table discovery runs before prose. Insert rows at their physical
+            # position so they inherit the section above the table on this page.
+            pending_rows = [row for row in blocks[blocks_before_page:] if row.block_id in table_positions]
+            if pending_rows:
+                blocks[blocks_before_page:] = [b for b in blocks[blocks_before_page:] if b.block_id not in table_positions]
+                pending_rows.sort(key=lambda row: (table_positions[row.block_id], row.order_index), reverse=True)
+
+            def place_rows(top):
+                while pending_rows and table_positions[pending_rows[-1].block_id] <= top:
+                    row = pending_rows.pop()
+                    if current_section:
+                        row.section_id = current_section.section_id
+                        row.section_number = current_section.number
+                        row.section_title = current_section.title
+                        row.section_hierarchy = _section_hierarchy(section_stack)
+                    blocks.append(row)
+
             # Extract text blocks with font info to detect headings
             page_dict = page.get_text("dict")
-            for b in page_dict.get("blocks", []):
+            text_blocks = page_dict.get("blocks", [])
+            if pending_rows:
+                # Footers can be the first drawing operation in the content stream.
+                text_blocks = sorted(text_blocks, key=lambda b: b.get("bbox", (0, 0))[1])
+            for b in _pdf_section_blocks(text_blocks):
                 if b.get("type") != 0:
                     continue
                 bbox = b.get("bbox")
+                if bbox and pending_rows:
+                    place_rows(bbox[1])
                 if bbox and table_bboxes:
                     cx = (bbox[0] + bbox[2]) / 2.0
                     cy = (bbox[1] + bbox[3]) / 2.0
@@ -516,6 +617,8 @@ class DocumentParser:
                     last_block_was_table = False
                     if current_section:
                         current_section.page_end = page_num
+                    if b.get("list_label"):
+                        block_text = block_text.rstrip(":") + ":"
                     is_list = bool(LIST_ITEM_RE.match(block_text))
                     btype = BlockType.LIST_ITEM if is_list else BlockType.PARAGRAPH
                     list_lvl = None
@@ -543,6 +646,10 @@ class DocumentParser:
                             list_level=list_lvl,
                         )
                     )
+            if table_positions:
+                place_rows(float("inf"))
+                for pos, block in enumerate(blocks[blocks_before_page:], blocks_before_page + 1):
+                    block.order_index = pos
             if len(blocks) == blocks_before_page:
                 empty_pages.append(page_num)
                 warnings.append(f"Page {page_num} is empty (no extractable text or tables).")
@@ -608,10 +715,10 @@ class DocumentParser:
 
         title = (doc.core_properties.title if doc.core_properties and doc.core_properties.title else None) or Path(filename).stem
 
-        for child in doc.element.body.iterchildren():
+        for child, part in _docx_parts(doc):
             if isinstance(child, CT_P):
                 para = Paragraph(child, doc)
-                text = para.text.strip()
+                text = part.strip()
                 if not text:
                     continue
                 style_name = (para.style.name or "").lower() if para.style else ""
@@ -869,7 +976,7 @@ class DocumentParser:
         sec_counter = 0
         table_counter = 0
 
-        lines = text.splitlines()
+        lines = _restore_headings(text).splitlines()
         char_offset = 0
         table_headers: Optional[List[str]] = None
         active_table_id: Optional[str] = None

@@ -34,6 +34,7 @@ from .linguistics import (
     verb_class,
     verb_lemma,
 )
+from .models import TABLE_MISSING_ACTION, TABLE_MISSING_MODALITY
 from .models import AttributeType, BlockType, ParsedDocument, RequirementFragment, TableCell
 from .taxonomy import TerminologyNormalizer
 
@@ -44,7 +45,7 @@ HEADER_RULES: List[Tuple[str, re.Pattern]] = [
     ("requirement", re.compile(r"^requirement$", I)),
     ("requirement_text", re.compile(r"^(?:control\s+(?:expectation|description|objective|statement|requirement)|requirement\s+(?:description|text|statement))$", I)),
     ("retention_start_point", re.compile(r"start\s*point|retention\s+start|commence|clock\s+start", I)),
-    ("retention_period", re.compile(r"retention|retain|archiv|storage\s+period|keep\b|disposal\s+after", I)),
+    ("retention_period", re.compile(r"retention|retain|archiv(?:e|al|ing)\s+(?:period|duration|term)|storage\s+period|keep\b|disposal\s+after", I)),
     ("approval_requirement", re.compile(r"approv|authori[sz]|sign-?\s*off", I)),
     ("evidence_requirement", re.compile(r"evidence|artifact|artefact|proof|audit\s+trail|documentation", I)),
     ("frequency", re.compile(r"frequen|cadence|interval|how\s+often|schedule|cycle|periodic", I)),
@@ -152,23 +153,53 @@ class FragmentExtractor:
         pending_lead = None  # (lead text, block)
         sent_counter = 0
 
+        table_leads = self._mandatory_table_leads(parsed_doc)
+        lead_by_table = {tid: bid for bid, (tid, _) in table_leads.items()}
         for block in parsed_doc.blocks:
             if block.section_id != last_section_id:
                 current_role_heading = None
                 preceding_actor = None
                 pending_lead = None
                 last_section_id = block.section_id
-            if block.block_type == BlockType.CAPTION:
+            if block.block_type == BlockType.CAPTION or re.search(r"\|.*\bPage\s+\d+$", block.text):
                 continue
             if block.block_type == BlockType.HEADING:
                 pending_lead = None
-                current_role_heading = self._role_in(block.text)
+                label = re.sub(r"^(?:#+\s*)?(?:\d+(?:\.\d+)*\.?\s+)?", "", block.text)
+                current_role_heading = self._role_in(label)
+                # A process heading does not assign ownership to management.
+                if re.search(r"\bmanagement\s*:?$", label, I) and not re.fullmatch(
+                        r"(?:(?:senior|executive|bank|general) )?management:?", label, I):
+                    current_role_heading = None
                 preceding_actor = None
                 continue
 
             text = block.text.strip()
+            if (block.block_type == BlockType.PARAGRAPH and len(text.split()) <= 8
+                    and re.search(r"\b(?:responsibilities|roles|duties)\b", block.section_title or "", I)
+                    and not text.endswith(".") and not MODAL_RE.search(text)):
+                current_role_heading = text.rstrip(":")
+                pending_lead = None
+                continue
+            if block.block_id in table_leads:
+                pending_lead = None
+                lead = RequirementFragment(
+                    fragment_id="", block_id=block.block_id, block_type=block.block_type,
+                    text=table_leads[block.block_id][1], section_id=block.section_id, section_number=block.section_number,
+                    section_title=block.section_title, page=block.page, order_index=block.order_index,
+                    primary_attribute=AttributeType.REFERENCE, fragment_kind="table_lead",
+                    is_anchor=False, attributes={"modality": "must"},
+                    extraction_method="mandatory_table_lead",
+                )
+                self._register(lead, fragments, document_id, parsed_doc.document_name, block)
+                text = text[:-len(lead.text)].strip()
+                if not text:
+                    continue
             if block.block_type == BlockType.LIST_ITEM and pending_lead is None:
                 text = re.sub(r"^(?:[-*•]|\d+[.)]|\([a-zA-Z0-9]+\)|[a-zA-Z][.)])\s+", "", text)
+            if (block.block_type == BlockType.PARAGRAPH and current_role_heading
+                    and not text.endswith(":") and not MODAL_RE.search(text)):
+                current_role_heading = None
             if block.block_type == BlockType.PARAGRAPH and len(text) < 80 and text.endswith(":") and not MODAL_RE.search(text):
                 cand = text.rstrip(":").strip()
                 if self._role_in(cand) or len(cand.split()) <= 5:
@@ -177,8 +208,20 @@ class FragmentExtractor:
                     continue
 
             if block.block_type == BlockType.TABLE_ROW:
+                # PDF cover sheets sometimes become two-column tables with the
+                # policy identifier in the header. Keep the table for audit.
+                headers = block.column_headers or []
+                if (len(headers) == 2 and re.fullmatch(r"(?:document|policy)\s+id\s*:?", headers[0].strip(), I)
+                        and headers[1].strip().casefold() == (document_id or "").casefold()
+                        and not MODAL_RE.search(text)):
+                    block.metadata["intentionally_ignored"] = True
+                    continue
                 info = table_info.get(block.table_id or "", {})
-                for frag in self._analyze_table_row(block, info):
+                lead_id = lead_by_table.get(block.table_id)
+                contextual = self._contextual_row(block, info) if lead_id else None
+                for frag in ([contextual] if contextual else self._analyze_table_row(block, info)):
+                    if contextual or frag.attributes.get("retention_period"):
+                        frag.lead_in_block_id = lead_by_table.get(block.table_id)
                     self._register(frag, fragments, document_id, parsed_doc.document_name, block)
                 continue
             if block.block_type not in (BlockType.LIST_ITEM, BlockType.PARAGRAPH, BlockType.FOOTNOTE):
@@ -189,7 +232,7 @@ class FragmentExtractor:
                 item = re.sub(r"^(?:[-*•]|\d+[.)]|\([a-zA-Z0-9]+\)|[a-zA-Z][.)])\s+", "", text).rstrip(" ;.,")
                 item = re.sub(r"\s+(?:and|or)$", "", item)
                 sent_counter += 1
-                if EVIDENCE_LIST_RE.search(lead_text):
+                if EVIDENCE_LIST_RE.search(lead_text) or re.search(r"following records must be retained", lead_text, I):
                     frag = RequirementFragment(
                         fragment_id="", text=block.text, block_id=block.block_id, block_type=block.block_type,
                         section_id=block.section_id, section_number=block.section_number, section_title=block.section_title,
@@ -208,11 +251,13 @@ class FragmentExtractor:
             if block.block_type != BlockType.LIST_ITEM:
                 pending_lead = None
 
+            if not block.section_id and re.match(r"^(?:review cycle|review frequency)\s*:", text, I):
+                continue
             sentences = split_sentences(text)
             for si, raw in enumerate(sentences):
                 if si == len(sentences) - 1 and raw.rstrip().endswith(":") and MODAL_RE.search(raw):
                     pending_lead = (raw.rstrip(), block)
-                    if EVIDENCE_LIST_RE.search(raw):
+                    if EVIDENCE_LIST_RE.search(raw) or re.search(r"following records must be retained", raw, I):
                         parent_text = re.sub(r":\s*$", "", raw).strip()
                         parent_text = re.sub(r"\s+(?:the\s+)?following(?:\s+(?:evidence|records?|documents?|items?))?$", "", parent_text, flags=I)
                         sent_counter += 1
@@ -223,22 +268,33 @@ class FragmentExtractor:
                             frag.evidence_list_parent = True
                             self._register(frag, fragments, document_id, parsed_doc.document_name, block)
                     continue
-                for sent in self._split_compound_obligations(raw):
-                    if len(sent) < 8 or (DESCRIPTIVE_INTRO_RE.match(sent) and not MODAL_RE.search(sent)):
-                        continue
-                    sent_counter += 1
-                    clause = self.parser.parse(sent, allow_no_modal_obligation=True)
-                    subject = (clause.subject or "").strip().lower()
-                    pronoun_subject = subject.split(maxsplit=1)[0] if subject else ""
-                    inherited_actor = current_role_heading if block.block_type == BlockType.LIST_ITEM else None
-                    if pronoun_subject in {"it", "they", "this", "these", "those", "such", "which", "who"}:
-                        inherited_actor = inherited_actor or preceding_actor
-                    for frag in self._fragments_from_sentence(
-                        sent, block, inherited_actor, sent_counter
-                    ):
-                        self._register(frag, fragments, document_id, parsed_doc.document_name, block)
-                    if clause.actor and pronoun_subject not in {"it", "they", "this", "these", "those", "such", "which", "who"}:
-                        preceding_actor = clause.actor
+                for part in self._split_compound_obligations(raw):
+                    for sent in self._expand_shared_subject(part):
+                        if len(sent) < 8 or (DESCRIPTIVE_INTRO_RE.match(sent) and not MODAL_RE.search(sent)):
+                            continue
+                        sent_counter += 1
+                        clause = self.parser.parse(sent, allow_no_modal_obligation=True)
+                        subject = (clause.subject or "").strip().lower()
+                        pronoun_subject = subject.split(maxsplit=1)[0] if subject else ""
+                        inherited_actor = current_role_heading
+                        if pronoun_subject in {"it", "they", "this", "these", "those", "such", "which", "who"}:
+                            inherited_actor = inherited_actor or preceding_actor
+                        for frag in self._fragments_from_sentence(
+                            sent, block, inherited_actor, sent_counter, display_text=part
+                        ):
+                            if part != raw and frag.is_anchor:
+                                frag.attributes.setdefault("clause_text", part)
+                                frag.text = raw
+                            self._register(frag, fragments, document_id, parsed_doc.document_name, block)
+                        if clause.actor and pronoun_subject not in {"it", "they", "this", "these", "those", "such", "which", "who"}:
+                            preceding_actor = clause.actor
+        observed = sum(bool(b.metadata.get("observation_row")) for b in parsed_doc.blocks)
+        if observed:
+            message = (f"{parsed_doc.document_name} contains {observed} observed result rows. "
+                       "They were kept as source data and excluded from policy requirements. "
+                       "Use Evidence Management for evaluation.")
+            if message not in parsed_doc.warnings:
+                parsed_doc.warnings.append(message)
         self._link_sentence_groups(fragments)
         return fragments
 
@@ -315,21 +371,166 @@ class FragmentExtractor:
         return f"{lead} {item}"
 
     @staticmethod
+    def _scoped_schedules(sent: str) -> List[str]:
+        """Expand only parallel schedules. Keep the unsplit sentence as evidence."""
+        text = sent.rstrip(".")
+        if ";" in text:
+            parts = re.split(r";\s*(?:and\s+)?", text, flags=I)
+            duration = r"within \d+ (?:calendar |business |working )?(?:days?|hours?|weeks?)"
+            first = re.fullmatch(
+                rf"(critical|high|medium|low|urgent|severe|priority \d+|p\d+)"
+                rf"( [^;]+? (?:must|shall|should) be [^;]+?) ({duration})", parts[0], I)
+            others = [re.fullmatch(rf"([\w-]+(?: \d+)?) ({duration})", p, I) for p in parts[1:]]
+            if first and all(others):
+                return [parts[0] + "."] + [f"{m[1]}{first[2]} {m[2]}." for m in others]
+            return []
+        freq = r"(?:at least )?(?:daily|weekly|monthly|quarterly|semi-?annually|annually)"
+        scoped = re.fullmatch(rf"(.+? (?:must|shall|should) .+?) ({freq}) for ([^,;]+?) and ({freq}) for ([^,;]+)", text, I)
+        if scoped:
+            return [f"{scoped[1]} for {scoped[i+1]} {scoped[i]}." for i in (2, 4)]
+        pair = re.fullmatch(
+            rf"(.+? (?:must|shall|should) )([a-z]+) (.+?) ({freq}) and (.+?) ({freq})", text, I)
+        if not pair or not is_known_verb(pair[2]) or pair[2].lower() == "be":
+            return []
+        subject, verb, obj, cadence, next_part, second = pair.groups()
+        # "review accounts quarterly and confirm inventory annually"
+        if obj.split()[0].lower() == next_part.split()[0].lower():
+            return [f"{subject}{verb} {item} {period}." for item, period in
+                    ((obj, cadence), (next_part, second))]
+        if is_known_verb(next_part.split()[0]):
+            return [f"{subject}{verb} {obj} {cadence}.", f"{subject}{next_part} {second}."]
+        return []
+
+    @staticmethod
+    def _expand_shared_subject(sent: str) -> List[str]:
+        """Parse each modal separately while keeping the original sentence for traceability."""
+        schedules = FragmentExtractor._scoped_schedules(sent)
+        if schedules:
+            return schedules
+        # "A mismatch requires investigation and must not be treated as ..."
+        # shares the event, not the entire preceding predicate.
+        event = re.fullmatch(
+            r"(.+?)\s+(requires?\s+(?:investigation|review|approval|escalation|verification))"
+            r"\s+and\s+((?:must|shall|should|may)\s+.+)", sent, I)
+        if event:
+            return [f"{event[1]} {event[2]}.", f"{event[1]} {event[3]}"]
+        modal = MODAL_RE.search(sent)
+        if not modal or not modal.start():
+            return [sent]
+        parts = re.split(r",?\s+(?:but|and)\s+(?=(?:must|shall|should|may)\b)", sent, flags=I)
+        subject = sent[:modal.start()]
+        return [parts[0]] + [subject + part for part in parts[1:]]
+
+    @staticmethod
     def _split_compound_obligations(sent: str) -> List[str]:
-        parts = re.split(r"(?:;\s+|,\s+(?:and|but|while)\s+(?=[A-Za-z\"(]))", sent)
+        if ";" in sent and FragmentExtractor._scoped_schedules(sent):
+            return [sent]
+        # Adjectives and participles can share a passive auxiliary. Separate
+        # independently testable predicates before extracting their timing.
+        mixed = re.fullmatch(
+            r"(.+?\b(?:must|shall|should) be )"
+            r"(time-bound|verifiable|individual, attributable|logged)"
+            r"(?:, (risk-assessed))?,? and "
+            r"((?:reviewed|limited|supported|subject to (?:independent )?review)\b.*)", sent, I)
+        if mixed and not re.search(r"\b(?:unless|except|only if)\b", mixed[4], I):
+            return [mixed[1] + part.rstrip(".") + "." for part in mixed.groups()[1:] if part]
+        # A first mandatory step followed by two alternative ways to finish.
+        choice = re.fullmatch(
+            r"(.+?\b(?:must|shall|should) be )(\w+ed) and (\w+ed or \w+ed\b.*)", sent, I)
+        if choice and is_known_verb(choice[2]):
+            return [choice[1] + choice[2] + ".", choice[1] + choice[3]]
+        # Separate postconditions on the individual passive actions before
+        # carving timing phrases, so a qualifier cannot spill into a sibling.
+        passive = re.match(r"^(.+?\b(?:must|shall|should) (?:not )?be )(.+)$", sent, I)
+        if passive:
+            # A comma alone often introduces a modified noun ("approved record
+            # count"). Only split comma lists of verbs ending in a conjunction.
+            pieces = re.split(r",?\s+and\s+(?=[\w-]+ed\b)", passive[2])
+            if len(pieces) > 1 and re.match(r"^[\w-]+ed,\s*[\w-]+ed\b", pieces[0], I):
+                pieces = re.split(r",\s*(?=[\w-]+ed\b)", pieces[0]) + pieces[1:]
+            # Do not change the scope of a trailing exception or shared deadline.
+            known = all(is_known_verb(part.split()[0].rstrip(".")) or
+                        re.match(r"^(?:supported by|linked to)\b", part, I) for part in pieces)
+            independent = all(len(part.split()) > 1 for part in pieces)
+            explicit_agent = any(re.match(r"[\w-]+ed by ", part, I) for part in pieces)
+            guarded = re.search(r"\b(?:unless|except|until|only if)\b", passive[2], I)
+            if not independent and re.search(r"\bwithin\b", passive[2], I):
+                return [sent]
+            qualified_tail = len(pieces) > 2 and all(len(part.split()) > 1 for part in pieces[1:])
+            if (len(pieces) > 1 and known and (independent or explicit_agent or qualified_tail)
+                    and not guarded and not re.search(r"\bor\s+[\w-]+ed\s+(?:and|or)\b", passive[2], I)):
+                return [passive[1] + part.rstrip(".") + "." for part in pieces]
+        # A second named subject and modal start a separate duty.
+        boundary = re.search(r"\s+and\s+(?=(?:(?:any|the|each|all|a|an)\s+[^,;.]{1,70}?|[a-z-]+s)\s+(?:must|shall|should|may)\b)", sent, I)
+        if (boundary and MODAL_RE.search(sent[:boundary.start()])
+                and not re.search(r"\b(?:which|that|who|whose)\b", sent[boundary.end():].split(" must")[0], I)):
+            return [sent[:boundary.start()].rstrip(",") + ".", sent[boundary.end():]]
+        if ";" in sent and all(re.search(r"\b(?:requires?|must|shall|may|prohibited)\b", x, I) for x in sent.split(";")):
+            return [x.strip().rstrip(".") + "." for x in sent.split(";")]
+        parts = re.split(r"(?:;\s+|,\s+(?:and|but|while)\s+(?!must\b|shall\b|should\b|may\b)(?=[A-Za-z\"(]))", sent)
         if len(parts) < 2:
             return [sent]
         if len([p for p in parts if MODAL_RE.search(p)]) >= 2:
             return [p.strip() for p in parts if len(p.strip()) >= 8]
         return [sent]
 
+    @staticmethod
+    def _action_clauses(sent, pc, segments):
+        """Narrow simple coordinated predicates without changing the source quotation."""
+        if len(segments) < 2 or not pc.modal_text or pc.wrapper:
+            return {}
+        if len(segments) == 2 and all(s.voice == "active" for s in segments):
+            # "responsible for executing and monitoring backups" shares the object.
+            pair = rf"\b{re.escape(segments[0].surface)}\s+and\s+{re.escape(segments[1].surface)}\b"
+            if segments[0].object == segments[1].object and re.search(pair, sent, I):
+                return {id(s): re.sub(pair, s.surface, sent, count=1, flags=I) for s in segments}
+        if any(s.voice != "active" for s in segments):
+            # Adjacent verbs share the subject and any trailing restrictions.
+            if len(segments) == 2 and all(s.voice == "passive" for s in segments):
+                join = "(?:or|and)" if pc.modality == "must_not" else "and"
+                pair = rf"\b{re.escape(segments[0].surface)}\s+{join}\s+{re.escape(segments[1].surface)}\b"
+                m = re.search(pair, sent, I)
+                if m:
+                    first = sent[:m.start()] + segments[0].surface
+                    tail = sent[m.end():]
+                    if re.match(r" (?:for|against|to|by|from|using)\b", tail, I) and pc.modality != "must_not":
+                        tail = "."
+                    return {id(segments[0]): first + tail,
+                            id(segments[1]): sent[:m.start()] + segments[1].surface + sent[m.end():]}
+            return {}
+        if (pc.exceptions or pc.dependencies or any(not sent.startswith(c) for c in pc.conditions)
+                or any(set(s.params) - {"reference", "evidence_requirement"} for s in segments)):
+            return {}
+        first = re.search(rf"\b{re.escape(pc.modal_text)}\s+(?={re.escape(segments[0].surface)}\b)", sent, I)
+        if not first:
+            return {}
+        prefix = sent[:first.end()]
+        tail = sent[first.end():]
+        clauses = {}
+        for current, following in zip(segments, segments[1:]):
+            boundary = re.search(rf"(?:,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)(?={re.escape(following.surface)}\b)", tail, I)
+            if not boundary or len(tail[:boundary.start()].split()) < 2:
+                return {}
+            clauses[id(current)] = prefix + tail[:boundary.start()].rstrip() + "."
+            tail = tail[boundary.end():]
+        if segments[-1].object in ("it", "them") and segments[0].object:
+            tail = re.sub(r"^(\S+\s+)(it|them)\b", lambda m: m[1] + "the " + segments[0].object, tail, flags=I)
+        clauses[id(segments[-1])] = prefix + tail
+        return clauses
+
     # ------------------------------------------------------------------ prose
     def _fragments_from_sentence(self, sent, block, inherited_actor, sentence_index, display_text=None, lead_block_id=None) -> List[RequirementFragment]:
         pc = self.parser.parse(sent, allow_no_modal_obligation=True)
-        if pc.kind == "descriptive" and inherited_actor and block.block_type == BlockType.LIST_ITEM:
+        role_item = False
+        if inherited_actor and block.block_type == BlockType.LIST_ITEM and not MODAL_RE.search(sent):
             first = sent.split()[0] if sent.split() else ""
-            if first and is_known_verb(first) and first.lower() == verb_lemma(first):
-                pc = self.parser.parse(f"{inherited_actor} must {sent[0].lower() + sent[1:]}")
+            if first and (is_known_verb(first) or (first.endswith("s") and re.search(
+                    r"\b(?:responsibilities|roles|duties)\b", block.section_title or "", I))) and not first.lower().endswith(("ed", "ing")):
+                # Present-tense duties under a role label share that role as subject.
+                verb = verb_lemma(first) if is_known_verb(first) else first.lower().removesuffix("s")
+                pc = self.parser.parse(f"{inherited_actor} must {verb}{sent[len(first):]}")
+                display_text = sent
+                role_item = True
         base = dict(
             text=display_text or pc.original, block_id=block.block_id, block_type=block.block_type,
             section_id=block.section_id, section_number=block.section_number, section_title=block.section_title,
@@ -340,9 +541,84 @@ class FragmentExtractor:
         anaph = [f"{a.kind}:{a.noun}" for a in pc.anaphors]
         hints = [a.surface for a in pc.anaphors]
 
-        if pc.kind == "scope_statement":
+        # A named activity followed by its cadence is a schedule entry. In
+        # particular "access" in "access reviews" is not an imperative verb.
+        cadence = pc.params.get("frequency")
+        if not cadence and len(pc.segments) == 1:
+            cadence = pc.segments[0].params.get("frequency")
+        if cadence and not (inherited_actor or refs or MODAL_RE.search(sent) or pc.clause_id):
+            entry = re.fullmatch(
+                rf"(.+?)(?:\s+(?:takes? place|occurs?)\s+|\s*:\s*|\s*,\s*){re.escape(str(cadence))}\.?",
+                sent, I)
+            if entry and (re.search(r"\b(?:takes? place|occurs?)\b", sent, I)
+                          or re.match(r"^for ", sent, I)
+                          or re.search(r"\b(?:calendar|schedule|frequencies)\b", block.section_title or "", I)):
+                topic = re.sub(r"^for\s+", "", entry[1], flags=I).strip()
+                return [RequirementFragment(
+                    fragment_id="", primary_attribute=AttributeType.FREQUENCY, fragment_kind="qualifier",
+                    is_anchor=False, attributes={"frequency": cadence, "schedule_activity": topic},
+                    extraction_method="named_schedule", **base)]
+
+        review = re.fullmatch(r"(.+?) (must|shall|should) be subject to ((?:independent )?review)\.?", sent, I)
+        if review:
+            return [RequirementFragment(
+                fragment_id="", primary_attribute=AttributeType.ACTION_AND_SCOPE, fragment_kind="obligation",
+                is_anchor=True, action_lemma="review", obligation_strength=1.0,
+                attributes={"modality": pc.modality, "action": review[3], "object": review[1],
+                            "scope": review[1]}, **base)]
+
+        mandatory = re.fullmatch(r"(.+?) (?:is|are) mandatory for (.+?)\.?", sent, I)
+        if mandatory:
+            return [RequirementFragment(
+                fragment_id="", primary_attribute=AttributeType.ACTION_AND_SCOPE,
+                fragment_kind="obligation", is_anchor=True, action_lemma="require",
+                attributes={"modality": "must", "action": "require", "object": mandatory[1],
+                            "scope": mandatory[2]}, **base)]
+        if pc.kind == "scope_statement" or (pc.kind == "applicability" and
+                re.match(r"^(?:the )?requirements apply to", sent, I)):
+
             block.metadata["scope_statement_handled"] = True
             return []
+        if (not pc.modality_explicit and re.search(r"\brequires?\s+.+\bapproval\b", sent, I)
+                and not re.search(r"requires? (?:written |formal |prior )?approval (?:from|by)", sent, I)):
+            parts = re.split(r"\s+requires?\s+", sent.rstrip("."), maxsplit=1, flags=I)
+            if len(parts) == 2 and not MODAL_RE.search(sent):
+                return [RequirementFragment(
+                    fragment_id="", primary_attribute=AttributeType.ACTION_AND_SCOPE, fragment_kind="obligation",
+                    is_anchor=True, action_lemma="require", attributes={"modality":"must", "scope":parts[0],
+                    "action":"require", "object":parts[1], "approval_requirement":parts[1]}, **base)]
+        # A required noun phrase can express an obligation without a modal verb.
+        duty = re.fullmatch(
+            r"(.+?)\s+requires?\s+((?:(?:at least|a|an|one|two|three|four|\d+|distinct|independent|"
+            r"separate|written|formal|prior|additional|documented|manual)\s+)*"
+            r"(?:approvals?|investigation|review|verification|escalation|authorization))"
+            r"(?:(?:\s*:\s*|\s+(?:from|by)\s+)(.+?))?\.?", sent, I)
+        if duty and not MODAL_RE.search(sent):
+            subject, requirement, parties = duty.groups()
+            attrs = {"modality": "must", "action": "require", "scope": subject, "object": requirement}
+            if re.search(r"approval|authorization", requirement, I):
+                attrs["approval_requirement"] = requirement + (f": {parties}" if parties else "")
+            if display_text and display_text != sent:
+                attrs["clause_text"] = sent
+            return [RequirementFragment(
+                fragment_id="", primary_attribute=AttributeType.ACTION_AND_SCOPE, fragment_kind="obligation",
+                is_anchor=True, grammatical_subject=subject, action_lemma="require",
+                obligation_strength=1.0, attributes=attrs, extraction_method="required_noun_phrase", **base)]
+        if pc.kind in {"descriptive", "parameter"}:
+            # Explicit policy precedence and non-waiver statements have no modal.
+            precedence = re.fullmatch(
+                r"(?:However,\s*)?(.+?)\s+(overrides|takes precedence over|does not remove|does not waive)\s+(.+?)\.?",
+                sent, I)
+            if precedence:
+                params = {}
+                if pc.params.get("deadline"):
+                    params["deadline"] = pc.params["deadline"]
+                return [RequirementFragment(
+                    fragment_id="", primary_attribute=AttributeType.EXCEPTION, fragment_kind="exception",
+                    is_anchor=True, is_exception=True, attributes={
+                        **params, "modality": "unknown", "scope": precedence[1], "action": precedence[2],
+                        "object": precedence[3], "exception": sent,
+                    }, review_reasons=["Confirm scope of the stated policy exception."], **base)]
         if pc.kind == "descriptive":
             return []
         if pc.kind == "parameter":
@@ -356,6 +632,26 @@ class FragmentExtractor:
                 attributes={"definition_term": pc.definition_term or "", "definition": pc.definition_text or ""},
                 definition_term=pc.definition_term, definition_text=pc.definition_text, **base)]
         if pc.kind == "exception":
+            if re.search(r"\boutside (?:the )?scope of (?:this|the) (?:policy|standard)\b", sent, I):
+                return [RequirementFragment(
+                    fragment_id="", primary_attribute=AttributeType.EXCEPTION, fragment_kind="exception",
+                    is_anchor=True, is_exception=True, attributes={
+                        "modality": "unknown", "action": "outside scope", "object": pc.subject or "",
+                        "exception": sent,
+                    }, exempt_entities=pc.exempt_entities, **base)]
+            # An independently labelled exemption has its own source identity.
+            if pc.clause_id and pc.exempt_from and re.match(r"^Exception\s+", sent, I):
+                subject = re.split(r"\s+(?=associated with|flagged with|marked under|whose\b)",
+                                   pc.subject or "", maxsplit=1, flags=I)
+                attrs = {"source_identifier": pc.clause_id, "modality": "unknown",
+                         "action": "exempt from " + pc.exempt_from, "object": subject[0],
+                         "exception": pc.original}
+                if len(subject) > 1:
+                    attrs["condition"] = subject[1]
+                return [RequirementFragment(
+                    fragment_id="", primary_attribute=AttributeType.EXCEPTION, fragment_kind="exception",
+                    is_exception=True, is_anchor=True, attributes=attrs, exempt_entities=pc.exempt_entities,
+                    exempt_from=pc.exempt_from, ref_targets=refs, **base)]
             cleaned = re.sub(r"^(?:(?:note|footnote\s*\d*)\s*[:\-]\s*|\*+\s*)", "", pc.original, flags=I)
             cleaned = re.sub(r"^\d+(?:\.\d+)+\.?\s+", "", cleaned).strip()
             return [RequirementFragment(
@@ -371,20 +667,54 @@ class FragmentExtractor:
 
         frags: List[RequirementFragment] = []
         segments = self._merge_pointer_segments(pc)
+        if len(segments) > 1:
+            alternative = (pc.modality != "must_not" and
+                           re.search(r"\bor\s+(?:otherwise\s+)?(?:\w+ly\s+)*" +
+                                     re.escape(segments[-1].surface) + r"\b", sent, I)
+                           and not any(re.search(r"\band\s+" + re.escape(s.surface) + r"\b", sent, I)
+                                       for s in segments[1:]))
+            if alternative or (role_item and pc.wrapper):
+                first = segments[0]
+                if alternative:
+                    first.surface = " or ".join(s.surface for s in segments)
+                    first.lemma = " or ".join(s.lemma for s in segments)
+                    if first.voice == "active":
+                        first.object = first.scope = " or ".join(dict.fromkeys(s.object for s in segments if s.object))
+                else:
+                    first.surface = first.lemma = "ensure"
+                    first.object = first.scope = sent.partition(" ")[2].rstrip(".")
+                segments = [first]
+        clauses = self._action_clauses(sent, pc, segments)
         conjuncts = pc.conjunct_info or []
         non_wrapper_segments = [s for s in segments if s.cls != "wrapper"]
         distribute = len(conjuncts) > 1 and (
             all(s.voice == "passive" for s in non_wrapper_segments)
             or all(s.voice == "active" for s in non_wrapper_segments)
         )
+        # Keep separately qualified populations ("external assets and assets
+        # supporting ...") and retention objects individually traceable.
+        if distribute and all(s.voice == "passive" for s in non_wrapper_segments):
+            repeated_head = re.search(r"\b([a-z]+s)\s+and\s+\1\b", pc.subject or "", I)
+            distribute = bool(repeated_head) or any(s.cls == "retention" for s in non_wrapper_segments)
+            if re.search(r"\b(?:and|or) (?:recovery|archival|provisioning) evidence$", pc.subject or "", I):
+                distribute = False
+        if distribute and not any(self._role_in(c.text) for c in conjuncts) and all(
+                s.voice == "active" for s in non_wrapper_segments) and re.search(
+                r"\b(?:arrangements|activities|requirements|records|systems|procedures|repositories|updates)$", pc.subject or "", I):
+            distribute = False
         for subj_info in (conjuncts if distribute else [None]):
             for seg in segments:
                 if seg.cls == "wrapper" and not seg.object:
                     continue
                 modality = pc.modality
+                if modality == "unknown" and seg.lemma == "require" and re.search(
+                        r"\b(?:is|are) required for\b", sent, I):
+                    modality = "must"
                 if modality == "unknown" and pc.wrapper:
                     modality = "must"
                 attrs: Dict[str, str] = {"modality": modality}
+                if pc.clause_id and re.match(r"^(?:Rule|Exception)\s+", sent, I):
+                    attrs["source_identifier"] = pc.clause_id
                 actor = pc.actor
                 if seg.voice == "passive":
                     actor = seg.agent if (seg.agent and seg.cls != "approval") else (pc.actor if pc.wrapper else None)
@@ -392,8 +722,19 @@ class FragmentExtractor:
                     actor = pc.actor if pc.wrapper else None
                 elif subj_info is not None:
                     actor = subj_info.text
-                if not actor and inherited_actor:
+                if seg.voice == "passive" and seg.cls == "approval" and seg.params.get("approver"):
+                    actor = strip_determiner(seg.params["approver"])
+                if role_item:
                     actor = inherited_actor
+                if not actor and inherited_actor and (role_item or not self._role_in(pc.subject or "")):
+                    actor = inherited_actor
+                if actor and re.match(r"^(?:expansion|restoration|suspension|change|revocation) of\b", actor, I):
+                    actor = None
+                if actor and not self._role_in(actor) and re.search(
+                        r"(?:\b(?:severity|rating|urgency|assessment|report|plan|request|notification|register|"
+                        r"exception|access|treatment|review|testing|finding|findings|requirement|remediation|ticket|"
+                        r"scan|record|process|outcome|critical|high|medium|low)|\bchanges? to .+)$", actor, I):
+                    actor = None
                 if actor:
                     attrs["actor"] = actor
                 action = seg.surface.lower()          # the verb as written ("reviewed", "executing", "retain")
@@ -404,7 +745,17 @@ class FragmentExtractor:
                 elif seg.lemma in self.parser.STATIVE_VERBS and seg.complement:
                     action = f"{action} {seg.complement}"
                 attrs["action"] = action
+                if id(seg) in clauses:
+                    attrs["clause_text"] = clauses[id(seg)]
+                elif display_text and display_text != sent and len(self._expand_shared_subject(display_text)) > 1:
+                    attrs["clause_text"] = sent.rstrip(".") + "."
+                if subj_info and pc.subject and pc.subject in sent:
+                    attrs["clause_text"] = attrs.get("clause_text", sent).replace(pc.subject, subj_info.text, 1)
                 obj, scope = seg.object, seg.scope
+                if obj and obj.lower() in {"it", "them"} and seg is not segments[0] and segments[0].object:
+                    obj = scope = segments[0].object
+                if obj and seg.lemma == "follow" and seg.params.get("retention_period"):
+                    obj = scope = re.sub(r"^for\s+", "", obj, flags=I)
                 if seg.lemma == "undergo" and seg.complement:
                     scope = seg.complement          # "accounts must undergo access reviews": the scope is the reviews
                 if subj_info is not None and (seg.voice == "passive" or seg.lemma in self.parser.STATIVE_VERBS):
@@ -424,8 +775,24 @@ class FragmentExtractor:
                     attrs["condition"] = "; ".join(pc.conditions)
                 if pc.exceptions:
                     attrs["exception"] = "; ".join(pc.exceptions)
+                if seg.lemma == "exclude" and seg.voice == "passive":
+                    exclusion = re.search(r"\bexcluded from (.+?)(?: until (.+?))?\.?$", sent, I)
+                    if exclusion:
+                        attrs["exception"] = sent
+                        if exclusion[2]:
+                            attrs["condition"] = "until " + exclusion[2]
+                if seg.lemma == "prohibit" and re.match(r"^(?:direct )?exposure of\b", pc.subject or "", I):
+                    # The prohibition supplies the modality, the nominal subject the action.
+                    seg.lemma = "expose"
+                    attrs["action"] = "expose"
+                    attrs["object"] = attrs["scope"] = re.sub(
+                        r"^(?:direct )?exposure of ", "", pc.subject, flags=I)
                 if pc.dependencies:
                     attrs["dependency"] = "; ".join(pc.dependencies)
+                    for dependency in pc.dependencies:
+                        approval = re.search(r"(?:^following\s+|\band\s+)([^,;]+?\bsign[- ]?off)$", dependency, I)
+                        if approval:
+                            attrs.setdefault("approval_requirement", re.split(r"\s+and\s+", approval[1], flags=I)[-1])
                 if pc.purposes:
                     attrs["purpose"] = "; ".join(pc.purposes)
                 if "deadline" in attrs:
@@ -444,7 +811,7 @@ class FragmentExtractor:
                     derived_head=subj_info.derived_head if subj_info else pc.derived_head,
                     anaphors=[f"{a.kind}:{a.noun}" for a in info_an], coref_hints=[a.surface for a in info_an],
                     ref_targets=seg_refs, references=[r.text for r in pc.refs],
-                    extraction_method="role_heading_inheritance" if (inherited_actor and attrs.get("actor") == inherited_actor and not pc.actor) else "clause_grammar",
+                    extraction_method="role_heading_inheritance" if role_item or (inherited_actor and attrs.get("actor") == inherited_actor and not pc.actor) else "clause_grammar",
                     wrapper_donor=pc.wrapper, **base))
         return frags
 
@@ -458,7 +825,8 @@ class FragmentExtractor:
             return False
         if subj.split()[0].lower() in {"it", "they", "this", "these", "those", "such"}:
             return True
-        return any(a.kind == "demonstrative" and a.surface.lower() in subj.lower() for a in anaphors)
+        return any(a.kind == "demonstrative" and (subj.lower().startswith(a.surface.lower())
+                   or ("of " + a.surface.lower()) in subj.lower()) for a in anaphors)
 
     @staticmethod
     def _merge_pointer_segments(pc: ParsedClause) -> List[VerbSegment]:
@@ -479,6 +847,87 @@ class FragmentExtractor:
         return out
 
     # ------------------------------------------------------------------ tables
+    @staticmethod
+    def _mandatory_table_leads(doc: ParsedDocument) -> Dict[str, Tuple[str, str]]:
+        """Bind only the introductory sentence, even in a wrapped paragraph."""
+        leads = {}
+        previous = None
+        intro = re.compile(
+            r"(?:^|(?<=[.!?])\s+)((?:the\s+)?following\s+[^:;.]{0,100}?(?:requirements|frequencies|activities|"
+            r"due diligence|assessments|schedules|targets)\s+(?:apply|applies|are mandatory|must be followed)\s*:"
+            r"|(?:the\s+)?(?:standard\s+)?remediation (?:targets|deadlines) are (?:set out|listed|specified) below"
+            r"[.:](?:\s+The clock starts .+)?)$", I)
+        for block in doc.blocks:
+            if block.block_type == BlockType.CAPTION:
+                continue
+            if (block.block_type == BlockType.TABLE_ROW and block.table_id and previous
+                    and previous.section_id == block.section_id and previous.block_type == BlockType.PARAGRAPH):
+                match = intro.search(previous.text.strip())
+                if match:
+                    leads[previous.block_id] = (block.table_id, match[1])
+            previous = block
+        return leads
+
+    @staticmethod
+    def _contextual_row(block, info):
+        """Interpret a policy matrix as one obligation per row, with cell-level sources."""
+        cells = block.cells
+        if not cells or len(cells) < 2:
+            return None
+        def column(pattern):
+            return next((c for c in cells if re.search(pattern, c.header or "", I)), None)
+
+        activity = column(r"\b(?:activity|task|procedure)\b")
+        frequency = column(r"\b(?:frequency|cadence|interval)\b")
+        condition = column(r"(?:condition|additional requirement|constraint)")
+        severity = column(r"\bseverity\b")
+        target = column(r"remediation (?:target|deadline|period)")
+        profile = column(r"\b(?:access profile|supplier category|access type)\b")
+        assessment = column(r"(?:minimum|required) assessment")
+        repeat = column(r"reassessment|re-assessment")
+        actor = column(r"^(?:responsible (?:role|party)|owner|actor)$")
+        attrs = {"modality": "unknown"}
+        sources = {}
+
+        def put(key, cell, value=None):
+            if cell and cell.value.strip():
+                attrs[key] = value or " ".join(cell.value.split())
+                sources[key] = [cell]
+
+        put("actor", actor)
+        if activity and frequency:
+            put("object", activity)
+            put("scope", activity)
+            put("action", activity, "perform")
+            put("frequency", frequency)
+            put("condition", condition)
+            kind = "activity"
+        elif severity and target:
+            put("scope", severity)
+            put("object", target, "findings")
+            put("action", target, "remediate")
+            put("deadline", target)
+            put("condition", column(r"escalation|additional condition"))
+            kind = "remediation"
+        elif profile and assessment and repeat:
+            put("scope", profile)
+            put("object", assessment)
+            put("action", assessment, "assess")
+            put("frequency", repeat)
+            kind = "assessment"
+        else:
+            return None
+        if not all(attrs.get(k) for k in ("object", "scope", "action")) or not (attrs.get("frequency") or attrs.get("deadline")):
+            return None
+        attrs["matrix_kind"] = kind
+        return RequirementFragment(
+            fragment_id="", text=block.text, block_id=block.block_id, block_type=block.block_type,
+            section_id=block.section_id, section_number=block.section_number, section_title=block.section_title,
+            page=block.page, order_index=block.order_index, table_id=block.table_id, row_index=block.row_index,
+            column_headers=list(block.column_headers), row_header=attrs["scope"], attribute_cells=sources,
+            primary_attribute=AttributeType.ACTION_AND_SCOPE, fragment_kind="table_row", is_anchor=False,
+            action_lemma=attrs["action"], attributes=attrs, extraction_method="contextual_table_row")
+
     def _prepare_tables(self, doc: ParsedDocument) -> Dict[str, Dict]:
         rows_by_table: Dict[str, List] = {}
         for b in doc.blocks:
@@ -577,6 +1026,20 @@ class FragmentExtractor:
                 cells.append(TableCell(row_index=block.row_index or 1, col_index=i, header=headers[i] if i < len(headers) else f"col_{i+1}", row_header=vals[0] if vals else None, value=val))
         if not cells:
             return []
+        # Results are observations, even when a system name such as "Archive"
+        # would also match a retention header. Keep the raw table for inspection.
+        headers = " | ".join(c.header or "" for c in cells)
+        results = (re.search(r"\b(?:metrics?|measurements?|source values?|observations?)\b", headers, I)
+                   and re.search(r"\b(?:results?|actuals?|observed|outcomes?|archive value)\b", headers, I))
+        completed_run = (re.search(r"\b(?:batch|job|run)\b", headers, I)
+                         and any(re.fullmatch(r"(?:run )?status", c.header or "", I)
+                                 and re.fullmatch(r"completed|failed|succeeded|cancelled", c.value.strip(), I)
+                                 for c in cells))
+        if ((results or completed_run)
+                and not re.search(r"\b(?:requirements?|expected|controls?|thresholds?|targets?|limits?)\b", headers, I)
+                and not any(MODAL_RE.search(c.value) for c in cells)):
+            block.metadata.update(intentionally_ignored=True, observation_row=True)
+            return []
         if self._is_metadata_table_row(block, cells[0].value):
             block.metadata["intentionally_ignored"] = True
             block.metadata["metadata_row_excluded"] = True
@@ -669,7 +1132,7 @@ class FragmentExtractor:
             review_reasons: List[str] = []
             if info.get("uncertain"):
                 review_reasons.append(info.get("uncertainty_reason") or "Table layout is uncertain.")
-            review_reasons.append("Table row does not state an obligation modality.")
+            review_reasons.append(TABLE_MISSING_MODALITY)
             for attr, lst in amap.items():
                 subs = [((sub or (_header_parts(c.header or "")[0] if len(lst) > 1 else "")), c.value.strip()) for c, sub in lst]
                 acells[attr] = [c for c, _ in lst]
@@ -725,7 +1188,7 @@ class FragmentExtractor:
                 elif prefix and is_known_verb(prefix.split()[0]):
                     attrs["action"] = prefix.strip()
                 else:
-                    review_reasons.append("Table row has no explicit action; action left unknown.")
+                    review_reasons.append(TABLE_MISSING_ACTION)
                 if key_obj:
                     attrs["object"] = key_obj
                     attrs["scope"] = key_text

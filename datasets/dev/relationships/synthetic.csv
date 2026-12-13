@@ -1,0 +1,6 @@
+file,kind,source,target
+dispatch.txt,PREREQUISITE_OF,supervisors must approve,staff must dispatch
+dispatch.txt,LOCAL,staff must retain,unless a longer period is required
+claims.txt,EXCEPTION_TO,claim under litigation,officers must archive
+permits.txt,PREREQUISITE_OF,officers must verify,officers must issue
+permits.txt,LOCAL,officers must not share,unless the applicant consents

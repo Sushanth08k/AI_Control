@@ -1,0 +1,9 @@
+1. Procurement
+Procurement officers must perform supplier account risk reviews.
+
+2. Finance
+Finance analysts must perform supplier account payment reviews.
+
+3. Schedule
+These supplier account risk reviews must be performed annually.
+These supplier account payment reviews must be performed monthly.

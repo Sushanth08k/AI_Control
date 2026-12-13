@@ -27,6 +27,7 @@ DURATION = rf"{NUM}[-\s]+{UNIT}"
 # --------------------------------------------------------------------------------------
 # Ordered: first match wins at a given start position (longest/most specific first).
 MODAL_PATTERNS = [
+    (r"cannot(?=\s+(?:approve|authorize|authorise|review|execute|delete|access|release|modify|submit|process|grant|perform|export|share)\b)", "must_not"),
     (r"(?:must|shall|should|may|can|will)\s+not", "must_not"),
     (r"(?:is|are)\s+(?:strictly\s+)?(?:prohibited|forbidden)(?:\s+from)?", "must_not"),
     (r"(?:is|are)\s+not\s+(?:permitted|allowed)(?:\s+to)?", "must_not"),
@@ -51,6 +52,8 @@ MODAL_RE = re.compile(
 
 def classify_modal(modal_text: str) -> str:
     t = re.sub(r"\s+", " ", modal_text.strip().lower())
+    if t == "cannot":
+        return "must_not"
     for pat, label in MODAL_PATTERNS:
         if re.fullmatch(pat, t):
             return label
@@ -67,6 +70,14 @@ PROHIBITION_PARTICIPLES = {"prohibited", "forbidden", "banned", "disallowed", "r
 # Control-domain verb lemmas, grouped by the *semantic class* of the obligation they express.
 VERB_CLASS = {
     # retention / disposal of records
+    "disconnect": "activity", "alter": "activity", "route": "activity", "mark": "activity",
+    "represent": "activity", "permit": "approval", "re-approve": "approval", "exceed": "activity",
+    "handle": "activity", "mitigate": "activity", "challenge": "activity", "track": "activity", "sponsor": "activity",
+    "occur": "activity", "anonymize": "activity", "anonymise": "activity",
+    "address": "activity", "forward": "activity", "engage": "activity", "triage": "activity",
+    "retire": "activity", "embed": "activity", "proceed": "activity", "write": "activity",
+    "copy": "activity", "coordinate": "activity", "rotate": "activity", "rescan": "activity",
+    "define": "activity", "revoke": "activity", "prevent": "activity",
     "retain": "retention", "keep": "retention", "preserve": "retention", "archive": "retention",
     "store": "retention", "maintain": "retention", "delete": "disposal", "destroy": "disposal",
     "dispose": "disposal", "purge": "disposal", "erase": "disposal", "wipe": "disposal",
@@ -107,7 +118,7 @@ VERB_CLASS = {
     "sanitise": "activity", "replace": "activity", "decommission": "activity", "close": "activity",
     "open": "activity", "create": "activity", "generate": "activity", "send": "activity",
     "accept": "activity", "confirm": "activity", "sign off": "approval", "release": "activity",
-    "transfer": "activity", "transmit": "activity", "disclose": "activity", "access": "activity",
+    "satisfy": "activity", "export": "activity", "transfer": "activity", "transmit": "activity", "disclose": "activity", "access": "activity",
     "have": "activity", "enforce": "activity", "return": "activity", "run": "activity",
     "extend": "activity", "categorize": "activity", "categorise": "activity", "bypass": "activity",
     "become": "activity", "remain": "activity", "govern": "activity",
@@ -117,6 +128,7 @@ VERB_CLASS = {
 
 # irregular / frequent inflected forms -> lemma
 IRREGULAR_LEMMA = {
+    "anonymized": "anonymize", "anonymised": "anonymise", "risk-assessed": "assess",
     "kept": "keep", "held": "hold", "made": "make", "given": "give", "sent": "send", "taken": "take",
     "written": "write", "done": "do", "run": "run", "began": "begin", "begun": "begin",
     "lost": "lose", "set": "set", "put": "put", "left": "leave", "shown": "show", "seen": "see",

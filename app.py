@@ -346,10 +346,17 @@ def _requirement_table_rows(result: ExtractionResult) -> List[Dict[str, Any]]:
     return [
         {
             "Requirement ID": requirement.requirement_id,
+            "Document": ", ".join(requirement.document_ids),
             "Source ID": requirement.source_identifier,
             "Requirement": requirement.requirement_text,
+            "Actor": requirement.actor,
+            "Modality": requirement.modality.value,
             "Action": requirement.action,
             "Object": requirement.object,
+            "Condition": requirement.condition,
+            "Frequency": requirement.frequency,
+            "Deadline": requirement.deadline,
+            "Exception": requirement.exception,
             "Scope": requirement.scope,
             "Review": requirement.review_required,
         }
@@ -456,11 +463,13 @@ def _render_requirement_detail(
             target_text = requirement_texts.get(
                 dependency.target_requirement_id, ""
             )[:90]
+            score = (f"similarity `{dependency.semantic_similarity}`" if getattr(dependency, "review_only", False)
+                     else f"confidence `{dependency.confidence}`")
             st.markdown(
                 f"- **{dependency.source_requirement_id}** "
                 f"`[{dependency.relationship_type.value}]` "
                 f"**{dependency.target_requirement_id}** "
-                f"(confidence: `{dependency.confidence}`, "
+                f"({score}, "
                 f"review required: `{dependency.review_required}`): "
                 f"{dependency.explanation}  \n"
                 f"Evidence: \"{dependency.evidence}\"  \n"
@@ -548,6 +557,12 @@ def _render_policy_metadata_form(result: ExtractionResult) -> None:
             st.success("Metadata updated.")
 
 
+def _clear_policy_results() -> None:
+    """A previous document's extraction and evaluation cannot describe a new selection."""
+    st.session_state.pop("extraction_result", None)
+    st.session_state.pop("step3_reports", None)
+
+
 def render_policy_requirements() -> None:
     st.header("Policy & Requirements")
     st.caption(
@@ -558,6 +573,7 @@ def render_policy_requirements() -> None:
         "Upload one or more control documents",
         type=["pdf", "docx", "txt", "md"],
         accept_multiple_files=True,
+        on_change=_clear_policy_results,
         help=(
             "Supported formats: PDF (including scanned PDFs via OCR if Tesseract "
             "is installed), DOCX, TXT, Markdown"
@@ -571,6 +587,7 @@ def render_policy_requirements() -> None:
             f"({total_bytes:,} bytes)"
         )
         if st.button("Start Extraction", type="primary"):
+            _clear_policy_results()
             with st.status(
                 "Running extraction pipeline...",
                 expanded=True,
@@ -591,6 +608,8 @@ def render_policy_requirements() -> None:
                         ]
                         result = pipeline.run_bytes_batch(batch)
                     st.session_state["extraction_result"] = result
+                    st.session_state["semantic_mode"] = (
+                        "Local MiniLM + rules" if pipeline.embedding_provider else "Rules only")
                     status.update(
                         label="Extraction complete!",
                         state="complete",
@@ -611,6 +630,8 @@ def render_policy_requirements() -> None:
 
     metadata = result.metadata
     st.subheader(metadata.document_name)
+    if st.session_state.get("semantic_mode"):
+        st.caption(f"Matching method · {st.session_state['semantic_mode']}")
     st.caption(
         f"File type: {metadata.file_type} · "
         f"Extraction status: {metadata.extraction_status.value}"
@@ -624,6 +645,14 @@ def render_policy_requirements() -> None:
         "Unresolved fragments",
         metadata.num_unresolved_fragments,
     )
+
+    if len(result.document_results) > 1:
+        st.caption("Each document was evaluated separately for requirement extraction and dependencies.")
+        st.dataframe([
+            {"Document": item["document_name"], "Fragments": item["num_fragments"],
+             "Requirements": item["num_single_doc_requirements"]}
+            for item in result.document_results
+        ], hide_index=True)
 
     for warning in metadata.warnings:
         st.warning(warning)
@@ -701,8 +730,13 @@ def render_research_details() -> None:
                     f"**Summary:** `{len(conflicts)}` conflict(s), "
                     f"`{len(duplicates)}` duplicate(s)"
                 )
-            for dependency in result.dependencies:
+            proposed = [d for d in result.dependencies if getattr(d, "review_only", False)]
+            if proposed:
+                st.info(f"{len(proposed)} suggested links need review and are excluded from evaluation.")
+            for dependency in proposed + [d for d in result.dependencies if not getattr(d, "review_only", False)]:
+                suggested = getattr(dependency, "review_only", False)
                 with st.expander(
+                    ("Review only · " if suggested else "") +
                     f"{dependency.source_requirement_id} "
                     f"[{dependency.relationship_type.value}] "
                     f"{dependency.target_requirement_id}"
@@ -712,17 +746,46 @@ def render_research_details() -> None:
                         f"{dependency.source_document_name or 'N/A'}  \n"
                         f"**Target document:** "
                         f"{dependency.target_document_name or 'N/A'}  \n"
-                        f"**Confidence:** {dependency.confidence} · "
                         f"**Review required:** {dependency.review_required}"
                     )
+                    if not suggested:
+                        st.write("Confidence", dependency.confidence)
                     st.write(dependency.explanation)
+                    if getattr(dependency, "review_only", False):
+                        st.info("Review only. Excluded from automated evaluation.")
+                        st.write("Applies when", dependency.applicability)
+                        if getattr(dependency, "applicable_action", None):
+                            st.write("Applies only to", dependency.applicable_action,
+                                     "in", dependency.applicable_requirement_id)
+                        st.write("Embedding similarity", dependency.semantic_similarity)
                     st.write(f"Evidence: {dependency.evidence}")
         else:
             st.info("No inter-requirement dependencies were detected.")
 
         st.subheader("Fragment relationships")
         if result.fragment_relationships:
+            suggestions = [r for r in result.fragment_relationships if getattr(r, "retrieval_rank", None) and not r.resolved]
+            if suggestions:
+                st.info("These possible matches are for review. The extracted requirements remain unchanged.")
+                for match in suggestions:
+                    source, target = match.source_reference, match.target_reference
+                    with st.expander(
+                        f"Suggested anchor {match.retrieval_rank} · {source.fragment_id} → "
+                        f"{target.fragment_id} · Similarity {match.semantic_similarity:.3f}"
+                    ):
+                        st.markdown("**Supporting passage**")
+                        st.caption(f"{source.document_name} · {source.section_title or source.section or 'Unnumbered section'}")
+                        st.text(source.text)
+                        st.markdown("**Possible anchor**")
+                        st.caption(f"{target.document_name} · {target.section_title or target.section or 'Unnumbered section'}")
+                        st.text(target.text)
+                        st.write(match.explanation)
+                        st.write("Fields to check", ", ".join(match.supporting_signals))
+                        for warning in match.contradictory_signals:
+                            st.warning(warning)
             for relationship in result.fragment_relationships:
+                if getattr(relationship, "retrieval_rank", None) and not relationship.resolved:
+                    continue
                 status_label = "Resolved" if relationship.resolved else "Unresolved"
                 category = (
                     f" · Decision: {relationship.decision_category.value}"

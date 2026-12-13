@@ -120,4 +120,6 @@ def test_archival_policy_modifies_and_duplicates(
     res = pipeline.run_file(p)
     types = {d.relationship_type for d in res.dependencies}
     assert DependencyRelationType.MODIFIES in types
-    assert DependencyRelationType.DUPLICATES in types
+    assert DependencyRelationType.DUPLICATES not in types
+    assert len(res.requirements) == 2
+    assert len(res.requirements[0].source_fragments) == 2

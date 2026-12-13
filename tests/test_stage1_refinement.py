@@ -55,7 +55,9 @@ def test_restores_to_dependency_and_exception_to_mfa(tmp_path: Path):
     res = ControlExtractionPipeline().run_files([p1, p2])
     assert res.metadata.num_requirements == 3
 
-    types = {d.relationship_type for d in res.dependencies}
+    comparisons = ControlExtractionPipeline().compare_documents(res)
+    assert all(d.source_document_id == d.target_document_id for d in res.dependencies)
+    types = {d.relationship_type for d in comparisons}
     assert DependencyRelationType.EXCEPTION_TO in types
     assert DependencyRelationType.RESTORES_TO in types
 

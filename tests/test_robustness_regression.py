@@ -12,7 +12,6 @@ import pytest
 from src.experiments import run_annotated_benchmark_evaluation
 from src.graph_evaluation import run_external_evaluation
 from src.models import (
-    AssociationDecisionCategory,
     DependencyRelationType,
     FragmentRelationType,
     ValidationIssueCategory,
@@ -46,15 +45,10 @@ def test_cross_doc_no_false_actor_assignment_for_incompatible_action(
     assert res.metadata.num_requirements == 2
     enc_req = next(r for r in res.requirements if "encrypted" in r.requirement_text.lower())
     assert enc_req.actor is None
-    assert any(
-        fr.decision_category == AssociationDecisionCategory.INSUFFICIENT_EVIDENCE
-        and fr.resolved is False
-        and fr.review_required is True
-        for fr in res.fragment_relationships
-    )
-    assert any(vi.category == ValidationIssueCategory.ASSOCIATION_UNCERTAINTY for vi in res.validation_issues)
+    assert not res.fragment_relationships
+    assert not res.dependencies
 
-    # Valid cross-document role assignment: explicit verb match ('performing backups' -> 'backups must be performed')
+    # Even an exact verb match cannot transfer responsibility between policies.
     res_valid = pipeline.run_bytes_batch(
         [
             (
@@ -69,12 +63,11 @@ def test_cross_doc_no_false_actor_assignment_for_incompatible_action(
             ),
         ]
     )
-    assert res_valid.metadata.num_requirements == 1
+    assert res_valid.metadata.num_requirements == 2
     assert res_valid.requirements[0].actor == "Database Administrator"
-    assert any(
-        fr.decision_category == AssociationDecisionCategory.EXPLICITLY_SUPPORTED and fr.resolved is True
-        for fr in res_valid.fragment_relationships
-    )
+    assert res_valid.requirements[1].actor is None
+    assert not res_valid.fragment_relationships
+    assert not res_valid.dependencies
 
     # Also vague actor without matching object must remain independent
     res_vague = pipeline.run_bytes_batch(
@@ -246,9 +239,11 @@ def test_version_superseded_and_disjoint_applicable_scopes_precedence(
         ]
     )
     assert res.metadata.num_requirements == 3
-    assert not any(d.relationship_type == DependencyRelationType.CONFLICTS_WITH for d in res.dependencies)
-    assert any(d.relationship_type == DependencyRelationType.MODIFIES for d in res.dependencies)
-    assert any(vi.category == ValidationIssueCategory.VERSION_AMBIGUITY for vi in res.validation_issues)
+    comparisons = pipeline.compare_documents(res)
+    assert not res.dependencies
+    assert not any(d.relationship_type == DependencyRelationType.CONFLICTS_WITH for d in comparisons)
+    assert any(d.relationship_type == DependencyRelationType.MODIFIES for d in comparisons)
+    assert not any(vi.category == ValidationIssueCategory.VERSION_AMBIGUITY for vi in res.validation_issues)
 
     # Ambiguous precedence: two active policies with overlapping or missing applicable scope -> CONFLICTS_WITH
     res_ambig = pipeline.run_bytes_batch(
@@ -265,8 +260,10 @@ def test_version_superseded_and_disjoint_applicable_scopes_precedence(
             ),
         ]
     )
-    assert any(d.relationship_type == DependencyRelationType.CONFLICTS_WITH for d in res_ambig.dependencies)
-    assert all(r.review_required for r in res_ambig.requirements)
+    before = res_ambig.model_dump()
+    assert any(d.relationship_type == DependencyRelationType.CONFLICTS_WITH
+               for d in pipeline.compare_documents(res_ambig))
+    assert res_ambig.model_dump() == before
 
 
 def test_evaluator_reports_duplicate_and_dependency_accuracy():
@@ -376,10 +373,19 @@ def test_external_evaluation_workflow_all_formats_and_cli(tmp_path: Path, monkey
                         "expected_id": "R2",
                         "category": "cross_document",
                         "expected_text": "Full database backups must be performed every 24 hours.",
-                        "anchor_substring": "database backups",
-                        "expected_attributes": {"actor": "Database Administrator", "frequency": "every 24 hours"},
+                        "anchor_substring": "Full database backups",
+                        "expected_attributes": {"frequency": "every 24 hours"},
                         "expected_source_substrings": [
                             "Full database backups must be performed every 24 hours.",
+                        ],
+                    },
+                    {
+                        "expected_id": "R3",
+                        "category": "cross_document",
+                        "expected_text": "The Database Administrator is responsible for maintaining database backups.",
+                        "anchor_substring": "responsible for maintaining",
+                        "expected_attributes": {"actor": "Database Administrator"},
+                        "expected_source_substrings": [
                             "The Database Administrator is responsible for maintaining database backups.",
                         ],
                     }

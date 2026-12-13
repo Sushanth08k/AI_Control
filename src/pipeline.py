@@ -29,15 +29,17 @@ from .validator import RequirementValidator
 class ControlExtractionPipeline:
     """End-to-end 7-stage Control Requirement Reconstruction Pipeline with cross-cutting enhancements."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, use_embeddings: bool = True) -> None:
+        from .local_embeddings import local_provider
+        self.embedding_provider = local_provider() if use_embeddings else None
         self.metadata_extractor = PolicyMetadataExtractor()
         self.parser = DocumentParser()
         self.extractor = FragmentExtractor()
         self.graph_builder = ContextGraphBuilder()
-        self.associator = CrossContextAssociator()
+        self.associator = CrossContextAssociator(embedding_provider=self.embedding_provider)
         self.reconstructor = RequirementReconstructor()
         self.validator = RequirementValidator()
-        self.dependency_builder = RequirementDependencyBuilder()
+        self.dependency_builder = RequirementDependencyBuilder(self.embedding_provider)
         self.graph_evaluator = GraphQualityEvaluator()
         self.multi_doc_reconstructor = MultiDocumentRequirementReconstructor(
             graph_builder=self.graph_builder,
@@ -91,7 +93,7 @@ class ControlExtractionPipeline:
         self,
         items: Sequence[Tuple[bytes, str]],
     ) -> ExtractionResult:
-        """Process multiple control documents independently first, then reconstruct cross-document requirements."""
+        """Run each file in its own context, then combine the isolated results."""
         if not items:
             raise ValueError("At least one document must be provided.")
         if len(items) == 1:
@@ -102,8 +104,11 @@ class ControlExtractionPipeline:
 
         for idx, (data, filename) in enumerate(items, start=1):
             p_meta = self.metadata_extractor.extract_from_bytes(data, filename)
-            if p_meta.document_id in seen_doc_ids:
-                p_meta.document_id = f"{p_meta.document_id}-{idx}"
+            original_id = p_meta.document_id
+            suffix = idx
+            while p_meta.document_id in seen_doc_ids:
+                p_meta.document_id = f"{original_id}-{suffix}"
+                suffix += 1
             seen_doc_ids.add(p_meta.document_id)
 
             parsed = self.parser.parse_bytes(data, filename)
@@ -113,21 +118,24 @@ class ControlExtractionPipeline:
                 blk.document_name = filename
 
             frags = self.extractor.extract(parsed, document_id=p_meta.document_id)
-            single_res = self._run_parsed(
-                parsed_doc=parsed,
-                policy_meta=p_meta,
-                pre_extracted_fragments=frags,
-            )
             packages.append(
                 DocumentExtractionPackage(
                     policy_metadata=p_meta,
                     parsed_doc=parsed,
                     fragments=frags,
-                    single_doc_result=single_res,
                 )
             )
 
         return self.multi_doc_reconstructor.reconstruct_documents(packages)
+
+    def compare_documents(self, result: ExtractionResult):
+        """Opt-in comparison only. Never attach links or change extracted fields."""
+        import copy
+        _, edges, _ = self.dependency_builder.build(
+            copy.deepcopy(result.requirements), result.sections,
+            policy_metadata_list=result.policy_metadata_list)
+        return [edge for edge in edges if edge.source_document_id and edge.target_document_id
+                and edge.source_document_id != edge.target_document_id]
 
     def _run_parsed(
         self,
@@ -138,7 +146,6 @@ class ControlExtractionPipeline:
         doc_name_map: Optional[Dict[str, str]] = None,
     ) -> ExtractionResult:
         errors: List[str] = []
-        warnings = list(parsed_doc.warnings)
         doc_id = policy_meta.document_id if policy_meta else parsed_doc.document_id
         for blk in parsed_doc.blocks:
             if blk.document_id is None:
@@ -152,6 +159,7 @@ class ControlExtractionPipeline:
             if pre_extracted_fragments is not None
             else self.extractor.extract(parsed_doc, document_id=doc_id)
         )
+        warnings = list(parsed_doc.warnings)
         # Stage 3: Context Graph Construction
         graph = self.graph_builder.build(parsed_doc, fragments)
 

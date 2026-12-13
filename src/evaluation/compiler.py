@@ -83,6 +83,8 @@ class RequirementIRCompiler:
                 defeaters.append(self._compile_defeater(req.requirement_id, req.exception, req.approval_requirement))
 
             for d in deps:
+                if d.review_only:
+                    continue
                 if d.target_requirement_id == req.requirement_id and d.relationship_type == DependencyRelationType.EXCEPTION_TO:
                     src_req = req_map.get(d.source_requirement_id)
                     txt = src_req.requirement_text if src_req else d.evidence

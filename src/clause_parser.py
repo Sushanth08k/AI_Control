@@ -130,7 +130,7 @@ DEF_RE = re.compile(
 DEF2_RE = re.compile(r"^(?P<term>[A-Z][\w\- ]{2,40}?)\s+(?:means|refers\s+to|is\s+defined\s+as|shall\s+mean)\s+(?P<body>.+)$")
 
 EXCEPTION_SENT_RE = re.compile(
-    r"\b(?:(?:is|are)\s+(?:also\s+)?(?:exempt(?:ed)?|excluded|excepted|out\s+of\s+scope)(?:\s+from)?|"
+    r"\b(?:(?:is|are)\s+(?:(?:also|strictly)\s+)?(?:exempt(?:ed)?|excluded|excepted|out\s+of\s+scope)(?:\s+from)?|"
     r"(?:is|are)\s+outside\s+(?:of\s+)?(?:the\s+)?scope|"
     r"(?:do|does|shall)\s+not\s+apply(?:\s+to)?|not\s+applicable(?:\s+to)?|(?:is|are)\s+not\s+subject\s+to)\b",
     I,
@@ -143,6 +143,7 @@ LOCAL_DEMONSTRATIVE_RE = re.compile(r"^(?:this|these|that|those|it|such)\b(?!\s+
 
 EXCEPTION_SPAN_RE = re.compile(
     r"(?:,\s*|\s+)(?P<kw>unless|except(?:\s+(?:for|when|where|in|that|if))?|other\s+than|excluding|"
+    r"subject to(?= [^,;.]*\bexceptions?\s*[.;]?$)|"
     r"with\s+the\s+exception\s+of|apart\s+from|save\s+for)\s+(?P<body>[^;]+?)(?=\s*;|\s*\.?\s*$)",
     I,
 )
@@ -153,7 +154,7 @@ COND_LEAD_RE = re.compile(
 )
 COND_TRAIL_RE = re.compile(
     r"(?:,\s*|\s+)(?P<kw>if|when|whenever|where|provided\s+that|in\s+the\s+event\s+(?:of|that)|in\s+case\s+of|"
-    r"in\s+cases\s+where)\s+(?P<body>[^;]+?)(?=\s*;|\s*\.?\s*$)",
+    r"in\s+cases\s+where|until)\s+(?P<body>[^;]+?)(?=\s*;|\s*\.?\s*$)",
     I,
 )
 DEADLINE_RE = re.compile(
@@ -171,16 +172,16 @@ DEPENDENCY_RE = re.compile(
 )
 FREQ_RE = re.compile(
     rf"(?:,\s*|\s+)(?P<f>(?:at\s+least\s+)?(?:every|each)\s+(?:(?:{NUM})\s+)?(?:calendar\s+|business\s+|working\s+)?(?:days?|weeks?|months?|quarters?|years?|hours?)"
-    rf"|(?:at\s+least\s+)?(?:once|twice|{NUM}\s+times)\s+(?:a|per|every|each)\s+(?:{NUM}\s+)?(?:day|week|month|quarter|year|annum|months|years)"
+    rf"|(?:at\s+least\s+)?(?:once|twice|{NUM}\s+times)\s+(?:a|per|every|each)\s+(?:{NUM}\s+)?(?:calendar\s+)?(?:day|week|month|quarter|year|annum|months|years)"
     rf"|(?:at\s+least\s+)?(?:on\s+a\s+)?(?:daily|weekly|bi-?weekly|fortnightly|monthly|bi-?monthly|quarterly|semi-?annual(?:ly)?|annual(?:ly)?|yearly|hourly)(?:\s+basis)?"
     rf"|per\s+(?:day|week|month|quarter|year|annum)|periodically|continuously|in\s+real[- ]time|at\s+regular\s+intervals"
     rf"|on\s+an?\s+(?:ongoing|regular|periodic)\s+basis)(?=\s*[,;.]|\s*$|\s+(?:and|or|to|for|by)\s+)",
     I,
 )
 RETENTION_PERIOD_RE = re.compile(
-    rf"(?:for\s+(?:a\s+minimum\s+of\s+|at\s+least\s+|a\s+period\s+of\s+|a\s+minimum\s+period\s+of\s+|up\s+to\s+)?(?P<d>{DURATION})"
+    rf"(?:for\s+(?:a\s+minimum\s+of\s+|at\s+least\s+|a\s+period\s+of\s+|a\s+minimum\s+(?:statutory\s+)?period\s+of\s+|up\s+to\s+)?(?P<d>{DURATION})"
     rf"|(?:a\s+)?(?:minimum\s+)?retention\s+period\s+of\s+(?P<d2>{DURATION})|(?P<d3>{NUM}-year)\s+retention)"
-    rf"(?P<start>\s+(?:from|after|following|since|beginning|starting)\s+(?:the\s+)?[^,;.]+?)?(?=\s*[,;.]|\s*$|\s+(?:and|or|for|to|by)\s+)",
+    rf"(?P<start>\s+(?:from|after|following|since|beginning|starting)\s+(?:the\s+)?(?:date\s+of\s+[^,;.]+?(?:activity|event|transaction)\b|[^,;.]+?))?(?=\s*[,;.]|\s*$|\s+(?:and|or|for|to|by)\s+)",
     I,
 )
 APPROVAL_RE = re.compile(
@@ -213,8 +214,8 @@ ANAPHOR_RE = re.compile(
 PRONOUN_SUBJ_RE = re.compile(r"^(?:it|they|this|these|those|such)\b", I)
 QUALIFIER_IN_SUBJECT_RE = re.compile(
     r"\s+(?P<q>(?:classified|rated|categori[sz]ed|identified|designated|labell?ed|assessed|ranked|graded)\s+as\s+.+|"
-    r"(?:with|having)\s+(?:an?\s+|the\s+)?.+|(?:that|which)\s+(?:have|has|are|is|were)\s+.+|"
-    r"(?:required|needed)\s+for\s+.+)$",
+    r"associated\s+with\s+.+|(?:with|having)\s+(?:an?\s+|the\s+)?.+|(?:that|which)\s+(?:have|has|are|is|were)\s+.+|"
+    r"(?:required|needed)\s+for\s+.+|whose\s+.+|marked\s+under\s+.+)$",
     I,
 )
 OBJECT_MODIFIER_SPLIT_RE = re.compile(
@@ -315,6 +316,12 @@ class ClauseParser:
         text = original
         pc = ParsedClause(original=original, text=original)
 
+        label = re.match(
+            r"^(Rule|Exception)\s+([A-Z][\w-]*-\d+)(?:\s+\([^)]*\))?\s*:\s*", text, I
+        )
+        if label:
+            pc.clause_id = label[2]
+            text = text[label.end():]
         mid = re.match(r"^(?P<id>[A-Z]{2,8}[-_]?\d+(?:\.\d+)*)\s*[:.\-]\s+(?P<rest>.+)$", text, re.S)
         if not mid:
             mid = re.match(r"^(?P<id>R\d+(?:\.\d+)*)\s*[—–\-:·•]\s*(?:[^:\n]{1,40}:\s*)?(?P<rest>.+)$", text, re.S)
@@ -389,6 +396,9 @@ class ClauseParser:
             subject_txt = core[: mm.start()].strip(" ,")
             pred_txt = core[mm.end():].strip(" ,")
             low_modal = mm.group("modal").lower()
+            if low_modal in {"may", "shall", "must", "can"} and re.match(r"^no\s+", subject_txt, I):
+                subject_txt = re.sub(r"^no\s+", "", subject_txt, flags=I)
+                pc.modality = "must_not"
             if re.search(r"\b(?:responsible|accountable)\s+for\b", low_modal):
                 pc.wrapper = True
         else:
@@ -435,14 +445,16 @@ class ClauseParser:
         )
         qm = QUALIFIER_IN_SUBJECT_RE.search(subj_for_np)
         subject_qualifier: Optional[str] = None
-        if qm and len(subj_for_np[: qm.start()].split()) >= 1:
+        if qm and len(subj_for_np[: qm.start()].split()) >= 1 and subj_for_np[:qm.start()].count("'") % 2 == 0:
             qualifier = clean_phrase(qm.group("q"))
             if not re.match(r"^(?:that|which)\s+(?:have|has|are|is|were)\b", qualifier or "", I):
                 subject_qualifier = qualifier
                 subj_for_np = subj_for_np[: qm.start()]
 
+        # Relative clauses and lists following a shared noun are not co-actors.
         # conjunct subjects ("Access review records and exception approvals")
-        pc.subject_conjuncts = self._split_conjuncts(subj_for_np)
+        shared_filter = subject_qualifier and re.search(r"\s+or\s+", subj_for_np, I)
+        pc.subject_conjuncts = [subj_for_np.strip()] if shared_filter else self._split_conjuncts(subj_for_np)
 
         # ---- pass 3: predicate grammar -------------------------------------------------
         segments = self._parse_predicate(pred_txt, spans, pc, subj_for_np)
@@ -477,8 +489,9 @@ class ClauseParser:
             if not pc.actor and any(s.params.get("method") for s in segments):
                 pc.review_reasons.append("Passive obligation has an explicit method but no stated responsible actor.")
         else:
-            subject_head = head_noun(subj_clean).lower()
-            non_actor_heads = DERIVED_NOUNS | {"review", "exception", "control", "requirement", "process", "procedure"}
+            # A quoted status may itself contain a preposition such as "with".
+            subject_head = head_noun(re.sub(r"""(['"“])[^'"”]+['"”]""", "", subj_clean)).lower()
+            non_actor_heads = DERIVED_NOUNS | {"review", "exception", "control", "requirement", "process", "procedure", "outcome"}
             if not subj_is_pronoun and subj_clean and subject_head in non_actor_heads:
                 pc.actor = None
                 pc.actor_is_role = False
@@ -534,11 +547,22 @@ class ClauseParser:
             core = re.sub(r"\s+,", ",", core)
             core = re.sub(r"\s{2,}", " ", core)
 
+        indefinite = re.search(r"\s+indefinitely(?:\s+(until\s+.+))?$", core, I)
+        if indefinite and re.search(r"\b(?:preserv|retain|stor|maintain)\w*\b", core, I):
+            spans["retention"] = {"duration": "indefinitely", "start": None,
+                                  "text": "indefinitely", "span": indefinite.span()}
+            if indefinite[1]:
+                spans["conditions"].append(indefinite[1])
+            cut(indefinite)
         # leading exception: "Unless approved by the CISO, access must not be shared"
         m = re.match(r"^(?P<kw>unless|except(?:\s+(?:for|when|where|in))?)\s+(?P<body>.+?),\s+", core, I)
         if m:
             spans["exceptions"].append(f"{m.group('kw').strip()} {m.group('body').strip()}")
             core = core[m.end():].strip()
+        m = re.search(r",\s*(or longer where .+)$", core, I)
+        if m:
+            spans["exceptions"].append(m[1])
+            cut(m)
         # exceptions first (they swallow the tail of the sentence)
         m = EXCEPTION_SPAN_RE.search(core)
         if m and not re.match(r"^\s*(?:unless|except)", core, I):
@@ -549,7 +573,22 @@ class ClauseParser:
         if m:
             spans["purposes"].append(m.group("p").strip())
             cut(m)
+        # Keep compound event lists together up to the actual modal subject.
+        start = re.match(r"^(?:when|if|where|at the end of|upon)\s+", core, I)
+        modal = MODAL_RE.search(core)
+        if start and modal:
+            split_at = core.rfind(", ", 0, modal.start())
+            if split_at > 0 and core[split_at+2:modal.start()].strip():
+                spans["conditions"].append(core[:split_at])
+                core = core[split_at+2:]
         # leading conditions
+        scope = re.match(r"^(?:for|under)\s+[^,;]+,\s+", core, I)
+        if scope:
+            remainder = core[scope.end():]
+            modal = MODAL_RE.search(remainder)
+            if modal and modal.start() and not MODAL_RE.search(scope.group()):
+                spans["conditions"].append(scope.group().rstrip(", "))
+                core = remainder
         m = COND_LEAD_RE.match(core)
         if m:
             spans["conditions"].append(f"{m.group('kw').strip()} {m.group('body').strip()}")
@@ -557,9 +596,16 @@ class ClauseParser:
         core = " " + core          # parameters may start the sentence ("Every 90 days."): give them a left boundary
         # trailing conditions
         m = COND_TRAIL_RE.search(core)
+        # Stative requirements keep their duration as part of the state.
+        if m and m["kw"].lower() == "until" and not re.search(r"\b(?:must|shall|may|should)\s+not\b", core[:m.start()], I):
+            m = None
         if m and not re.search(r"\b(?:within|by)\s*$", core[: m.start()], I):
             spans["conditions"].append(f"{m.group('kw').strip()} {m.group('body').strip()}")
             cut(m)
+        searchable = re.search(r",\s*(with (?:at least )?\d+ days? (?:readily )?searchable)\b", core, I)
+        if searchable:
+            spans["conditions"].append(searchable[1])
+            cut(searchable)
         # retention period (+ start point); verb check happens later when segments are known
         m = RETENTION_PERIOD_RE.search(core)
         if m:
@@ -582,13 +628,29 @@ class ClauseParser:
         if m:
             spans["as_per"].append(m.group("r").strip())
             cut(m)
-        # deadline
-        m = DEADLINE_RE.search(core)
+        # Capture compound limits before the general deadline matcher.
+        m = re.search(r"\s+(?P<d>without undue delay and no later than " + DURATION +
+                      r"(?: after .+)?|by the end of (?:that|the same) (?:business |calendar )?day|"
+                      r"on the day (?:it|they) (?:is|are) confirmed|(?:not exceeding|for no more than) " + DURATION + r")$", core, I)
+        if not m:
+            m = DEADLINE_RE.search(core)
+        if m and re.match(r"within (?:the )?(?:authority|scope|limits? of)\b", m["d"], I):
+            m = None
         if m:
             spans["deadline"] = clean_phrase(m.group("d"))
             cut(m)
+        if re.search(r"\b(?:must|shall|may)\s+not\s+exceed\b", core, I):
+            limit = re.search(r"\b" + DURATION + r"$", core, I)
+            if limit:
+                spans["deadline"] = limit[0]
+        if re.search(r"\bno\s+[\w -]+may exceed\b", core, I):
+            limit = re.search(r"\b" + DURATION + r"$", core, I)
+            if limit:
+                spans["deadline"] = limit[0]
         # ordering constraints
-        m = DEPENDENCY_RE.search(core)
+        # "only after X, Y and Z are documented" is one prerequisite list.
+        m = re.search(r"\b(?P<d>only after [^;.]+, [^;.]+ (?:are|have been) \w+ed)$", core, I)
+        m = m or DEPENDENCY_RE.search(core)
         if m:
             dependency = clean_phrase(m.group("d"))
             following_subject = bool(
@@ -597,11 +659,21 @@ class ClauseParser:
             )
             if not following_subject:
                 spans["dependencies"].append(dependency)
-                if dependency and re.match(r"^(?:before|after)\b", dependency, I):
+                if dependency and re.match(r"^(?:only )?(?:before|after|following)\b", dependency, I):
                     spans["conditions"].append(dependency)
+                    interval = re.search(r"\band ((?:at least )?(?:annually|monthly|quarterly))\b", dependency, I)
+                    if interval:
+                        spans["freq"] = interval[1]
                 cut(m)
+                # A trailing conjunction left by "annually and after ..." blocks FREQ_RE.
+                core = re.sub(r"\s+and\s*$", "", core, flags=I)
         # frequency
-        m = FREQ_RE.search(core)
+        m = re.search(r"\s+(?P<f>periodically|continuously)(?=\s+[a-z])", core, I) or FREQ_RE.search(core)
+        if not m:
+            m = re.search(
+                r"\s+(?P<f>daily|weekly|monthly|quarterly|annual)(?=\s+(?:(?:vulnerability|security|compliance)\s+)?(?:reports?|assessments?|reviews?|audits?|checks?)\b)",
+                core, I,
+            )
         if m:
             spans["freq"] = clean_phrase(m.group("f"))
             cut(m)
@@ -638,6 +710,7 @@ class ClauseParser:
                 action = self._make_segment(surface, "active")
                 action.object = clean_phrase(inner)
                 action.scope = action.object
+                self._assign_params(action, spans, pc)
                 return [action]
             wrapper_seg = VerbSegment(surface="ensure", lemma="ensure", cls="wrapper", voice="active")
             return [wrapper_seg] + inner_pc_segments
@@ -650,8 +723,27 @@ class ClauseParser:
                 pc.wrapper = False  # the gerund *is* the action; actor is still the subject
                 pc.modality = pc.modality or "must"
 
+        if pc.modal_text and re.search(r"\b(?:prohibited|forbidden)\b", pc.modal_text, I) and re.match(r"^(?:for|on|in|to)\b", pred, I):
+            return [self._make_segment("prohibited", "passive")]
         pam = PASSIVE_AUX_RE.match(pred)
-        if pam and (is_known_verb(pam.group("vbn")) or pam.group("vbn").lower() in {"prohibited", "forbidden", "banned", "disallowed"}):
+        if pam and pam["vbn"].lower() in {"attributable", "retrievable", "risk-based",
+                                         "time-bound", "verifiable", "individual", "proportionate"}:
+            state = self._make_segment(pam["vbn"], "passive")
+            # Keep the literal state in the action field. The lemma identifies
+            # the corresponding control activity for downstream grouping.
+            if state.surface.lower() == "time-bound":
+                state.lemma = "limit"
+            elif state.surface.lower() == "verifiable":
+                state.lemma = "verify"
+            self._assign_params(state, spans, pc)
+            if re.search(r"\band\b", pam["rest"], I):
+                pc.review_reasons.append("Check the combined state and action in this obligation.")
+            return [state]
+        explicit_participle = (pam and subject and pc.modality_explicit
+                               and pam["vbn"].lower().endswith(("ed", "en")))
+        if pam and (is_known_verb(pam.group("vbn")) or explicit_participle or pam.group("vbn").lower() in {"prohibited", "forbidden", "banned", "disallowed"}):
+            if explicit_participle and not is_known_verb(pam["vbn"]):
+                pc.review_reasons.append(f"Verify unrecognized passive action '{pam['vbn']}'.")
             first = self._make_segment(pam.group("vbn"), "passive")
             rest = pam.group("rest").strip()
             segments.append(first)
@@ -665,7 +757,12 @@ class ClauseParser:
             if not gm2:
                 return segments
             first = self._make_segment(gm2.group("v"), "active")
-            if first.lemma == "be" or not is_known_verb(gm2.group("v")):
+            unknown = not is_known_verb(gm2.group("v"))
+            if (unknown and first.lemma not in {"be", "have", "do", "get"}
+                    and not pc.wrapper and subject and gm2.group("rest").strip()
+                    and re.fullmatch(r"(?:must|shall|should)(?:\s+not)?", pc.modal_text or "", I)):
+                pc.review_reasons.append(f"Verify unrecognized action '{first.surface}' after explicit modal.")
+            elif first.lemma == "be" or unknown:
                 words = pred.split()
                 nominal_action = words[-1] if pc.wrapper and words and is_known_verb(words[-1]) else None
                 if not nominal_action or nominal_action.lower() not in NOMINAL_TO_VERB:
@@ -740,7 +837,7 @@ class ClauseParser:
             voice = "passive"       # "accounts must undergo reviews": the accounts are acted upon
         return VerbSegment(surface=surface, lemma=lem, cls=verb_class(lem), voice=voice)
 
-    COORD_RE = re.compile(r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+(?:then\s+)?|\s+then\s+)(?P<v>[A-Za-z][A-Za-z\-]+)\b")
+    COORD_RE = re.compile(r"(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+(?:then\s+|otherwise\s+(?:\w+ly\s+)?)?|\s+then\s+)(?P<v>[A-Za-z][A-Za-z\-]+)\b")
 
     _LIST_OBJECT_VERBS = {"record", "identify", "log", "capture", "contain", "include", "list", "provide"}
     _NOUN_HEAD_AFTER_MODIFIER = {"timestamp", "log", "logs", "record", "records", "register", "ticket", "notice", "procedure", "period", "date", "outcome", "reference"}
@@ -754,7 +851,31 @@ class ClauseParser:
             after_str = rest[m.end() - 1:].lstrip()
             after = after_str.split(None, 1)
             next_tok = re.sub(r"[^a-z]", "", after[0].lower()) if after else ""
-            if not passive and next_tok in self._NOUN_HEAD_AFTER_MODIFIER:
+            if lv in {"including", "sponsoring"} or (lv == "access" and next_tok in {"to", "level", "privileges", "revocations", "status", "events"}):
+                continue
+            # Noun modifiers and adjectival participles in lists are not
+            # additional predicates ("test results", "approved repositories").
+            if next_tok in {
+                "access": {"duration", "approvals", "controls", "need", "requests", "reviews"},
+                "handling": {"exceptions", "requirements", "procedures"},
+                "test": {"results", "reports", "records", "evidence"},
+                "testing": {"evidence", "records"},
+                "reporting": {"source", "channels"},
+                "evidence": {"provenance"},
+                "patch": {"management", "version", "status"},
+                "alert": {"tickets", "thresholds"},
+                "approval": {"records", "date", "reference"},
+                "approving": {"authority", "officer", "manager"},
+                "approved": {"repositories", "methods", "tools"},
+                "affected": {"information", "systems", "services"},
+                "unauthorized": {"activity", "access"},
+                "authorized": {"personnel", "users", "staff"},
+                "unprotected": {"scripts", "files"},
+            }.get(lv, ()):
+                continue
+            if passive and lv == "approved" and next_tok in {"with", "or", "reclassification"}:
+                continue
+            if next_tok in self._NOUN_HEAD_AFTER_MODIFIER and (not passive or lv == "approved"):
                 continue
             if not passive and first_lemma in self._LIST_OBJECT_VERBS and not lv.endswith("ing"):
                 if lv in self._LIST_NOUN_HOMOGRAPHS or not after_str or after_str[0] in ",.;:)":
@@ -805,6 +926,9 @@ class ClauseParser:
             np, comp = text[: m.start()].strip(), text[m.start():].strip()
         obj = strip_determiner(np) or None
         scope = obj
+        if obj and comp and re.search(r"\baccess$", obj, I) and re.match(r"^to\s+", comp, I):
+            # The access target is essential to distinguish separate review populations.
+            scope = f"{obj} {comp}"
         if comp and obj and re.match(r"^(?:on|across|for|in)\b", comp, I) and not self._is_role(comp.split(None, 1)[-1] if len(comp.split()) > 1 else ""):
             # scope-limiting prepositional phrase: "apply patches [to production systems]"
             scope = f"{obj} {comp}"
@@ -818,11 +942,15 @@ class ClauseParser:
         if m and seg.voice == "passive":
             by_match = re.search(r"\bby\s+", comp, I)
             by_phrase = comp[by_match.end():].strip() if by_match else ""
-            if by_match and re.match(r"^[A-Za-z][\w-]*ing\b", by_phrase, I):
+            if by_match and seg.lemma == "support" and re.match(
+                    r"^(?:an? |the )?(?:approved contractual\b|risk assessment\b|compensating monitoring\b|[\w-]+ record\b)", by_phrase, I):
+                seg.params["evidence_requirement"] = clean_phrase(by_phrase)
+                comp = comp[:by_match.start()].strip()
+            elif by_match and re.match(r"^(?:[A-Za-z][\w-]*ing\b|(?:strong |multi-factor )?authentication\b)", by_phrase, I):
                 seg.params["method"] = clean_phrase(by_phrase) or by_phrase
                 comp = comp[: by_match.start()].strip()
             else:
-                seg.agent = clean_phrase(strip_determiner(m.group("who")))
+                seg.agent = clean_phrase(strip_determiner(re.split(r"\s+(?:to\s+(?=determine\b|ensure\b|verify\b|[A-Z])|in consultation with\s+)", m.group("who"), flags=I)[0]))
                 comp = (comp[: m.start()] + " " + comp[m.end():]).strip()
         seg.complement = clean_phrase(comp)
         if seg.voice == "passive" and seg.complement:
@@ -898,6 +1026,11 @@ class ClauseParser:
         np = np.strip()
         if not np:
             return []
+        if re.search(r"\b(?:that|which|whose|because of|including)\b", np, I) or re.match(
+                r"^(?:an? |any |the )?(?:material )?(?:changes?|expansion|amendments?) (?:to|in|of)\b", np, I):
+            return [strip_determiner(np)]
+        if re.search(r"\bor\b", np, I) and not any(self._is_role(x) for x in re.split(r"\s+or\s+", np, flags=I)):
+            return [strip_determiner(np)]
         infinitive = re.search(r"\bto\s+(?P<verb>[A-Za-z][A-Za-z-]*)\b", np, I)
         if infinitive and is_known_verb(infinitive.group("verb")):
             return [strip_determiner(np)]

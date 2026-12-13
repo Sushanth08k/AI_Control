@@ -1,0 +1,13 @@
+Policy ID: SET-28
+1. Settlement checks
+Settlement officers must review unmatched payments.
+
+These reviews must occur every week.
+
+2. Follow-up
+If a payment remains unmatched, the Treasury Manager must notify Finance within two business days.
+The Treasury Manager must retain notification receipts for three years.
+
+3. Calendar
+Settlement officers shall review unmatched payments weekly.
+The settlement portal was introduced in 2022.

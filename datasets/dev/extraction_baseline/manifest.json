@@ -1,0 +1,334 @@
+{
+  "dataset_type": "provisional_development",
+  "cases": [
+    {
+      "case_id": "orion",
+      "category": "conditional_and_exceptional",
+      "split": "dev",
+      "document_paths": [
+        "../../../tests/fixtures/orion.txt"
+      ],
+      "expected_requirements": [
+        {
+          "expected_id": "O1",
+          "category": "conditional_and_exceptional",
+          "anchor_substring": "customer transaction histories",
+          "expected_attributes": {
+            "actor": "financial institutions",
+            "modality": "must",
+            "action_lemma": "maintain",
+            "object": "customer transaction histories",
+            "normalized_retention_period": "7 years"
+          },
+          "expected_source_substrings": [
+            "customer transaction histories"
+          ]
+        },
+        {
+          "expected_id": "O2",
+          "category": "conditional_and_exceptional",
+          "anchor_substring": "secondary compliance archive repository",
+          "expected_attributes": {
+            "actor": "",
+            "modality": "must",
+            "action_lemma": "transfer",
+            "object": "Financial transaction records",
+            "condition": "whose transaction_date is older than 7 years",
+            "exception": "Any transaction associated with an open compliance inquiry or flagged with an active investigation status (investigation_status = 'ACTIVE')"
+          },
+          "expected_source_substrings": [
+            "secondary compliance archive repository",
+            "is strictly exempt from archival and source deletion"
+          ]
+        },
+        {
+          "expected_id": "O3",
+          "category": "conditional_and_exceptional",
+          "anchor_substring": "preserved indefinitely",
+          "expected_attributes": {
+            "actor": "",
+            "modality": "must",
+            "action_lemma": "preserve",
+            "object": "Any account or record",
+            "condition": "marked under legal hold (legal_hold = 1)",
+            "retention_period": "indefinitely until investigation resolution"
+          },
+          "expected_source_substrings": [
+            "preserved indefinitely"
+          ]
+        },
+        {
+          "expected_id": "O4",
+          "category": "conditional_and_exceptional",
+          "anchor_substring": "Source records",
+          "expected_attributes": {
+            "actor": "",
+            "modality": "may",
+            "action_lemma": "delete",
+            "object": "Source records",
+            "condition": "following 100% cryptographic reconciliation and dual-officer electronic signoff"
+          },
+          "expected_source_substrings": [
+            "Source records",
+            "is strictly exempt from archival and source deletion"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "settlements",
+      "category": "multi_section",
+      "split": "dev",
+      "document_paths": [
+        "settlements.txt"
+      ],
+      "expected_requirements": [
+        {
+          "expected_id": "S1",
+          "category": "multi_section",
+          "anchor_substring": "unmatched payments",
+          "expected_attributes": {
+            "actor": "Settlement officers",
+            "modality": "must",
+            "action_lemma": "review",
+            "object": "unmatched payments",
+            "normalized_frequency": "weekly"
+          },
+          "expected_source_substrings": [
+            "unmatched payments",
+            "These reviews must occur every week",
+            "shall review unmatched payments weekly"
+          ]
+        },
+        {
+          "expected_id": "S2",
+          "category": "multi_section",
+          "anchor_substring": "notify Finance",
+          "expected_attributes": {
+            "actor": "Treasury Manager",
+            "modality": "must",
+            "action_lemma": "notify",
+            "object": "Finance",
+            "condition": "If a payment remains unmatched",
+            "normalized_deadline": "within 2 business days"
+          },
+          "expected_source_substrings": [
+            "notify Finance"
+          ]
+        },
+        {
+          "expected_id": "S3",
+          "category": "multi_section",
+          "anchor_substring": "notification receipts",
+          "expected_attributes": {
+            "actor": "Treasury Manager",
+            "modality": "must",
+            "action_lemma": "retain",
+            "object": "notification receipts",
+            "normalized_retention_period": "3 years"
+          },
+          "expected_source_substrings": [
+            "notification receipts"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "equipment",
+      "category": "table_based",
+      "split": "dev",
+      "document_paths": [
+        "equipment.md"
+      ],
+      "expected_requirements": [
+        {
+          "expected_id": "E1",
+          "category": "table_based",
+          "anchor_substring": "Cooling system inspection",
+          "expected_attributes": {
+            "actor": "",
+            "modality": "must",
+            "action_lemma": "perform",
+            "object": "Cooling system inspection",
+            "normalized_frequency": "monthly",
+            "condition": "Every 10 calendar days for outdoor units"
+          },
+          "expected_source_substrings": [
+            "Cooling system inspection",
+            "The following inspection activities and minimum frequencies apply"
+          ],
+          "expected_provenance": [
+            {
+              "attribute": "frequency",
+              "column_header": "Minimum frequency",
+              "row_index": 1,
+              "document_name": "equipment.md"
+            },
+            {
+              "attribute": "condition",
+              "column_header": "Additional condition",
+              "row_index": 1,
+              "document_name": "equipment.md"
+            }
+          ]
+        },
+        {
+          "expected_id": "E2",
+          "category": "table_based",
+          "anchor_substring": "Compressor check",
+          "expected_attributes": {
+            "actor": "",
+            "modality": "must",
+            "action_lemma": "perform",
+            "object": "Compressor check",
+            "normalized_frequency": "quarterly",
+            "condition": "Every month for leased equipment"
+          },
+          "expected_source_substrings": [
+            "Compressor check",
+            "The following inspection activities and minimum frequencies apply"
+          ],
+          "expected_provenance": [
+            {
+              "attribute": "frequency",
+              "column_header": "Minimum frequency",
+              "row_index": 2,
+              "document_name": "equipment.md"
+            },
+            {
+              "attribute": "condition",
+              "column_header": "Additional condition",
+              "row_index": 2,
+              "document_name": "equipment.md"
+            }
+          ]
+        },
+        {
+          "expected_id": "E3",
+          "category": "table_based",
+          "anchor_substring": "Battery test",
+          "expected_attributes": {
+            "actor": "",
+            "modality": "must",
+            "action_lemma": "perform",
+            "object": "Battery test",
+            "normalized_frequency": "annually",
+            "condition": "Before commissioning for replacement batteries"
+          },
+          "expected_source_substrings": [
+            "Battery test",
+            "The following inspection activities and minimum frequencies apply"
+          ],
+          "expected_provenance": [
+            {
+              "attribute": "frequency",
+              "column_header": "Minimum frequency",
+              "row_index": 3,
+              "document_name": "equipment.md"
+            },
+            {
+              "attribute": "condition",
+              "column_header": "Additional condition",
+              "row_index": 3,
+              "document_name": "equipment.md"
+            }
+          ]
+        }
+      ],
+      "expected_tables": 1
+    },
+    {
+      "case_id": "shipping",
+      "category": "single_section",
+      "split": "dev",
+      "document_paths": [
+        "shipping.txt"
+      ],
+      "expected_requirements": [
+        {
+          "expected_id": "D1",
+          "category": "single_section",
+          "anchor_substring": "Dispatch manifests",
+          "expected_attributes": {
+            "actor": "Warehouse Manager",
+            "modality": "must",
+            "action_lemma": "approve",
+            "object": "Dispatch manifests",
+            "dependency": "before shipment"
+          },
+          "expected_source_substrings": [
+            "Dispatch manifests"
+          ]
+        },
+        {
+          "expected_id": "D2",
+          "category": "single_section",
+          "anchor_substring": "delivery codes",
+          "expected_attributes": {
+            "actor": "Drivers",
+            "modality": "must_not",
+            "action_lemma": "share",
+            "object": "delivery codes"
+          },
+          "expected_source_substrings": [
+            "delivery codes"
+          ]
+        },
+        {
+          "expected_id": "D3",
+          "category": "single_section",
+          "anchor_substring": "Drivers must report",
+          "expected_attributes": {
+            "actor": "Drivers",
+            "modality": "must",
+            "action_lemma": "report",
+            "object": "damaged parcels",
+            "normalized_deadline": "within 2 calendar days"
+          },
+          "expected_source_substrings": [
+            "Drivers must report"
+          ]
+        },
+        {
+          "expected_id": "D4",
+          "category": "single_section",
+          "anchor_substring": "Supervisors must report",
+          "expected_attributes": {
+            "actor": "Supervisors",
+            "modality": "must",
+            "action_lemma": "report",
+            "object": "damaged parcels",
+            "normalized_deadline": "within 2 business days"
+          },
+          "expected_source_substrings": [
+            "Supervisors must report"
+          ]
+        },
+        {
+          "expected_id": "D5",
+          "category": "single_section",
+          "anchor_substring": "dispatch exceptions",
+          "expected_attributes": {
+            "actor": "Inspectors",
+            "modality": "should",
+            "action_lemma": "review",
+            "object": "dispatch exceptions",
+            "normalized_frequency": "monthly"
+          },
+          "expected_source_substrings": [
+            "dispatch exceptions"
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "observations",
+      "category": "descriptive",
+      "split": "dev",
+      "document_paths": [
+        "observations.md"
+      ],
+      "expected_requirements": []
+    }
+  ]
+}
