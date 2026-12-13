@@ -128,6 +128,9 @@ VERB_CLASS = {
 
 # irregular / frequent inflected forms -> lemma
 IRREGULAR_LEMMA = {
+    "inventoried": "inventory", "minimized": "minimize", "prioritized": "prioritize",
+    "exercised": "exercise", "enrolled": "enroll", "processed": "process",
+    "authenticated": "authenticate", "dispositioned": "disposition", "controlled": "control",
     "anonymized": "anonymize", "anonymised": "anonymise", "risk-assessed": "assess",
     "kept": "keep", "held": "hold", "made": "make", "given": "give", "sent": "send", "taken": "take",
     "written": "write", "done": "do", "run": "run", "began": "begin", "begun": "begin",

@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple
 
+from .command_discovery import COMMANDS
 from .linguistics import (
     DERIVED_NOUNS,
     DURATION,
@@ -758,6 +759,8 @@ class ClauseParser:
                 return segments
             first = self._make_segment(gm2.group("v"), "active")
             unknown = not is_known_verb(gm2.group("v"))
+            if not subject and pc.modal_text and gm2["v"].lower() in COMMANDS:
+                unknown = False
             if (unknown and first.lemma not in {"be", "have", "do", "get"}
                     and not pc.wrapper and subject and gm2.group("rest").strip()
                     and re.fullmatch(r"(?:must|shall|should)(?:\s+not)?", pc.modal_text or "", I)):

@@ -494,6 +494,10 @@ class RequirementReconstructor:
     @classmethod
     def _canonical_object(cls, req, value):
         term = cls._norm_field(value)
+        # The definite article may appear only in the passive restatement.
+        # Preserve quantifiers, qualifiers and object word order.
+        if req.modality != ModalityType.UNKNOWN:
+            term = term.removeprefix("the ")
         # Require an accepted whole phrase and preserve the head noun.
         # A mapping from "data repositories" to "data assets" is too broad.
         for mapping in req.terminology_mappings:
@@ -515,6 +519,7 @@ class RequirementReconstructor:
         if action in {"categorize", "categorise"} and cls._canonical_object(req, req.object) == "data assets":
             return "classify"
         return {"back up": "backup", "authorise": "authorize",
+                "minimise": "minimize", "prioritise": "prioritize",
                 "anonymise": "anonymize", "categorise": "categorize",
                 "document": "record"}.get(action, action)
 
@@ -1023,6 +1028,8 @@ class MultiDocumentRequirementReconstructor:
         primary = next((meta for meta in policy_meta_list if meta.document_id in policy_ids),
                        policy_meta_list[0] if policy_meta_list else None)
         return ExtractionResult(
+            unclassified_statements=[s for pkg in packages for s in
+                                     pkg.parsed_doc.metadata.get("unclassified_statements", [])],
             metadata=metadata,
             policy_metadata=primary,
             policy_metadata_list=policy_meta_list,

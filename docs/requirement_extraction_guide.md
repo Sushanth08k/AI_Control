@@ -4,6 +4,27 @@ The extractor answers **what does this policy require, under which circumstances
 
 Start with the [readable results](technology_and_supplier_extraction.md) or the [full JSON](technology_and_supplier_extraction.json). The examples below use that saved run. Requirement numbers can change when files are reordered or the extraction logic changes.
 
+### How to review commands without a modal verb
+
+Under a control heading, “Review accounts monthly” expresses an instruction. The parser
+uses an implied **must** to recover the action and frequency. Under Recommendations,
+the same instruction implies **should**. “Do not share passwords” expresses a prohibition.
+The original wording stays in the source trace. Look for `contextual_imperative` on the
+fragment and `modality_basis` in its attributes. Check the inferred modality during review,
+especially for lists under topic headings. A command alone does not establish an actor.
+
+The extractor skips this inference for background headings such as Purpose and Examples.
+It saves multiword sentences that produce no fragments in the normal sentence pass in
+`unclassified_statements` in the extraction JSON. This list can include descriptive text
+and cover details. It does not include every skipped block, table cell or partial omission.
+Each entry records the document, block, page and section title when available.
+
+With local embeddings enabled, the extractor compares eligible unclassified statements
+with three example instructions and ranks them within each document by the highest
+similarity. A high score suggests reading the source. It does not establish a duty or
+measure the probability of correctness. With embeddings disabled, the statements remain
+available with a null score. The review list stays outside the dependency graph.
+
 ## 1. One requirement from start to finish
 
 In POL-TECH-024, page 1, section 3, the policy introduces a schedule with “The following discovery activities and minimum frequencies apply:”. The first row contains three values.

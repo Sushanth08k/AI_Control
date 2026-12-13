@@ -34,7 +34,7 @@ class ControlExtractionPipeline:
         self.embedding_provider = local_provider() if use_embeddings else None
         self.metadata_extractor = PolicyMetadataExtractor()
         self.parser = DocumentParser()
-        self.extractor = FragmentExtractor()
+        self.extractor = FragmentExtractor(embedding_provider=self.embedding_provider)
         self.graph_builder = ContextGraphBuilder()
         self.associator = CrossContextAssociator(embedding_provider=self.embedding_provider)
         self.reconstructor = RequirementReconstructor()
@@ -249,6 +249,7 @@ class ControlExtractionPipeline:
             )
 
         return ExtractionResult(
+            unclassified_statements=parsed_doc.metadata.get("unclassified_statements", []),
             metadata=metadata,
             policy_metadata=policy_meta,
             policy_metadata_list=meta_list,

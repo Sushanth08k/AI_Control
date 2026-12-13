@@ -479,7 +479,18 @@ class GraphQualityReport(BaseModel):
     limitations: List[str] = Field(default_factory=list)
 
 
+class UnclassifiedStatement(BaseModel):
+    document_id: Optional[str] = None
+    document_name: str
+    block_id: str
+    section_title: Optional[str] = None
+    page: Optional[int] = None
+    text: str
+    semantic_similarity: Optional[float] = None
+
+
 class ExtractionResult(BaseModel):
+    unclassified_statements: List[UnclassifiedStatement] = Field(default_factory=list)
     metadata: ExtractionMetadata
     policy_metadata: Optional[PolicyDocumentMetadata] = None
     policy_metadata_list: List[PolicyDocumentMetadata] = Field(default_factory=list)
