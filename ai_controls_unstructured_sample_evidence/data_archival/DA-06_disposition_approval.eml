@@ -1,0 +1,28 @@
+From: records.owner@northstar.example
+To: compliance.review@northstar.example
+Cc: records.operator@northstar.example
+Date: Mon, 30 Nov 2026 10:14:00 +0000
+Subject: Review requested — disposition batch ARC-2026-041
+Message-ID: <da-approval-041@northstar.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+SYNTHETIC SAMPLE — FOR RESEARCH AND TESTING ONLY
+
+Hello Compliance,
+
+The archival transfer for batch ARC-2026-041 is complete. The batch manifest shows 120 transferred records and the checksum summary reports 120 matches.
+
+Please review the disposition request and confirm whether the records may proceed to deletion under policy DA-POL-014.
+
+Regards,
+Mira Shah
+Records Owner
+
+---
+Reply:
+From: compliance.review@northstar.example
+Date: Mon, 30 Nov 2026 11:02:00 +0000
+Subject: Re: Review requested — disposition batch ARC-2026-041
+
+I have received the request. I will review the legal-hold exclusions and supporting manifest. This message is an acknowledgement only and is not an approval to delete.

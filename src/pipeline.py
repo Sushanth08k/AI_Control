@@ -9,32 +9,46 @@ from .dependency_graph import RequirementDependencyBuilder
 from .fragment_extractor import FragmentExtractor
 from .graph_evaluation import GraphQualityEvaluator
 from .models import (
-    BlockType,
-    ExtractedTable,
     ExtractionMetadata,
     ExtractionResult,
+    ExtractionStatus,
     ParsedDocument,
     PolicyDocumentMetadata,
 )
 from .parser import DocumentParser
 from .policy_metadata import PolicyMetadataExtractor
-from .reconstructor import RequirementReconstructor
+from .reconstructor import (
+    DocumentExtractionPackage,
+    MultiDocumentRequirementReconstructor,
+    RequirementReconstructor,
+    build_extracted_tables,
+)
 from .validator import RequirementValidator
 
 
 class ControlExtractionPipeline:
     """End-to-end 7-stage Control Requirement Reconstruction Pipeline with cross-cutting enhancements."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, use_embeddings: bool = True) -> None:
+        from .local_embeddings import local_provider
+        self.embedding_provider = local_provider() if use_embeddings else None
         self.metadata_extractor = PolicyMetadataExtractor()
         self.parser = DocumentParser()
         self.extractor = FragmentExtractor()
         self.graph_builder = ContextGraphBuilder()
-        self.associator = CrossContextAssociator()
+        self.associator = CrossContextAssociator(embedding_provider=self.embedding_provider)
         self.reconstructor = RequirementReconstructor()
         self.validator = RequirementValidator()
-        self.dependency_builder = RequirementDependencyBuilder()
+        self.dependency_builder = RequirementDependencyBuilder(self.embedding_provider)
         self.graph_evaluator = GraphQualityEvaluator()
+        self.multi_doc_reconstructor = MultiDocumentRequirementReconstructor(
+            graph_builder=self.graph_builder,
+            associator=self.associator,
+            reconstructor=self.reconstructor,
+            validator=self.validator,
+            dependency_builder=self.dependency_builder,
+            graph_evaluator=self.graph_evaluator,
+        )
 
     def run_file(
         self,
@@ -47,6 +61,7 @@ class ControlExtractionPipeline:
         )
         # Stage 1: Hierarchical Document Parsing
         parsed_doc = self.parser.parse_file(file_path)
+        parsed_doc.document_id = policy_meta.document_id
         return self._run_parsed(parsed_doc, policy_meta=policy_meta)
 
     def run_bytes(
@@ -61,6 +76,7 @@ class ControlExtractionPipeline:
         )
         # Stage 1: Hierarchical Document Parsing
         parsed_doc = self.parser.parse_bytes(data, filename)
+        parsed_doc.document_id = policy_meta.document_id
         return self._run_parsed(parsed_doc, policy_meta=policy_meta)
 
     def run_files(
@@ -77,95 +93,49 @@ class ControlExtractionPipeline:
         self,
         items: Sequence[Tuple[bytes, str]],
     ) -> ExtractionResult:
-        """Process multiple control documents together with cross-document graph association & dependencies."""
+        """Run each file in its own context, then combine the isolated results."""
         if not items:
             raise ValueError("At least one document must be provided.")
         if len(items) == 1:
             return self.run_bytes(items[0][0], items[0][1])
 
-        policy_meta_list: List[PolicyDocumentMetadata] = []
-        doc_name_map: Dict[str, str] = {}
-        all_sections = []
-        all_blocks = []
-        all_fragments = []
-        warnings: List[str] = []
-        total_pages = 0
-        has_pages = False
-        order_offset = 0
+        packages: List[DocumentExtractionPackage] = []
+        seen_doc_ids: set[str] = set()
 
         for idx, (data, filename) in enumerate(items, start=1):
             p_meta = self.metadata_extractor.extract_from_bytes(data, filename)
-            # Ensure unique document_id in batch
-            if p_meta.document_id in doc_name_map:
-                p_meta.document_id = f"{p_meta.document_id}-{idx}"
-            policy_meta_list.append(p_meta)
-            doc_name_map[p_meta.document_id] = filename
+            original_id = p_meta.document_id
+            suffix = idx
+            while p_meta.document_id in seen_doc_ids:
+                p_meta.document_id = f"{original_id}-{suffix}"
+                suffix += 1
+            seen_doc_ids.add(p_meta.document_id)
 
             parsed = self.parser.parse_bytes(data, filename)
-            warnings.extend(parsed.warnings)
-            if parsed.num_pages is not None:
-                total_pages += parsed.num_pages
-                has_pages = True
-
-            # Namespace section_ids to avoid collisions across documents
-            sec_id_map: Dict[str, str] = {}
-            for sec in parsed.sections:
-                new_sec_id = f"{p_meta.document_id}:{sec.section_id}"
-                sec_id_map[sec.section_id] = new_sec_id
-                sec_copy = sec.model_copy(deep=True)
-                sec_copy.section_id = new_sec_id
-                if sec_copy.parent_id and sec_copy.parent_id in sec_id_map:
-                    sec_copy.parent_id = sec_id_map[sec_copy.parent_id]
-                all_sections.append(sec_copy)
-
+            parsed.document_id = p_meta.document_id
             for blk in parsed.blocks:
-                blk_copy = blk.model_copy(deep=True)
-                blk_copy.block_id = f"{p_meta.document_id}:{blk.block_id}"
-                blk_copy.order_index = blk.order_index + order_offset
-                if blk_copy.section_id and blk_copy.section_id in sec_id_map:
-                    blk_copy.section_id = sec_id_map[blk_copy.section_id]
-                all_blocks.append(blk_copy)
+                blk.document_id = p_meta.document_id
+                blk.document_name = filename
 
             frags = self.extractor.extract(parsed, document_id=p_meta.document_id)
-            for f in frags:
-                f.fragment_id = f"{p_meta.document_id}:{f.fragment_id}"
-                f.block_id = f"{p_meta.document_id}:{f.block_id}"
-                f.order_index = f.order_index + order_offset
-                if f.section_id and f.section_id in sec_id_map:
-                    f.section_id = sec_id_map[f.section_id]
-                all_fragments.append(f)
+            packages.append(
+                DocumentExtractionPackage(
+                    policy_metadata=p_meta,
+                    parsed_doc=parsed,
+                    fragments=frags,
+                )
+            )
 
-            order_offset += len(parsed.blocks) + 100
+        return self.multi_doc_reconstructor.reconstruct_documents(packages)
 
-        combined_parsed = ParsedDocument(
-            document_name=", ".join(name for _, name in items),
-            file_type="multi_document",
-            num_pages=total_pages if has_pages else None,
-            sections=all_sections,
-            blocks=all_blocks,
-            warnings=warnings,
-        )
-        return self._run_parsed_multi(
-            combined_parsed,
-            all_fragments=all_fragments,
-            policy_meta_list=policy_meta_list,
-            doc_name_map=doc_name_map,
-        )
-
-    def _run_parsed_multi(
-        self,
-        parsed_doc: ParsedDocument,
-        all_fragments: list,
-        policy_meta_list: List[PolicyDocumentMetadata],
-        doc_name_map: Dict[str, str],
-    ) -> ExtractionResult:
-        return self._run_parsed(
-            parsed_doc=parsed_doc,
-            policy_meta=policy_meta_list[0] if policy_meta_list else None,
-            policy_meta_list=policy_meta_list,
-            pre_extracted_fragments=all_fragments,
-            doc_name_map=doc_name_map,
-        )
+    def compare_documents(self, result: ExtractionResult):
+        """Opt-in comparison only. Never attach links or change extracted fields."""
+        import copy
+        _, edges, _ = self.dependency_builder.build(
+            copy.deepcopy(result.requirements), result.sections,
+            policy_metadata_list=result.policy_metadata_list)
+        return [edge for edge in edges if edge.source_document_id and edge.target_document_id
+                and edge.source_document_id != edge.target_document_id]
 
     def _run_parsed(
         self,
@@ -175,9 +145,13 @@ class ControlExtractionPipeline:
         pre_extracted_fragments: Optional[list] = None,
         doc_name_map: Optional[Dict[str, str]] = None,
     ) -> ExtractionResult:
-        errors = []
-        warnings = list(parsed_doc.warnings)
-        doc_id = policy_meta.document_id if policy_meta else None
+        errors: List[str] = []
+        doc_id = policy_meta.document_id if policy_meta else parsed_doc.document_id
+        for blk in parsed_doc.blocks:
+            if blk.document_id is None:
+                blk.document_id = doc_id
+            if blk.document_name is None:
+                blk.document_name = parsed_doc.document_name
 
         # Stage 2: Requirement Fragment Discovery (+ Terminology Normalization)
         fragments = (
@@ -185,27 +159,53 @@ class ControlExtractionPipeline:
             if pre_extracted_fragments is not None
             else self.extractor.extract(parsed_doc, document_id=doc_id)
         )
+        warnings = list(parsed_doc.warnings)
         # Stage 3: Context Graph Construction
         graph = self.graph_builder.build(parsed_doc, fragments)
+
+        # Stage 4: Cross-Context Fragment Association & Relationship Classification
+        associations, unresolved, frag_rels, promoted_anchors = self.associator.associate_detailed(
+            fragments, graph
+        )
+        self.graph_builder.add_fragment_relationships(graph, frag_rels)
         graph_stats = self.graph_builder.get_stats(graph)
 
-        # Stage 4: Cross-Context Fragment Association
-        associations, unresolved = self.associator.associate(fragments, graph)
         # Stage 5: Requirement Reconstruction
         requirements = self.reconstructor.reconstruct(
             fragments,
             associations,
             document_name=parsed_doc.document_name,
             doc_name_map=doc_name_map,
+            promoted_anchors=promoted_anchors,
+            consolidated_anchor_ids=self.associator.consolidated_anchor_ids,
         )
-        # Stage 6: Validation
-        requirements, val_warnings = self.validator.validate(requirements, unresolved)
-        completeness = self.validator.validate_completeness(parsed_doc, requirements)
-        # Stage 7: Requirement Interdependency Discovery
+
+        # Stage 7: Requirement Interdependency Discovery (run before final validation to capture conflict issues)
+        meta_list = policy_meta_list or ([policy_meta] if policy_meta else [])
         req_graph, dependencies, dep_graph_stats = self.dependency_builder.build(
-            requirements, parsed_doc.sections
+            requirements,
+            parsed_doc.sections,
+            policy_metadata_list=meta_list,
+            structural_links=self.associator.requirement_links(self.reconstructor.fragment_to_requirement, fragments),
         )
-        # Stage 6/Evaluation: Independent Graph Quality Diagnostics
+
+        # Stage 6: Validation & Completeness
+        requirements, val_warnings, validation_issues = self.validator.validate_all(
+            requirements=requirements,
+            unresolved_fragments=unresolved,
+            fragment_relationships=frag_rels,
+            dependencies=dependencies,
+            policy_metadata_list=meta_list,
+            parsed_doc=parsed_doc,
+        )
+        completeness = self.validator.validate_completeness(parsed_doc, requirements, fragments=fragments)
+        if (
+            any(r.review_required for r in requirements)
+            and completeness.extraction_status == ExtractionStatus.SUCCESSFULLY_EXTRACTED
+        ):
+            completeness.extraction_status = ExtractionStatus.REVIEW_REQUIRED
+
+        # Independent Graph Quality Diagnostics
         graph_quality = self.graph_evaluator.evaluate(
             context_graph=graph,
             requirement_graph=req_graph,
@@ -233,42 +233,34 @@ class ControlExtractionPipeline:
             errors=errors,
         )
 
-        # Persist structured tables from TABLE_ROW blocks
-        tables: list[ExtractedTable] = []
-        table_groups: dict[tuple, ExtractedTable] = {}
-        for blk in parsed_doc.blocks:
-            if blk.block_type == BlockType.TABLE_ROW and blk.table_data and len(blk.table_data) >= 2:
-                headers = blk.table_data[0]
-                row_vals = blk.table_data[1]
-                key = (blk.section_id, blk.page, tuple(headers))
-                if key not in table_groups:
-                    tbl = ExtractedTable(
-                        table_id=f"tbl-{len(table_groups) + 1}",
-                        headers=headers,
-                        rows=[],
-                        section_id=blk.section_id,
-                        section_number=blk.section_number,
-                        section_title=blk.section_title,
-                        page=blk.page,
-                    )
-                    table_groups[key] = tbl
-                    tables.append(tbl)
-                row_dict = {
-                    headers[i] if i < len(headers) and headers[i] else f"col_{i+1}": row_vals[i]
-                    for i in range(len(row_vals))
+        tables = build_extracted_tables(parsed_doc, doc_name_map=doc_name_map)
+        doc_summaries = []
+        if policy_meta is not None:
+            doc_summaries.append(
+                {
+                    "document_id": policy_meta.document_id,
+                    "document_name": parsed_doc.document_name,
+                    "version": policy_meta.version,
+                    "document_status": policy_meta.document_status.value,
+                    "num_sections": len(parsed_doc.sections),
+                    "num_fragments": len(fragments),
+                    "num_single_doc_requirements": len(requirements),
                 }
-                table_groups[key].rows.append(row_dict)
+            )
 
         return ExtractionResult(
             metadata=metadata,
             policy_metadata=policy_meta,
-            policy_metadata_list=policy_meta_list or ([policy_meta] if policy_meta else []),
+            policy_metadata_list=meta_list,
             sections=parsed_doc.sections,
             tables=tables,
             fragments=fragments,
+            fragment_relationships=frag_rels,
             requirements=requirements,
             dependencies=dependencies,
             unresolved_fragments=unresolved,
+            validation_issues=validation_issues,
+            document_results=doc_summaries,
             graph_stats=graph_stats,
             dependency_graph_stats=dep_graph_stats,
             graph_quality_report=graph_quality,

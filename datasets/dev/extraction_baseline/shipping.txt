@@ -1,0 +1,9 @@
+Policy ID: SHIP-19
+1. Dispatch
+Dispatch manifests must be approved by the Warehouse Manager before shipment.
+Drivers must not share delivery codes.
+Drivers must report damaged parcels within two calendar days.
+Supervisors must report damaged parcels within two business days.
+
+2. Review
+Inspectors should review dispatch exceptions monthly.

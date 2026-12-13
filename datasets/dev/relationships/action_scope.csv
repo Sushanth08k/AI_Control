@@ -1,0 +1,6 @@
+source,kind,target,governed,action,condition
+A035,EXCEPTION_TO,A034,A034,delete,excluded from routine deletion until formally released
+A181,PREREQUISITE_OF,A194,A181,remediate,After remediation
+A182,PREREQUISITE_OF,A194,A182,remediate,After remediation
+A183,PREREQUISITE_OF,A194,A183,remediate,After remediation
+A184,PREREQUISITE_OF,A194,A184,remediate,After remediation

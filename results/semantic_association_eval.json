@@ -1,0 +1,286 @@
+{
+  "dataset": {
+    "total": 17,
+    "dev_count": 5,
+    "test_count": 12,
+    "partner_derived_count": 4,
+    "generated_count": 13
+  },
+  "test_variants": {
+    "no_semantic": {
+      "total": 12,
+      "correct_associations": 0,
+      "incorrect_associations": 0,
+      "missed_associations": 6,
+      "true_negatives": 6,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "false_association_rate": 0.0,
+      "unresolved_rate": 1.0,
+      "by_category": {
+        "known_6_type": {
+          "total": 3,
+          "correct": 0
+        },
+        "unseen_type": {
+          "total": 3,
+          "correct": 0
+        },
+        "topical_only": {
+          "total": 1,
+          "correct": 1
+        },
+        "contradictory": {
+          "total": 1,
+          "correct": 1
+        },
+        "tier_mismatch": {
+          "total": 1,
+          "correct": 1
+        },
+        "modality_mismatch": {
+          "total": 1,
+          "correct": 1
+        },
+        "cross_document": {
+          "total": 1,
+          "correct": 1
+        },
+        "actor_mismatch": {
+          "total": 1,
+          "correct": 1
+        }
+      },
+      "errors": [
+        {
+          "case_id": "SEM-TEST-01",
+          "type": "missed_positive",
+          "category": "known_6_type",
+          "text": "Privileged access reviews must be conducted every quarter."
+        },
+        {
+          "case_id": "SEM-TEST-02",
+          "type": "missed_positive",
+          "category": "known_6_type",
+          "text": "Critical vulnerabilities must be remediated within 7 days."
+        },
+        {
+          "case_id": "SEM-TEST-03",
+          "type": "missed_positive",
+          "category": "known_6_type",
+          "text": "Archived records must be retained for 7 years."
+        },
+        {
+          "case_id": "SEM-TEST-04",
+          "type": "missed_positive",
+          "category": "unseen_type",
+          "text": "Production change rollback plans must be verified prior to release."
+        },
+        {
+          "case_id": "SEM-TEST-05",
+          "type": "missed_positive",
+          "category": "unseen_type",
+          "text": "Post-incident assessment reports for security incidents must be submitted within 48 hours."
+        },
+        {
+          "case_id": "SEM-TEST-06",
+          "type": "missed_positive",
+          "category": "unseen_type",
+          "text": "Vendor security due-diligence assessments must be retained for 5 years."
+        }
+      ]
+    },
+    "six_type_only": {
+      "total": 12,
+      "correct_associations": 2,
+      "incorrect_associations": 0,
+      "missed_associations": 4,
+      "true_negatives": 6,
+      "precision": 1.0,
+      "recall": 0.3333,
+      "f1": 0.5,
+      "false_association_rate": 0.0,
+      "unresolved_rate": 0.8333,
+      "by_category": {
+        "known_6_type": {
+          "total": 3,
+          "correct": 2
+        },
+        "unseen_type": {
+          "total": 3,
+          "correct": 0
+        },
+        "topical_only": {
+          "total": 1,
+          "correct": 1
+        },
+        "contradictory": {
+          "total": 1,
+          "correct": 1
+        },
+        "tier_mismatch": {
+          "total": 1,
+          "correct": 1
+        },
+        "modality_mismatch": {
+          "total": 1,
+          "correct": 1
+        },
+        "cross_document": {
+          "total": 1,
+          "correct": 1
+        },
+        "actor_mismatch": {
+          "total": 1,
+          "correct": 1
+        }
+      },
+      "errors": [
+        {
+          "case_id": "SEM-TEST-01",
+          "type": "missed_positive",
+          "category": "known_6_type",
+          "text": "Privileged access reviews must be conducted every quarter."
+        },
+        {
+          "case_id": "SEM-TEST-04",
+          "type": "missed_positive",
+          "category": "unseen_type",
+          "text": "Production change rollback plans must be verified prior to release."
+        },
+        {
+          "case_id": "SEM-TEST-05",
+          "type": "missed_positive",
+          "category": "unseen_type",
+          "text": "Post-incident assessment reports for security incidents must be submitted within 48 hours."
+        },
+        {
+          "case_id": "SEM-TEST-06",
+          "type": "missed_positive",
+          "category": "unseen_type",
+          "text": "Vendor security due-diligence assessments must be retained for 5 years."
+        }
+      ]
+    },
+    "hybrid_improved": {
+      "total": 12,
+      "correct_associations": 6,
+      "incorrect_associations": 0,
+      "missed_associations": 0,
+      "true_negatives": 6,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "false_association_rate": 0.0,
+      "unresolved_rate": 0.5,
+      "by_category": {
+        "known_6_type": {
+          "total": 3,
+          "correct": 3
+        },
+        "unseen_type": {
+          "total": 3,
+          "correct": 3
+        },
+        "topical_only": {
+          "total": 1,
+          "correct": 1
+        },
+        "contradictory": {
+          "total": 1,
+          "correct": 1
+        },
+        "tier_mismatch": {
+          "total": 1,
+          "correct": 1
+        },
+        "modality_mismatch": {
+          "total": 1,
+          "correct": 1
+        },
+        "cross_document": {
+          "total": 1,
+          "correct": 1
+        },
+        "actor_mismatch": {
+          "total": 1,
+          "correct": 1
+        }
+      },
+      "errors": []
+    },
+    "similarity_only": {
+      "total": 12,
+      "correct_associations": 4,
+      "incorrect_associations": 2,
+      "missed_associations": 2,
+      "true_negatives": 4,
+      "precision": 0.6667,
+      "recall": 0.6667,
+      "f1": 0.6667,
+      "false_association_rate": 0.3333,
+      "unresolved_rate": 0.5,
+      "by_category": {
+        "known_6_type": {
+          "total": 3,
+          "correct": 2
+        },
+        "unseen_type": {
+          "total": 3,
+          "correct": 2
+        },
+        "topical_only": {
+          "total": 1,
+          "correct": 0
+        },
+        "contradictory": {
+          "total": 1,
+          "correct": 0
+        },
+        "tier_mismatch": {
+          "total": 1,
+          "correct": 1
+        },
+        "modality_mismatch": {
+          "total": 1,
+          "correct": 1
+        },
+        "cross_document": {
+          "total": 1,
+          "correct": 1
+        },
+        "actor_mismatch": {
+          "total": 1,
+          "correct": 1
+        }
+      },
+      "errors": [
+        {
+          "case_id": "SEM-TEST-02",
+          "type": "missed_positive",
+          "category": "known_6_type",
+          "text": "Critical vulnerabilities must be remediated within 7 days."
+        },
+        {
+          "case_id": "SEM-TEST-06",
+          "type": "missed_positive",
+          "category": "unseen_type",
+          "text": "Vendor security due-diligence assessments must be retained for 5 years."
+        },
+        {
+          "case_id": "SEM-TEST-07",
+          "type": "false_association",
+          "category": "topical_only",
+          "text": "Production databases must be monitored continuously."
+        },
+        {
+          "case_id": "SEM-TEST-08",
+          "type": "false_association",
+          "category": "contradictory",
+          "text": "Production databases must be purged after 30 days."
+        }
+      ]
+    }
+  }
+}

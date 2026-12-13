@@ -1,0 +1,16 @@
+1. Vendor oversight
+Procurement officers must evaluate third-party suppliers.
+
+2. Identity management
+System owners must review administrator permissions.
+
+3. Operations
+Operations staff must inspect emergency generators.
+
+4. Financial reporting
+Finance must reconcile payment settlements.
+
+5. Review calendar
+Vendor assessments take place quarterly.
+Privileged access recertification occurs every 90 days.
+Fire drills take place annually.

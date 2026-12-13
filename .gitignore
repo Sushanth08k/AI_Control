@@ -47,17 +47,55 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
 cover/
 
 # Environments & secrets
 .env
 .env.*
+!.env.example
+!.env.*.example
 .streamlit/secrets.toml
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local policy uploads, evidence and derived reports
+/uploads/
+/control_documents/*
+/ai_controls_unstructured_sample_evidence/*
+/output/
+/tmp/
+/docs/*_extraction.json
+/docs/*_extraction.md
+/docs/*_output.md
+/docs/archival_policy_and_audit.json
+/docs/archival_policy_and_audit.md
+
+# Local databases and SQLite sidecars. Keep the two repository samples.
+*.db
+*.sqlite
+*.sqlite3
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+!/bank_archive.db
+!/bank_core.db
+
+# Local model weights
+*.onnx
+*.onnx.data
+*.safetensors
 
 # Logs & temporary files
 *.log
 *.tmp
 *.bak
+/data/llm_cache/
+/bench/results/_*/
 
 # IDE / Editor settings
 .vscode/
@@ -74,3 +112,5 @@ cover/
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+.freebuff

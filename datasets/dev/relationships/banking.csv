@@ -1,0 +1,20 @@
+source,kind,target
+A021,LOCAL,subject to approved legal or operational exceptions
+A023,LOCAL,unless a longer period is required
+A035,LOCAL,excluded from routine deletion until formally released
+A035,EXCEPTION_TO,A034
+A035,NO_EXCEPTION_TO,A033
+A044,LOCAL,unless a longer period applies
+A056,NO_PREREQUISITE_OF,A058
+A072,LOCAL,unless a formally approved exception is in place
+A072,NO_EXCEPTION_TO,A070
+A125,LOCAL,unless approved safeguards such as masking or tokenization are applied
+A130,LOCAL,unless a longer period applies
+A137,PREREQUISITE_OF,A139
+A163,LOCAL,unless a longer regulatory or business requirement applies
+A181,PREREQUISITE_OF,A194
+A182,PREREQUISITE_OF,A194
+A183,PREREQUISITE_OF,A194
+A184,PREREQUISITE_OF,A194
+A212,LOCAL,unless explicitly approved through a documented exception
+A214,NO_CONFLICTS_WITH,A215

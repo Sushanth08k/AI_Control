@@ -1,0 +1,71 @@
+% Auto-generated paper tables (terminology: control document)
+\begin{table}[t]
+\centering
+\caption{Control document requirement extraction and fragment association on TEST.}
+\label{tab:extraction}
+\begin{tabular}{lrr}
+\toprule
+System & Req-F1 / Assoc Acc & 95\% CI \\
+\midrule
+S0 (Req-F1) & 0.341 & [0.277, 0.405] \\
+B4 Gemini-2.5-Flash (Req-F1) & 0.245 & --- \\
+S0 (Association) & 0.700 & [0.660, 0.740] \\
+B1 Dense Chunk (Association) & 0.400 & [0.400, 0.400] \\
+B2 Proximity (Association) & 0.400 & [0.400, 0.400] \\
+B3 Similarity-Only (Association) & 0.400 & [0.400, 0.400] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Multi-document control library versioning and superseded leakage on TEST.}
+\label{tab:multidoc}
+\begin{tabular}{lr}
+\toprule
+Variant & Superseded Leakage \\
+\midrule
+S0 (With Metadata Layer) & 0.000 \\
+A3 (No Metadata Layer) & 0.268 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Graph spurious-edge rate and confidence calibration on TEST.}
+\label{tab:graphconf}
+\begin{tabular}{lr}
+\toprule
+Metric & Value \\
+\midrule
+S0 Spurious Dependency Edge Rate & 0.000 \\
+A4 Unfiltered Spurious Edge Rate & 0.750 \\
+S0 ECE (10-bin) & 0.186 \\
+S0 Error-Detection AUROC & 0.200 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{End-to-end control evaluation verdicts on generated TEST cases.}
+\label{tab:endtoend}
+\begin{tabular}{lrrr}
+\toprule
+Variant & Accuracy & False-PASS & Inc-Recall \\
+\midrule
+M0 & 0.214 & 0.533 & 0.000 \\
+M1 & 0.771 & 0.000 & 1.000 \\
+M2\_flash\_sub28 & 0.571 & 0.000 & 1.000 \\
+M2\_lite\_sub28 & 0.536 & 0.000 & 1.000 \\
+M3 & 0.143 & 1.000 & 0.000 \\
+M4 & 0.771 & 0.000 & 1.000 \\
+M4\_no\_coverage & 0.771 & 0.000 & 1.000 \\
+M4\_no\_seeking & 0.771 & 0.000 & 1.000 \\
+M5\_no\_critic & 0.771 & 0.000 & 1.000 \\
+M6\_no\_speech\_act\_guard & 0.771 & 0.000 & 1.000 \\
+M7\_no\_aspect\_sufficiency & 0.771 & 0.000 & 1.000 \\
+\bottomrule
+\end{tabular}
+\end{table}

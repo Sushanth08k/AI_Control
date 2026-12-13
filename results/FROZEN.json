@@ -1,0 +1,18 @@
+{
+  "git_commit": "201c44d",
+  "doc_seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "ev_seed": 42,
+  "lib_split_hash": "06abd19d797ee080",
+  "ev_split_hash": "46cf20e6278006fd",
+  "gemini_models": [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite"
+  ],
+  "terminology_note": "All paper-facing outputs use 'control document'."
+}

@@ -34,17 +34,11 @@ def test_multi_document_batch_and_cross_doc_traceability(tmp_path: Path):
     doc_ids = {m.document_id for m in res.policy_metadata_list}
     assert doc_ids == {"POL-DOC-1", "STD-DOC-2"}
 
-    # Cross-document fragment association: POL-DOC-1 anchor gets frequency from STD-DOC-2
-    priv_reqs = [r for r in res.requirements if "privileged" in r.requirement_text.lower() and r.frequency]
-    assert len(priv_reqs) >= 1
-    assert priv_reqs[0].frequency == "every 90 days"
-    src_docs = {s.document_name for s in priv_reqs[0].source_fragments}
-    assert "access_policy.md" in src_docs
-    assert "review_standard.md" in src_docs
-
-    # Cross-document dependency discovery
-    dep_types = {d.relationship_type for d in res.dependencies}
-    assert DependencyRelationType.EXCEPTION_TO in dep_types
+    policy, = [r for r in res.requirements if r.document_ids == ["POL-DOC-1"]]
+    assert not policy.frequency
+    assert all(len(r.document_ids) == 1 for r in res.requirements)
+    assert all(edge.source_document_id == edge.target_document_id for edge in res.dependencies)
+    assert all(edge.source_document_id == edge.target_document_id for edge in res.fragment_relationships)
 
 
 def test_access_control_and_exception_policy_cross_document_dependencies(tmp_path: Path):
@@ -69,8 +63,12 @@ def test_access_control_and_exception_policy_cross_document_dependencies(tmp_pat
     res = ControlExtractionPipeline().run_files([p1, p2])
     assert res.metadata.num_requirements == 6
 
+    snapshot = res.model_dump_json()
+    comparisons = ControlExtractionPipeline().compare_documents(res)
+    assert snapshot == res.model_dump_json()
+    assert all(d.source_document_id == d.target_document_id for d in res.dependencies)
     exc_deps = [
-        d for d in res.dependencies if d.relationship_type == DependencyRelationType.EXCEPTION_TO
+        d for d in comparisons if d.relationship_type == DependencyRelationType.EXCEPTION_TO
     ]
     # 1. Exactly EXC-001 (REQ-004) -> EXCEPTION_TO -> POL-001 (REQ-001); no false EXCEPTION_TO to EXC-002/EXC-003
     assert len(exc_deps) == 1

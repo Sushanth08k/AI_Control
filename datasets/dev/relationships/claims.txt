@@ -1,0 +1,6 @@
+1. Claims processing
+Claims officers must archive closed claims after six months.
+Claims officers must review disputed claims monthly.
+
+2. Preservation
+Exception EXC-41 (Litigation): Any claim under litigation is exempt from archival.

@@ -187,13 +187,13 @@ def test_duplicate_vs_distinct_scope_frequency_exception(
         encoding="utf-8",
     )
     res = pipeline.run_file(p)
-    assert res.metadata.num_requirements == 4
-    # First 3 are distinct (different frequency or scope); 4th is duplicate of 1st
-    assert res.requirements[0].review_required is False
-    assert res.requirements[1].review_required is False
-    assert res.requirements[2].review_required is False
-    assert res.requirements[3].review_required is True
-    assert any("duplicate" in r.lower() for r in res.requirements[3].review_reasons)
+    assert res.metadata.num_requirements == 3
+    first, weekly, standard = res.requirements
+    assert first.frequency != weekly.frequency
+    assert first.object != standard.object
+    assert len(first.source_fragments) == 2
+    assert len(first.attribute_provenance["frequency"]) == 2
+    assert all(not req.review_required for req in res.requirements)
 
 
 def test_nearby_unrelated_vs_distant_semantically_related(

@@ -11,11 +11,14 @@ class BlockType(str, Enum):
     LIST_ITEM = "list_item"
     TABLE = "table"
     TABLE_ROW = "table_row"
+    CAPTION = "caption"
+    FOOTNOTE = "footnote"
 
 
 class AttributeType(str, Enum):
     ACTION = "action"
     ACTOR = "actor"
+    OBJECT = "object"
     SCOPE = "scope"
     FREQUENCY = "frequency"
     CONDITION = "condition"
@@ -24,6 +27,15 @@ class AttributeType(str, Enum):
     PURPOSE = "purpose"
     REFERENCE = "reference"
     ACTION_AND_SCOPE = "action_and_scope"
+
+
+class TableCell(BaseModel):
+    row_index: int
+    col_index: int
+    header: Optional[str] = None
+    row_header: Optional[str] = None
+    value: str
+    is_merged: bool = False
 
 
 class DocumentSection(BaseModel):
@@ -43,21 +55,33 @@ class DocumentBlock(BaseModel):
     section_id: Optional[str] = None
     section_number: Optional[str] = None
     section_title: Optional[str] = None
+    section_hierarchy: List[str] = Field(default_factory=list)
     page: Optional[int] = None
     order_index: int
     char_start: Optional[int] = None
     char_end: Optional[int] = None
+    parent_block_id: Optional[str] = None
+    list_level: Optional[int] = None
+    table_id: Optional[str] = None
+    row_index: Optional[int] = None
+    column_headers: List[str] = Field(default_factory=list)
+    cells: List[TableCell] = Field(default_factory=list)
     table_data: Optional[List[List[str]]] = None
+    document_id: Optional[str] = None
+    document_name: Optional[str] = None
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
 class ParsedDocument(BaseModel):
+    document_id: Optional[str] = None
     document_name: str
     file_type: str
     title: Optional[str] = None
     num_pages: Optional[int] = None
     sections: List[DocumentSection] = Field(default_factory=list)
     blocks: List[DocumentBlock] = Field(default_factory=list)
+    captions: List[str] = Field(default_factory=list)
+    footnotes: List[str] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
@@ -109,19 +133,36 @@ class TerminologyMapping(BaseModel):
     mapping_status: MappingStatus = MappingStatus.PENDING_REVIEW
 
 
+TABLE_MISSING_ACTION = "Table row has no explicit action; action left unknown."
+TABLE_MISSING_MODALITY = "Table row does not state an obligation modality."
+
+
 class RequirementFragment(BaseModel):
     fragment_id: str
     document_id: Optional[str] = None
+    document_name: Optional[str] = None
+    clause_id: Optional[str] = None
     text: str
     block_id: str
+    block_type: Optional[BlockType] = None
     section_id: Optional[str] = None
     section_number: Optional[str] = None
     section_title: Optional[str] = None
+    section_hierarchy: List[str] = Field(default_factory=list)
     page: Optional[int] = None
     order_index: int
+    table_id: Optional[str] = None
+    row_index: Optional[int] = None
+    col_index: Optional[int] = None
+    column_headers: List[str] = Field(default_factory=list)
+    row_header: Optional[str] = None
+    attribute_cells: Dict[str, List[TableCell]] = Field(default_factory=dict)
+    extraction_method: str = "hybrid_nlp"
     is_anchor: bool = False
     is_exception: bool = False
     obligation_strength: float = 0.0
+    review_reasons: List[str] = Field(default_factory=list)
+    grammatical_subject: Optional[str] = None
     primary_attribute: AttributeType
     attributes: Dict[str, str] = Field(default_factory=dict)
     entities: List[str] = Field(default_factory=list)
@@ -129,6 +170,26 @@ class RequirementFragment(BaseModel):
     references: List[str] = Field(default_factory=list)
     coref_hints: List[str] = Field(default_factory=list)
     terminology_mappings: List[TerminologyMapping] = Field(default_factory=list)
+    # --- structural information produced by the clause grammar (used by the associator) ---
+    fragment_kind: str = "obligation"  # obligation | continuation | qualifier | exception | definition | table_row | table_note
+    action_lemma: Optional[str] = None
+    action_class: Optional[str] = None  # retention | evidence | approval | notification | access | activity | ...
+    derived_stems: List[str] = Field(default_factory=list)  # fragment subject is a by-product of these activities
+    derived_head: Optional[str] = None  # results / records / evidence / approvals ...
+    anaphors: List[str] = Field(default_factory=list)  # "demonstrative:reviews", "pronoun:"
+    ref_targets: List[str] = Field(default_factory=list)  # "section:8", "table:1", "document:Data Retention Policy"
+    scope_ref_targets: List[str] = Field(default_factory=list)  # sections an exception/applicability statement ranges over
+    exempt_entities: List[str] = Field(default_factory=list)
+    exempt_from: Optional[str] = None
+    definition_term: Optional[str] = None
+    definition_text: Optional[str] = None
+    wrapper_donor: bool = False  # "X is responsible for ensuring that <clause>": supplies actor/modality to the inner clause
+    sentence_index: int = 0  # position of the sentence inside its block (reading order)
+    parent_fragment_id: Optional[str] = None  # fragments produced from the same sentence share a group
+    sentence_group: Optional[str] = None
+    table_param_types: Dict[str, str] = Field(default_factory=dict)  # attribute -> "deadline"/"retention_period" per table column
+    lead_in_block_id: Optional[str] = None  # list items: the lead-in paragraph that supplied the obligation
+    evidence_list_parent: bool = False
 
 
 class ExtractionStatus(str, Enum):
@@ -143,6 +204,7 @@ class ModalityType(str, Enum):
     RECOMMENDED = "should"
     OPTIONAL = "may"
     PROHIBITION = "must_not"
+    UNKNOWN = "unknown"
 
 
 class ConfidenceBreakdown(BaseModel):
@@ -177,35 +239,153 @@ class SourceFragmentRef(BaseModel):
     page: Optional[int] = None
     section: Optional[str] = None
     section_title: Optional[str] = None
+    section_hierarchy: List[str] = Field(default_factory=list)
     document_id: Optional[str] = None
     document_name: Optional[str] = None
+    block_id: Optional[str] = None
+    table_id: Optional[str] = None
+    row_index: Optional[int] = None
+    col_index: Optional[int] = None
+    column_header: Optional[str] = None
     extraction_method: str = "hybrid_nlp"
     attribute: str
 
 
+class FragmentRelationType(str, Enum):
+    SUPPORTS = "SUPPORTS"
+    QUALIFIES = "QUALIFIES"
+    EXCEPTION_TO = "EXCEPTION_TO"
+    REFERS_TO = "REFERS_TO"
+    CONTINUES = "CONTINUES"
+    INDEPENDENT_OF = "INDEPENDENT_OF"
+    CONFLICTS_WITH = "CONFLICTS_WITH"
+
+
+class AssociationDecisionCategory(str, Enum):
+    EXPLICITLY_SUPPORTED = "explicitly_supported"
+    CONTEXTUALLY_SUPPORTED = "contextually_supported"
+    CONTRADICTORY = "contradictory"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+
+
+class FragmentRelationship(BaseModel):
+    retrieval_rank: Optional[int] = None
+    semantic_similarity: Optional[float] = None
+    source_fragment_id: str
+    target_fragment_id: str
+    relationship_type: FragmentRelationType
+    decision_category: Optional[AssociationDecisionCategory] = None
+    evidence_type: Optional[str] = None
+    semantic_relationship: Optional[str] = None
+    guard_result: Optional[str] = None
+    supporting_signals: List[str] = Field(default_factory=list)
+    contradictory_signals: List[str] = Field(default_factory=list)
+    confidence: float = 0.0
+    source_document_id: Optional[str] = None
+    target_document_id: Optional[str] = None
+    source_reference: Optional[SourceFragmentRef] = None
+    target_reference: Optional[SourceFragmentRef] = None
+    review_required: bool = False
+    resolved: bool = True
+    explanation: str = ""
+
+
+class AttributeContradiction(BaseModel):
+    attribute: str
+    values: List[str] = Field(default_factory=list)
+    source_fragment_ids: List[str] = Field(default_factory=list)
+    document_ids: List[str] = Field(default_factory=list)
+    explanation: str = ""
+
+
+class DependencyRelationType(str, Enum):
+    DEPENDS_ON = "DEPENDS_ON"
+    PREREQUISITE_OF = "PREREQUISITE_OF"
+    CONSTRAINS = "CONSTRAINS"
+    EXCEPTION_TO = "EXCEPTION_TO"
+    RESTORES_TO = "RESTORES_TO"
+    MODIFIES = "MODIFIES"
+    CONFLICTS_WITH = "CONFLICTS_WITH"
+    DUPLICATES = "DUPLICATES"
+    RELATED_TO = "RELATED_TO"
+
+
+class RelatedRequirementRef(BaseModel):
+    requirement_id: str
+    relationship_type: DependencyRelationType
+    document_id: Optional[str] = None
+    document_name: Optional[str] = None
+    confidence: float = 0.0
+    explanation: str = ""
+
+
+class ValidationIssueCategory(str, Enum):
+    EXTRACTION_FAILURE = "extraction_failure"
+    INCOMPLETE_REQUIREMENT = "incomplete_requirement"
+    ASSOCIATION_UNCERTAINTY = "association_uncertainty"
+    REQUIREMENT_CONFLICT = "requirement_conflict"
+    DUPLICATE_REQUIREMENT = "duplicate_requirement"
+    MISSING_PROVENANCE = "missing_provenance"
+    VERSION_AMBIGUITY = "version_ambiguity"
+    HUMAN_REVIEW_REQUIRED = "human_review_required"
+
+
+class ValidationIssue(BaseModel):
+    category: ValidationIssueCategory
+    requirement_id: Optional[str] = None
+    fragment_id: Optional[str] = None
+    document_id: Optional[str] = None
+    message: str
+    severity: str = "warning"
+
+
 class ControlRequirement(BaseModel):
     requirement_id: str
+    source_identifier: Optional[str] = None
+    clause_id: Optional[str] = None
     requirement_text: str
+    original_requirement_text: Optional[str] = None
+    normalized_requirement_text: Optional[str] = None
     modality: ModalityType = ModalityType.MANDATORY
     action: Optional[str] = None
     actor: Optional[str] = None
+    object: Optional[str] = None
     scope: Optional[str] = None
+    normalized_frequency: Optional[str] = None
+    normalized_deadline: Optional[str] = None
+    normalized_retention_period: Optional[str] = None
     frequency: Optional[str] = None
     time_period: Optional[str] = None
     retention_period: Optional[str] = None
+    retention_periods: Dict[str, str] = Field(default_factory=dict)
     retention_start_point: Optional[str] = None
     condition: Optional[str] = None
+    conditions: List[str] = Field(default_factory=list)
     deadline: Optional[str] = None
+    deadlines: Dict[str, str] = Field(default_factory=dict)  # e.g. {"Critical systems": "7 days", "Other systems": "14 days"}
+    definitions: Dict[str, str] = Field(default_factory=dict)  # glossary terms used by this requirement
     exception: Optional[str] = None
+    exceptions: List[str] = Field(default_factory=list)
     approval_requirement: Optional[str] = None
     evidence_requirement: Optional[str] = None
+    evidence_items: List[str] = Field(default_factory=list)
+    method: Optional[str] = None
+    action_lemma: Optional[str] = None
+    grammatical_subject: Optional[str] = None
     dependency: Optional[str] = None
     purpose: Optional[str] = None
+    terminology_mappings: List[TerminologyMapping] = Field(default_factory=list)
     confidence: float = 0.0
     confidence_breakdown: ConfidenceBreakdown = Field(default_factory=ConfidenceBreakdown)
     review_required: bool = False
     review_reasons: List[str] = Field(default_factory=list)
     source_fragments: List[SourceFragmentRef] = Field(default_factory=list)
+    attribute_provenance: Dict[str, List[SourceFragmentRef]] = Field(default_factory=dict)
+    related_requirements: List[RelatedRequirementRef] = Field(default_factory=list)
+    contradictions: List[AttributeContradiction] = Field(default_factory=list)
+    document_ids: List[str] = Field(default_factory=list)
+    document_names: List[str] = Field(default_factory=list)
+    section_hierarchy: List[str] = Field(default_factory=list)
     association_explanation: str = ""
 
 
@@ -226,27 +406,31 @@ class ExtractionMetadata(BaseModel):
 
 class ExtractedTable(BaseModel):
     table_id: str
+    caption: Optional[str] = None
     headers: List[str] = Field(default_factory=list)
+    row_headers: List[str] = Field(default_factory=list)
     rows: List[Dict[str, str]] = Field(default_factory=list)
+    cells: List[TableCell] = Field(default_factory=list)
+    footnotes: List[str] = Field(default_factory=list)
     section_id: Optional[str] = None
     section_number: Optional[str] = None
     section_title: Optional[str] = None
     page: Optional[int] = None
-
-
-class DependencyRelationType(str, Enum):
-    DEPENDS_ON = "DEPENDS_ON"
-    PREREQUISITE_OF = "PREREQUISITE_OF"
-    CONSTRAINS = "CONSTRAINS"
-    EXCEPTION_TO = "EXCEPTION_TO"
-    RESTORES_TO = "RESTORES_TO"
-    MODIFIES = "MODIFIES"
-    CONFLICTS_WITH = "CONFLICTS_WITH"
-    DUPLICATES = "DUPLICATES"
-    RELATED_TO = "RELATED_TO"
+    page_end: Optional[int] = None
+    is_continuation: bool = False
+    document_id: Optional[str] = None
+    document_name: Optional[str] = None
+    uncertain: bool = False
+    uncertainty_reason: Optional[str] = None
 
 
 class RequirementDependency(BaseModel):
+    applicable_action: Optional[str] = None
+    applicable_requirement_id: Optional[str] = None
+    review_only: bool = False
+    applicability: Optional[str] = None
+    semantic_similarity: Optional[float] = None
+    target_fragment_id: Optional[str] = None
     source_requirement_id: str
     target_requirement_id: str
     relationship_type: DependencyRelationType
@@ -302,9 +486,12 @@ class ExtractionResult(BaseModel):
     sections: List[DocumentSection] = Field(default_factory=list)
     tables: List[ExtractedTable] = Field(default_factory=list)
     fragments: List[RequirementFragment] = Field(default_factory=list)
+    fragment_relationships: List[FragmentRelationship] = Field(default_factory=list)
     requirements: List[ControlRequirement] = Field(default_factory=list)
     dependencies: List[RequirementDependency] = Field(default_factory=list)
     unresolved_fragments: List[RequirementFragment] = Field(default_factory=list)
+    validation_issues: List[ValidationIssue] = Field(default_factory=list)
+    document_results: List[Dict[str, Any]] = Field(default_factory=list)
     graph_stats: Dict[str, Any] = Field(default_factory=dict)
     dependency_graph_stats: Dict[str, Any] = Field(default_factory=dict)
     graph_quality_report: Optional[GraphQualityReport] = None
