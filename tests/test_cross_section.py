@@ -64,3 +64,57 @@ def test_role_line_split_and_terms():
     assert _split_role_line("Incident Manager Coordinates response and closure.")[0] == "Incident Manager"
     assert terms("records were deleted") & terms("disposal of records") == {"dispos", "record"}
     assert CrossSectionAssembler().assemble is not None
+
+
+# --- obligation recovery (src/obligation_recovery.py) ---------------------------------------
+
+RECOVERY_DOC = """# Incident Policy
+
+## 3. Severity
+
+| Severity | Indicative impact | Initial escalation |
+| --- | --- | --- |
+| Critical | Major outage | Incident lead and executive escalation |
+| Low | Minor issue | Security Operations queue |
+
+## 4. Exceptions
+
+An exception does not reset the remediation clock.
+
+## 5. Monitoring and Evidence
+
+The following evidence must be retained:
+
+- Triage and containment records.
+
+## 6. Roles and Responsibilities
+
+Security Operations Detects, triages, investigates and preserves evidence.
+"""
+
+
+def _run_recovery():
+    from src.pipeline import ControlExtractionPipeline
+    return ControlExtractionPipeline(use_embeddings=False).run_bytes(RECOVERY_DOC.encode(), "recovery.md")
+
+
+def test_table_without_lead_in_becomes_mandatory_rows():
+    result = _run_recovery()
+    rows = [r for r in result.requirements if "Critical" in (r.original_requirement_text or "")
+            or "Security Operations queue" in (r.original_requirement_text or "")]
+    assert len(rows) == 2
+    assert all(r.modality.value == "unknown" and r.review_required for r in rows)
+    assert not [f for f in result.unresolved_fragments if f.table_id]
+
+
+def test_non_modal_binding_rule_is_recovered():
+    result = _run_recovery()
+    hits = [r for r in result.requirements if "does not reset the remediation clock" in r.requirement_text]
+    assert hits and hits[0].modality.value == "unknown" and hits[0].review_required
+
+
+def test_unbulleted_role_line_becomes_duty_and_evidence_item_is_not_a_command():
+    result = _run_recovery()
+    duties = [r for r in result.requirements if "Detects, triages" in r.requirement_text]
+    assert duties and duties[0].actor == "Security Operations"
+    assert not [r for r in result.requirements if r.requirement_text.startswith("Triage and containment")]

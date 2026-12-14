@@ -25,6 +25,50 @@ from typing import Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 GOLD = ROOT / "datasets" / "dev" / "cross_section" / "gold.json"
 CACHE = ROOT / "results" / "cross_section" / "cache"
+OBLIGATIONS = ROOT / "datasets" / "dev" / "cross_section" / "obligations.json"
+BINDING = {"must", "must_not", "should"}
+
+
+def score_obligations(gold: dict, results: Dict[str, dict]) -> dict:
+    """Recall of expected obligations and count of misreads, per split."""
+    spec = json.loads(OBLIGATIONS.read_text(encoding="utf-8"))
+    per_split = defaultdict(lambda: defaultdict(int))
+    missed = defaultdict(list)
+    for doc, labels in spec["documents"].items():
+        split = gold["documents"][doc]["split"]
+        reqs = [r for r in results[doc]["requirements"] if not r.get("duplicate_of")]
+        texts = [(r, "\n".join(norm(t) for t in [r.get("requirement_text"), r.get("original_requirement_text")]
+                                 + [f.get("text") for f in r.get("source_fragments", [])
+                                    if f.get("attribute") != "reference"] if t)) for r in reqs]
+        S = per_split[split]
+        for item in labels["expected"]:
+            S["expected"] += 1
+            ph = norm(item["phrase"])
+            hits = [r for r, blob in texts if ph in blob]
+            if item.get("binding"):
+                # A binding rule counts as found if it was extracted as a requirement; the project
+                # rule keeps modality 'unknown' when no modal verb is stated, so it must at least be
+                # flagged for review. Separately count how many got an explicit binding modality.
+                hits = [r for r in hits if r.get("modality") in BINDING or r.get("review_required")]
+                S["binding_items"] += 1
+                if any(r.get("modality") in BINDING for r in hits):
+                    S["binding_modal"] += 1
+            if hits:
+                S["found"] += 1
+            else:
+                missed[doc].append(item["phrase"])
+        for ph in labels.get("false", []):
+            S["false_checks"] += 1
+            if any(norm(ph) in norm(r.get("requirement_text")) for r in reqs):
+                S["false_found"] += 1
+                missed[doc].append("MISREAD STILL PRESENT: " + ph)
+    out = {}
+    for split, S in per_split.items():
+        out[split] = {"obligation_recall": round(S["found"] / S["expected"], 3) if S["expected"] else None,
+                      "obligations_found": f'{S["found"]}/{S["expected"]}',
+                      "misreads_present": f'{S["false_found"]}/{S["false_checks"]}',
+                      "binding_rules_with_explicit_modality": f'{S["binding_modal"]}/{S["binding_items"]}'}
+    return {"summary": out, "missed": dict(missed)}
 
 
 def norm(s: Optional[str]) -> str:
@@ -151,15 +195,34 @@ def score(gold: dict, results: Dict[str, dict], use_graph: bool) -> dict:
     return {"summary": summary, "items": rows}
 
 
-def apply_assembly(results: Dict[str, dict]) -> Dict[str, dict]:
+def _load_env() -> None:
+    import os
+    env = ROOT / ".env"
+    if env.exists():
+        for line in env.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"'))
+
+
+def apply_assembly(results: Dict[str, dict], llm_mode: Optional[str] = None) -> Dict[str, dict]:
     from src.cross_section import CrossSectionAssembler
     from src.models import ExtractionResult
-    asm = CrossSectionAssembler()
+    linker = None
+    if llm_mode:
+        _load_env()
+        from src.llm_linking import LLMLinker
+        linker = LLMLinker()
+    asm = CrossSectionAssembler(llm_linker=linker, llm_mode=llm_mode or "union")
     out = {}
     for doc, data in results.items():
         res = ExtractionResult.model_validate(data)
         asm.assemble(res)
         out[doc] = json.loads(res.model_dump_json())
+    if linker is not None:
+        stats = linker.client.stats
+        print(f"LLM: {stats.actual_api_calls} calls, {stats.cache_hits} cached, "
+              f"{stats.input_tokens} in / {stats.output_tokens} out tokens, errors: {linker.errors}", file=sys.stderr)
     return out
 
 
@@ -167,6 +230,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--graph", action="store_true", help="credit phrases found one dependency edge away")
     ap.add_argument("--assemble", action="store_true", help="apply the cross-section assembly pass")
+    ap.add_argument("--llm", choices=["union", "hybrid", "replace"], help="add the opt-in language-model linking step")
     ap.add_argument("--refresh", action="store_true", help="re-run extraction instead of using the cache")
     ap.add_argument("-q", "--quiet", action="store_true")
     ap.add_argument("-o", "--output", help="write the full JSON report here")
@@ -175,9 +239,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     gold = json.loads(GOLD.read_text(encoding="utf-8"))
     results = {doc: load_result(doc, meta["path"], args.refresh) for doc, meta in gold["documents"].items()}
     if args.assemble:
-        results = apply_assembly(results)
+        results = apply_assembly(results, args.llm)
     report = score(gold, results, args.graph)
+    report["obligations"] = score_obligations(gold, results)
     print(json.dumps(report["summary"], indent=2))
+    print(json.dumps(report["obligations"]["summary"], indent=2))
     if not args.quiet:
         for row in report["items"]:
             status = "" if row["anchor_found"] else "  ANCHOR NOT FOUND"
@@ -186,6 +252,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f'{row["id"]:3} {row["split"]:7} found {len(row["found"])}/{len(row["found"]) + len(row["missed"])}{actor}{pl}{status}')
             for m in row["missed"]:
                 print(f"      missed: {m}")
+        for doc, phrases in report["obligations"]["missed"].items():
+            for ph in phrases:
+                print(f"OBLIGATION {doc}: {ph}")
     if args.output:
         Path(args.output).write_text(json.dumps(report, indent=2), encoding="utf-8")
     return 0

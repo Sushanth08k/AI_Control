@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from .linguistics import content_stems
+from .obligation_recovery import ObligationRecovery
 from .models import (
     ControlRequirement,
     CrossSectionLink,
@@ -46,15 +47,26 @@ from .models import (
 # --------------------------------------------------------------------------------------
 # Term normalisation
 # --------------------------------------------------------------------------------------
+# Control-domain concept classes. Words a policy uses interchangeably for the same
+# control concept map to one key, so that "logs" can meet "evidence inventory" and
+# "terminated users" can meet "leaver notifications". The table is generic to
+# banking control policies, not tuned to any one document.
 _SYNONYM_PREFIXES: List[Tuple[Tuple[str, ...], str]] = [
     (("delet", "destro", "dispos", "purg", "erase"), "dispos"),
     (("remedi",), "remedi"),
     (("verif", "valida"), "verif"),
-    (("approv",), "approv"),
-    (("except", "exempt"), "except"),
+    (("approv", "authoriz", "authoris", "sign-of"), "approv"),
+    (("except", "exempt", "waiv", "deviat"), "except"),
     (("archiv",), "archiv"),
     (("revok", "revoca", "disabl", "deprov", "remov"), "revoke"),
     (("closur", "close", "closed"), "close"),
+    (("evidenc", "documentat", "inventor", "chain-of", "custod", "artifact", "artefact"), "evidence"),
+    (("severit", "classif", "criticalit", "priorit", "rating"), "severit"),
+    (("terminat", "leaver", "departur", "joiner", "mover", "starter"), "jml"),
+    (("notif", "inform", "communicat"), "notify"),
+    (("retain", "retent", "preserv"), "retain"),
+    (("emergenc", "urgent", "break-gl"), "emerg"),
+    (("incident", "breach"), "incid"),
 ]
 _GENERIC = {
     "requir", "polic", "bank", "applic", "relev", "approp", "ensur", "includ", "perform", "use", "used",
@@ -210,7 +222,15 @@ class CrossSectionAssembler:
         actor_threshold: float = 2.5,
         actor_margin: float = 1.25,
         max_links: int = 6,
+        recover_obligations: bool = True,
+        llm_linker=None,
+        llm_mode: str = "union",
+        strong_link: float = 8.0,
     ) -> None:
+        self.llm_linker = llm_linker  # optional src.llm_linking.LLMLinker (sends policy text to the model)
+        self.llm_mode = llm_mode  # union | hybrid | replace (see step 4b)
+        self.strong_link = strong_link
+        self.recovery = ObligationRecovery() if recover_obligations else None
         self.link_threshold = link_threshold
         self.modifier_threshold = modifier_threshold
         self.same_section_threshold = same_section_threshold
@@ -221,6 +241,8 @@ class CrossSectionAssembler:
 
     # ----------------------------------------------------------------------------------
     def assemble(self, result: ExtractionResult) -> ExtractionResult:
+        if self.recovery is not None:
+            self.recovery.recover(result)
         by_doc: Dict[Optional[str], List[ControlRequirement]] = defaultdict(list)
         for r in result.requirements:
             doc = r.source_fragments[0].document_id if r.source_fragments else None
@@ -421,7 +443,34 @@ class CrossSectionAssembler:
                 if s >= 0.75 * best:
                     add(a, e, "evidence", "evidence item matching " + ", ".join(sorted(shared)), s, shared)
 
+        # 4b. Optional language-model judgement (opt-in).
+        llm_actor: Dict[str, Unit] = {}
+        if self.llm_linker is not None and anchors:
+            choices = self.llm_linker.link(units, [a.uid for a in anchors])
+            for a in anchors:
+                c = choices.get(a.uid)
+                if c is None:
+                    continue  # no answer for this requirement: keep the word-overlap links
+                if self.llm_mode == "replace":
+                    links[a.uid] = {k: v for k, v in links[a.uid].items() if v.role == "reference"}
+                elif self.llm_mode == "hybrid":
+                    # Keep explicit references and strong word-overlap links; the model supplies the rest.
+                    chosen = {ch.unit_id for ch in c.links}
+                    links[a.uid] = {k: v for k, v in links[a.uid].items()
+                                    if v.role == "reference" or k in chosen or v.score >= self.strong_link}
+                for ch in c.links:
+                    t = by_uid.get(ch.unit_id)
+                    if t is None or t.kind == "role":
+                        continue
+                    if t.uid in links[a.uid]:
+                        links[a.uid][t.uid].basis += "; confirmed by language model"
+                        continue
+                    add(a, t, ch.role, "language model judgement", 0.0, a.terms & t.terms)
+                if c.actor_unit_id and by_uid.get(c.actor_unit_id) is not None and by_uid[c.actor_unit_id].kind == "role":
+                    llm_actor[a.uid] = by_uid[c.actor_unit_id]
+
         # 5. Actor from Roles and Responsibilities.
+        inferred_actor: Set[str] = set()
         for a in anchors:
             r = a.req
             if r is None or r.actor:
@@ -442,7 +491,7 @@ class CrossSectionAssembler:
                     s *= 0.5  # defining, approving or reviewing is not performing
                 key = re.sub(r"\b(the|team|function)\b", "", name.casefold()).strip()
                 per_role[key].append((s, d))
-            if not per_role:
+            if not per_role and a.uid not in llm_actor:
                 continue
             # A role's score is its best matching duty plus a little for corroborating duties.
             ranked = []
@@ -450,12 +499,15 @@ class CrossSectionAssembler:
                 entries.sort(key=lambda x: -x[0])
                 ranked.append((entries[0][0] + 0.25 * sum(x[0] for x in entries[1:]), entries[0][1]))
             ranked.sort(key=lambda x: -x[0])
-            best_s, duty = ranked[0]
+            best_s, duty = ranked[0] if ranked else (0.0, None)
             second = ranked[1][0] if len(ranked) > 1 else 0.0
-            if best_s < self.actor_threshold or best_s < self.actor_margin * second:
-                continue
+            if duty is None or best_s < self.actor_threshold or best_s < self.actor_margin * second:
+                if a.uid not in llm_actor:
+                    continue
+                duty, best_s = llm_actor[a.uid], 0.0
             name = duty.role_name or duty.req.actor
             r.actor = name
+            inferred_actor.add(a.uid)
             r.review_required = True
             r.review_reasons.append(
                 f"Actor '{name}' inferred from section {duty.section or '?'} ({duty.section_title}): '{duty.text}'.")
@@ -476,13 +528,16 @@ class CrossSectionAssembler:
             if d.req is None:
                 continue
             best = None
+            verb = _duty_verb_terms(d.text)
             for a in anchors:
-                if not a.req or not a.req.actor:
-                    continue
+                if not a.req or not a.req.actor or a.uid in inferred_actor:
+                    continue  # only an actor stated in the source makes a restatement
                 if re.sub(r"\bteam\b", "", a.req.actor.casefold()).strip() != re.sub(r"\bteam\b", "", d.role_name.casefold()).strip():
                     continue
+                if not (verb & (terms(a.req.action) | terms(a.req.action_lemma))):
+                    continue  # same role, different activity
                 s, shared = self._overlap(d, a, idf)
-                if len(shared) >= 2 and s >= self.link_threshold and (best is None or s > best[0]):
+                if len(shared) >= 3 and s >= self.link_threshold and (best is None or s > best[0]):
                     best = (s, a)
             if best:
                 d.req.duplicate_of = best[1].req.requirement_id

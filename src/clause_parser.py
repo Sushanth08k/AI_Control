@@ -848,7 +848,13 @@ class ClauseParser:
 
     def _coord_points(self, rest: str, passive: bool, first_lemma: str = "") -> List[Tuple[int, int, str]]:
         pts: List[Tuple[int, int, str]] = []
+        # A list inside a subordinate clause ("... while considering continuity, evidence
+        # preservation and customer impact") is the object of that clause, not new predicates.
+        sub = re.search(r"\b(?:while|whilst|including|such as|considering|for example|e\.g\.)\s", rest, I)
+        sub_start = sub.start() + 1 if sub else None  # +1: COORD_RE runs on " " + rest
         for m in self.COORD_RE.finditer(" " + rest):
+            if sub_start is not None and m.start() >= sub_start:
+                break
             v = m.group("v")
             lv = v.lower()
             after_str = rest[m.end() - 1:].lstrip()

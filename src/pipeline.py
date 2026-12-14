@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -30,7 +31,8 @@ from .validator import RequirementValidator
 class ControlExtractionPipeline:
     """End-to-end 7-stage Control Requirement Reconstruction Pipeline with cross-cutting enhancements."""
 
-    def __init__(self, *, use_embeddings: bool = True, cross_section: bool = True) -> None:
+    def __init__(self, *, use_embeddings: bool = True, cross_section: bool = True,
+                 llm_linking: Optional[str] = None) -> None:
         from .local_embeddings import local_provider
         self.embedding_provider = local_provider() if use_embeddings else None
         self.metadata_extractor = PolicyMetadataExtractor()
@@ -43,7 +45,15 @@ class ControlExtractionPipeline:
         self.dependency_builder = RequirementDependencyBuilder(self.embedding_provider)
         self.graph_evaluator = GraphQualityEvaluator()
         # Stage H: link each requirement to its fragments in other sections.
-        self.cross_section = CrossSectionAssembler() if cross_section else None
+        # Optional language-model linking: pass llm_linking="union" | "hybrid" | "replace", or set
+        # CONTROL_LLM_LINKING. Off by default: it sends the policy text to the configured Gemini model.
+        llm_linking = llm_linking or os.getenv("CONTROL_LLM_LINKING") or None
+        linker = None
+        if cross_section and llm_linking and llm_linking.lower() not in {"0", "off", "false", "none"}:
+            from .llm_linking import LLMLinker
+            linker = LLMLinker()
+        self.cross_section = (CrossSectionAssembler(llm_linker=linker, llm_mode=(llm_linking or "union").lower())
+                              if cross_section else None)
         self.multi_doc_reconstructor = MultiDocumentRequirementReconstructor(
             graph_builder=self.graph_builder,
             associator=self.associator,
