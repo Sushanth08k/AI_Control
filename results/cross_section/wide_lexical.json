@@ -1,0 +1,733 @@
+{
+  "summary": {
+    "dev": {
+      "items": 27,
+      "anchors_found": 27,
+      "link_recall": 0.448,
+      "links_found": "43/96",
+      "cross_section_recall": 0.465,
+      "cross_found": "33/71",
+      "actor_accuracy": 0.9,
+      "actor_correct": "9/10",
+      "link_precision_lower_bound": 0.336,
+      "pred_links_good": "42/125",
+      "link_precision_judged": 0.576,
+      "judged_good": "72/125 (0 unjudged)",
+      "role_accuracy": 0.667,
+      "role_ok": "28/42"
+    },
+    "heldout": {
+      "items": 21,
+      "anchors_found": 21,
+      "link_recall": 0.306,
+      "links_found": "15/49",
+      "cross_section_recall": 0.387,
+      "cross_found": "12/31",
+      "actor_accuracy": 0.857,
+      "actor_correct": "6/7",
+      "link_precision_lower_bound": 0.246,
+      "pred_links_good": "15/61",
+      "link_precision_judged": 0.475,
+      "judged_good": "29/61 (0 unjudged)",
+      "role_accuracy": 0.533,
+      "role_ok": "8/15"
+    }
+  },
+  "items": [
+    {
+      "id": "D1",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "Records subject to a legal hold must not be deleted",
+        "must be excluded from routine disposal consideration",
+        "must not independently approve the disposal of records"
+      ],
+      "missed": [
+        "Final disposal approval must be obtained from an authorized Data Governance approver",
+        "emergency archival does not remove the requirement",
+        "The applicable disposal conditions described in this policy must also be satisfied",
+        "Approved archival and disposal proposals"
+      ],
+      "pred_links": 5,
+      "pred_links_good": 3
+    },
+    {
+      "id": "D2",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "unless a longer period is required by applicable regulation"
+      ],
+      "missed": [
+        "the longest applicable retention period must be followed",
+        "overrides the normal archival disposal schedule"
+      ],
+      "actor": "Application Owner",
+      "actor_ok": true,
+      "pred_links": 4,
+      "pred_links_good": 1
+    },
+    {
+      "id": "D3",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "five-year retention requirement must be calculated from the account closure date",
+        "Where an account is reopened after closure"
+      ],
+      "missed": [
+        "overrides the normal archival disposal schedule"
+      ],
+      "actor": "Application Owner",
+      "actor_ok": true,
+      "pred_links": 5,
+      "pred_links_good": 2
+    },
+    {
+      "id": "D4",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "integrity of the archived package must be verified by recalculating the hash",
+        "emergency archival does not remove the requirement for data integrity verification",
+        "Data integrity verification results"
+      ],
+      "actor": "database administration team",
+      "actor_ok": true,
+      "pred_links": 1,
+      "pred_links_good": 0
+    },
+    {
+      "id": "D5",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "If the calculated hash does not match the original hash",
+        "must not be approved for final archival completion",
+        "emergency archival does not remove the requirement for data integrity verification",
+        "Any failure to perform the required archival assessment, integrity verification"
+      ],
+      "missed": [
+        "Data integrity verification results"
+      ],
+      "actor": "Database Administration Team",
+      "actor_ok": true,
+      "pred_links": 7,
+      "pred_links_good": 4
+    },
+    {
+      "id": "D6",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "Quarterly archival eligibility reports",
+        "Any failure to perform the required archival assessment"
+      ],
+      "missed": [
+        "must prepare an archival eligibility report"
+      ],
+      "actor": "Application Owner",
+      "actor_ok": true,
+      "pred_links": 2,
+      "pred_links_good": 2
+    },
+    {
+      "id": "D7",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "Archival access logs"
+      ],
+      "missed": [],
+      "pred_links": 6,
+      "pred_links_good": 1
+    },
+    {
+      "id": "T1",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "request a time-bound exception under Section 7",
+        "An exception request must be raised by the Technology Asset Owner before the remediation target expires",
+        "Exceptions for Critical or High findings require approval from the Head of Information Security",
+        "No exception may exceed 90 calendar days",
+        "does not change the original severity or reset the remediation clock",
+        "may be closed only after a verification scan",
+        "Critical findings that remain open beyond their target must be reported"
+      ],
+      "actor": "Technology Asset Owner",
+      "actor_ok": true,
+      "pred_links": 3,
+      "pred_links_good": 0
+    },
+    {
+      "id": "T2",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "An exception request must be raised by the Technology Asset Owner before the remediation target expires",
+        "Exceptions for Critical or High findings require approval from the Head of Information Security",
+        "No exception may exceed 90 calendar days"
+      ],
+      "missed": [
+        "may be closed only after a verification scan"
+      ],
+      "actor": "Technology Asset Owner",
+      "actor_ok": true,
+      "pred_links": 8,
+      "pred_links_good": 3
+    },
+    {
+      "id": "T3",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "An exception request must be raised by the Technology Asset Owner",
+        "No exception may exceed 90 calendar days",
+        "Exceptions for Critical or High findings require approval"
+      ],
+      "missed": [],
+      "actor": "asset owner",
+      "actor_ok": true,
+      "pred_links": 11,
+      "pred_links_good": 3
+    },
+    {
+      "id": "T4",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "If a verification scan cannot be completed within five business days",
+        "Verification scans or equivalent closure test results"
+      ],
+      "missed": [],
+      "actor": "Technology Asset Owner",
+      "actor_ok": false,
+      "pred_links": 7,
+      "pred_links_good": 2
+    },
+    {
+      "id": "T5",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "A scan that fails to cover an asset"
+      ],
+      "missed": [
+        "Vulnerability scan reports and scan coverage records"
+      ],
+      "actor": "Security Operations",
+      "actor_ok": true,
+      "pred_links": 1,
+      "pred_links_good": 1
+    },
+    {
+      "id": "T6",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "Remediation tickets, change approvals and deployment records"
+      ],
+      "missed": [
+        "Emergency containment does not remove the requirement to record the change"
+      ],
+      "pred_links": 6,
+      "pred_links_good": 1
+    },
+    {
+      "id": "V1",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "An exception must identify the finding, business justification",
+        "An exception without an authorized approver or expiry date is incomplete",
+        "cannot be marked remediated solely because a ticket was closed",
+        "exception approvals"
+      ],
+      "missed": [],
+      "pred_links": 5,
+      "pred_links_good": 4
+    },
+    {
+      "id": "V2",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "An exception must identify the finding, business justification",
+        "An exception without an authorized approver or expiry date is incomplete"
+      ],
+      "missed": [],
+      "pred_links": 3,
+      "pred_links_good": 2
+    },
+    {
+      "id": "V3",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "cannot be marked remediated solely because a ticket was closed"
+      ],
+      "missed": [],
+      "pred_links": 3,
+      "pred_links_good": 1
+    },
+    {
+      "id": "I1",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Evidence access must be restricted to authorized investigators",
+        "Evidence inventory and chain-of-custody records"
+      ],
+      "actor": "Security Operations",
+      "actor_ok": true,
+      "pred_links": 1,
+      "pred_links_good": 0
+    },
+    {
+      "id": "I2",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "maintain a record of decisions, approvals, recipients and notification times"
+      ],
+      "missed": [
+        "Closure rationale must be recorded"
+      ],
+      "actor": null,
+      "actor_ok": false,
+      "pred_links": 3,
+      "pred_links_good": 1
+    },
+    {
+      "id": "I3",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "Incident register and severity assessment"
+      ],
+      "missed": [
+        "document the rationale for classification and all material changes to severity"
+      ],
+      "actor": "Incident Manager",
+      "actor_ok": true,
+      "pred_links": 1,
+      "pred_links_good": 1
+    },
+    {
+      "id": "I4",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Triage, containment, eradication and recovery records"
+      ],
+      "pred_links": 3,
+      "pred_links_good": 0
+    },
+    {
+      "id": "I5",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Incident register and severity assessment"
+      ],
+      "actor": "Security Operations",
+      "actor_ok": true,
+      "pred_links": 5,
+      "pred_links_good": 0
+    },
+    {
+      "id": "S1",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "User and privileged access review results"
+      ],
+      "missed": [
+        "Review exceptions must be assigned an owner and remediation date",
+        "Exceptions require approval from the system owner and Information Security"
+      ],
+      "actor": "System owners",
+      "actor_ok": true,
+      "pred_links": 6,
+      "pred_links_good": 1
+    },
+    {
+      "id": "S2",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "unless an approved emergency process is invoked"
+      ],
+      "missed": [
+        "retrospective approval and review must occur by the next business day",
+        "Emergency access logs and retrospective approvals"
+      ],
+      "pred_links": 4,
+      "pred_links_good": 1
+    },
+    {
+      "id": "S3",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "For involuntary or high-risk departures",
+        "Human Resources or the relevant sponsor must notify the access administration function"
+      ],
+      "missed": [
+        "Joiner, mover and leaver notifications and completion evidence",
+        "overdue revocations"
+      ],
+      "actor": "Access Administration",
+      "actor_ok": true,
+      "pred_links": 7,
+      "pred_links_good": 2
+    },
+    {
+      "id": "S4",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "Access must not be enabled solely on the basis of an email"
+      ],
+      "missed": [
+        "Approved access requests and authorization records"
+      ],
+      "pred_links": 5,
+      "pred_links_good": 1
+    },
+    {
+      "id": "S5",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Line manager and application owner",
+        "Recorded manager and system/data owner approval"
+      ],
+      "actor": "provisioning team",
+      "actor_ok": true,
+      "pred_links": 4,
+      "pred_links_good": 0
+    },
+    {
+      "id": "C1",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "Approval must be recorded in the change record before implementation",
+        "The same individual must not both request and provide the final approval",
+        "A missing assessment must not be interpreted as confirmation"
+      ],
+      "missed": [
+        "The change risk rating must be determined using the criteria below",
+        "the highest resulting risk rating governs the approval route",
+        "Approval by a person who is not listed for the applicable risk level is not valid",
+        "Where a change affects a regulated service or sensitive data",
+        "the impact and risk assessment, including recorded challenge or review",
+        "the approval decision and approver identity"
+      ],
+      "pred_links": 7,
+      "pred_links_good": 3
+    },
+    {
+      "id": "C2",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "Where testing could not be completed before implementation"
+      ],
+      "missed": [
+        "Testing must cover the change objective and material failure scenarios",
+        "For changes that modify access permissions, encryption settings or security monitoring",
+        "An emergency change must not be used to bypass the requirement to retain test results",
+        "test results and implementation or rollback plans"
+      ],
+      "pred_links": 4,
+      "pred_links_good": 1
+    },
+    {
+      "id": "C3",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "An independent verifier must record the verification result in the change record",
+        "post-implementation review and linked incident references",
+        "deployment records, timestamps and outcome"
+      ],
+      "missed": [
+        "A successful deployment alone is not sufficient evidence for closure",
+        "must record the actual start time, completion time, outcome"
+      ],
+      "pred_links": 9,
+      "pred_links_good": 2
+    },
+    {
+      "id": "C4",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "An emergency change is permitted only to restore a critical service",
+        "the on-call Incident Manager may authorise an emergency change verbally"
+      ],
+      "missed": [
+        "no later than one business day after implementation",
+        "Count, justification, retrospective review status and overdue follow-up actions"
+      ],
+      "pred_links": 5,
+      "pred_links_good": 2
+    },
+    {
+      "id": "C5",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "The relevant Technology Risk approver must approve the exception",
+        "An exception must be reviewed before its expiry date"
+      ],
+      "missed": [
+        "If no renewal is approved by that date, the exception expires automatically",
+        "approved exceptions and evidence of their review or expiry",
+        "Technology Risk approves high-risk exceptions within its delegated authority"
+      ],
+      "pred_links": 5,
+      "pred_links_good": 2
+    },
+    {
+      "id": "C6",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "The Change Manager must return incomplete requests to the requester"
+      ],
+      "missed": [
+        "the record must identify the business justification, affected configuration items",
+        "may support a change record but does not replace the required approvals",
+        "the original request and business justification",
+        "Evidence must be attributable to the change record"
+      ],
+      "pred_links": 7,
+      "pred_links_good": 1
+    },
+    {
+      "id": "L1",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [
+        "Critical log-source gaps must be escalated to the accountable system owner"
+      ],
+      "missed": [
+        "Collection failures affecting critical log sources must be investigated and escalated",
+        "Any approved interruption to logging must be time-bound",
+        "Evidence must include log-source inventories, collection health reports"
+      ],
+      "pred_links": 2,
+      "pred_links_good": 1
+    },
+    {
+      "id": "L2",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Logs must be protected against unauthorized modification and deletion",
+        "detection-rule reviews and retention settings"
+      ],
+      "pred_links": 4,
+      "pred_links_good": 0
+    },
+    {
+      "id": "L3",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Security Operations must monitor alerts for suspicious authentication",
+        "access reviews, alert tickets"
+      ]
+    },
+    {
+      "id": "L4",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Access to logs must be restricted to authorized personnel",
+        "collection health reports, access reviews"
+      ],
+      "pred_links": 4,
+      "pred_links_good": 0
+    },
+    {
+      "id": "L5",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "alert tickets, detection-rule reviews"
+      ],
+      "pred_links": 1,
+      "pred_links_good": 0
+    },
+    {
+      "id": "K1",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "Evidence must include encryption configurations"
+      ],
+      "missed": [
+        "must not be used unless a formally approved exception is in",
+        "Exceptions must document affected systems and data, risk, compensating controls"
+      ],
+      "pred_links": 1,
+      "pred_links_good": 1
+    },
+    {
+      "id": "K2",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "generation and rotation records",
+        "Information Security must review key inventory, rotation status"
+      ]
+    },
+    {
+      "id": "K3",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "revocation records and exception approvals"
+      ],
+      "missed": [],
+      "pred_links": 2,
+      "pred_links_good": 1
+    },
+    {
+      "id": "K4",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "access logs, revocation records"
+      ],
+      "missed": [
+        "Information Security must review key inventory, rotation status, access events",
+        "Key backup and recovery arrangements must preserve confidentiality and availability"
+      ],
+      "pred_links": 3,
+      "pred_links_good": 1
+    },
+    {
+      "id": "K5",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Data encrypted under retired keys must remain recoverable"
+      ]
+    },
+    {
+      "id": "K6",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Exceptions must document affected systems and data, risk, compensating controls",
+        "access events and cryptographic exceptions at least",
+        "revocation records and exception approvals"
+      ]
+    },
+    {
+      "id": "B1",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Recovery objectives must be approved by the accountable business owner",
+        "Conflicts must be escalated for risk decision",
+        "Approved business impact analyses and recovery objectives"
+      ],
+      "pred_links": 1,
+      "pred_links_good": 0
+    },
+    {
+      "id": "B2",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "Exercise plans, attendance, results and action logs",
+        "failed recovery objectives and high-risk exercise findings"
+      ],
+      "missed": [
+        "Results must identify gaps, owners and target completion dates",
+        "A plan that has not been exercised or whose key dependencies have materially changed"
+      ],
+      "pred_links": 7,
+      "pred_links_good": 2
+    },
+    {
+      "id": "B3",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "Technology owners must maintain disaster recovery procedures for critical systems"
+      ],
+      "missed": [
+        "Business owners must confirm that critical activities can resume"
+      ],
+      "pred_links": 3,
+      "pred_links_good": 1
+    },
+    {
+      "id": "B4",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "Activation records, decisions and communications"
+      ],
+      "missed": [
+        "maintain a decision log"
+      ],
+      "pred_links": 1,
+      "pred_links_good": 1
+    },
+    {
+      "id": "B5",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [
+        "Business Continuity Management must report overdue plans"
+      ],
+      "missed": [
+        "Plans must be accessible during a disruption",
+        "Current continuity and disaster recovery plans"
+      ],
+      "pred_links": 4,
+      "pred_links_good": 1
+    }
+  ],
+  "obligations": {
+    "summary": {
+      "heldout": {
+        "obligation_recall": 1.0,
+        "obligations_found": "99/99",
+        "misreads_present": "0/3",
+        "binding_rules_with_explicit_modality": "2/17"
+      },
+      "dev": {
+        "obligation_recall": 1.0,
+        "obligations_found": "11/11",
+        "misreads_present": "0/0",
+        "binding_rules_with_explicit_modality": "1/10"
+      }
+    },
+    "missed": {}
+  }
+}

@@ -1,0 +1,1223 @@
+{
+ "description": "Pooled judgments of predicted supporting links that do not match a gold phrase. 1 = a control tester needs this fragment to judge the anchor; 0 = unrelated or only topical. Judged by Claude, provisional. Used to estimate precision more fairly than gold-only matching, because the gold link lists are not exhaustive.",
+ "judgments": {
+  "D1": [
+   {
+    "prefix": "The database administration team must prepare a disposal proposal",
+    "correct": 1
+   },
+   {
+    "prefix": "Records must not be archived for disposal merely",
+    "correct": 1
+   },
+   {
+    "prefix": "For account-related records, closure of an account",
+    "correct": 1
+   },
+   {
+    "prefix": "A legal hold issued by the Legal Department overrides",
+    "correct": 1
+   },
+   {
+    "prefix": "The application owner must review the proposal",
+    "correct": 1
+   },
+   {
+    "prefix": "Following approval, the database administration team may execute",
+    "correct": 1
+   },
+   {
+    "prefix": "The Data Governance team must verify that the proposed disposal",
+    "correct": 1
+   }
+  ],
+  "D2": [
+   {
+    "prefix": "Evidence must be retained for at least seven years",
+    "correct": 0
+   },
+   {
+    "prefix": "The retention period must be calculated from the date",
+    "correct": 1
+   },
+   {
+    "prefix": "The database administration team must prepare a disposal proposal",
+    "correct": 0
+   },
+   {
+    "prefix": "The identification process should consider",
+    "correct": 0
+   },
+   {
+    "prefix": "Records must not be archived for disposal merely",
+    "correct": 1
+   },
+   {
+    "prefix": "Where an account is reopened after closure",
+    "correct": 1
+   }
+  ],
+  "D3": [
+   {
+    "prefix": "Evidence must be retained for at least seven years",
+    "correct": 0
+   },
+   {
+    "prefix": "The bank follows a minimum retention period of five years",
+    "correct": 1
+   },
+   {
+    "prefix": "The identification process should consider",
+    "correct": 0
+   },
+   {
+    "prefix": "For account-related records, closure of an account",
+    "correct": 1
+   },
+   {
+    "prefix": "Records must not be archived for disposal merely",
+    "correct": 1
+   },
+   {
+    "prefix": "Records associated with ongoing investigations",
+    "correct": 1
+   },
+   {
+    "prefix": "The retention period must be calculated from the date",
+    "correct": 1
+   }
+  ],
+  "D4": [
+   {
+    "prefix": "A disposal completion report must be generated",
+    "correct": 0
+   },
+   {
+    "prefix": "A legal hold issued by the Legal Department",
+    "correct": 0
+   },
+   {
+    "prefix": "If the calculated hash does not match",
+    "correct": 1
+   },
+   {
+    "prefix": "The generated hash must be retained with the archival metadata",
+    "correct": 1
+   },
+   {
+    "prefix": "Archived records must retain their original identifiers",
+    "correct": 0
+   },
+   {
+    "prefix": "Before records are transferred to archival storage",
+    "correct": 0
+   }
+  ],
+  "D5": [
+   {
+    "prefix": "All access to archived records must be logged",
+    "correct": 0
+   },
+   {
+    "prefix": "Emergency archival activities may be initiated",
+    "correct": 0
+   },
+   {
+    "prefix": "Data archival activities must preserve data integrity",
+    "correct": 1
+   },
+   {
+    "prefix": "A cryptographic hash, such as SHA-256, must be generated",
+    "correct": 1
+   },
+   {
+    "prefix": "A legal hold issued by the Legal Department overrides",
+    "correct": 0
+   },
+   {
+    "prefix": "Before records are transferred to archival storage",
+    "correct": 1
+   },
+   {
+    "prefix": "Evidence must be retained for at least seven years",
+    "correct": 0
+   },
+   {
+    "prefix": "The Data Governance team must verify that the proposed disposal",
+    "correct": 0
+   },
+   {
+    "prefix": "The generated hash must be retained with the archival metadata",
+    "correct": 1
+   }
+  ],
+  "D6": [
+   {
+    "prefix": "A legal hold issued by the Legal Department",
+    "correct": 0
+   },
+   {
+    "prefix": "Evidence must be retained for at least seven years",
+    "correct": 0
+   },
+   {
+    "prefix": "Approved archival and disposal proposals",
+    "correct": 0
+   },
+   {
+    "prefix": "Archival access logs",
+    "correct": 0
+   }
+  ],
+  "D7": [
+   {
+    "prefix": "However, emergency archival does not remove",
+    "correct": 0
+   },
+   {
+    "prefix": "Data archival activities must preserve data integrity",
+    "correct": 1
+   },
+   {
+    "prefix": "Disposal execution logs and completion reports",
+    "correct": 0
+   },
+   {
+    "prefix": "Archived data must be stored in an approved storage",
+    "correct": 1
+   },
+   {
+    "prefix": "Archived records must retain their original identifiers",
+    "correct": 0
+   },
+   {
+    "prefix": "Where multiple retention requirements apply",
+    "correct": 0
+   },
+   {
+    "prefix": "A legal hold issued by the Legal Department overrides",
+    "correct": 0
+   },
+   {
+    "prefix": "Database administrators may perform archival operations",
+    "correct": 0
+   },
+   {
+    "prefix": "The execution must be recorded with the execution date",
+    "correct": 0
+   },
+   {
+    "prefix": "Evidence must be retained for at least seven years",
+    "correct": 0
+   },
+   {
+    "prefix": "Records must not be archived for disposal merely",
+    "correct": 0
+   },
+   {
+    "prefix": "Archived data must remain protected against unauthorized modification",
+    "correct": 1
+   }
+  ],
+  "T1": [
+   {
+    "prefix": "A vulnerability actively exploited in the wild",
+    "correct": 0
+   },
+   {
+    "prefix": "Security Operations must produce a monthly vulnerability report",
+    "correct": 1
+   },
+   {
+    "prefix": "Changes to remediation targets or exception authority",
+    "correct": 0
+   },
+   {
+    "prefix": "If a verification scan cannot be completed",
+    "correct": 1
+   },
+   {
+    "prefix": "Medium or Low exceptions require approval",
+    "correct": 0
+   },
+   {
+    "prefix": "The finding may be marked 'mitigated'",
+    "correct": 1
+   },
+   {
+    "prefix": "Where a finding remains detectable because a vendor",
+    "correct": 1
+   },
+   {
+    "prefix": "Reclassification to a lower severity",
+    "correct": 1
+   }
+  ],
+  "T2": [
+   {
+    "prefix": "Changes to remediation targets or exception authority",
+    "correct": 0
+   },
+   {
+    "prefix": "A vulnerability actively exploited in the wild",
+    "correct": 0
+   },
+   {
+    "prefix": "Technology Risk must review recurring overdue findings",
+    "correct": 1
+   },
+   {
+    "prefix": "Medium or Low exceptions require approval",
+    "correct": 0
+   },
+   {
+    "prefix": "If the compensating control fails",
+    "correct": 1
+   },
+   {
+    "prefix": "An exception does not change the original severity",
+    "correct": 1
+   },
+   {
+    "prefix": "Security Operations must produce a monthly vulnerability report",
+    "correct": 1
+   },
+   {
+    "prefix": "The finding may be marked 'mitigated'",
+    "correct": 1
+   },
+   {
+    "prefix": "When prioritising remediation",
+    "correct": 0
+   },
+   {
+    "prefix": "Validated findings and severity assessment records",
+    "correct": 1
+   }
+  ],
+  "T3": [
+   {
+    "prefix": "Medium or Low exceptions require approval",
+    "correct": 1
+   },
+   {
+    "prefix": "A further extension requires a new assessment",
+    "correct": 1
+   },
+   {
+    "prefix": "If the compensating control fails",
+    "correct": 1
+   },
+   {
+    "prefix": "An exception does not change the original severity",
+    "correct": 1
+   },
+   {
+    "prefix": "Exception requests, approvals, compensating-control reviews",
+    "correct": 1
+   },
+   {
+    "prefix": "Critical findings that remain open beyond their target",
+    "correct": 0
+   },
+   {
+    "prefix": "Changes to remediation targets or exception authority",
+    "correct": 0
+   },
+   {
+    "prefix": "The plan must identify the affected asset",
+    "correct": 0
+   },
+   {
+    "prefix": "Material changes to threat conditions",
+    "correct": 0
+   },
+   {
+    "prefix": "Security Operations must produce a monthly vulnerability report",
+    "correct": 0
+   },
+   {
+    "prefix": "Screenshots without a timestamp",
+    "correct": 0
+   },
+   {
+    "prefix": "Evidence must identify the relevant asset and finding",
+    "correct": 0
+   }
+  ],
+  "T4": [
+   {
+    "prefix": "The vulnerability register must preserve",
+    "correct": 0
+   },
+   {
+    "prefix": "Remediation tickets, change approvals and deployment records",
+    "correct": 1
+   },
+   {
+    "prefix": "Security Operations must produce a monthly vulnerability report",
+    "correct": 0
+   },
+   {
+    "prefix": "Changes to remediation targets or exception authority",
+    "correct": 0
+   },
+   {
+    "prefix": "When prioritising remediation",
+    "correct": 0
+   },
+   {
+    "prefix": "The finding may be marked 'mitigated'",
+    "correct": 1
+   },
+   {
+    "prefix": "An exception request must be raised by the Technology Asset Owner",
+    "correct": 0
+   }
+  ],
+  "T5": [
+   {
+    "prefix": "No exception may exceed 90 calendar days",
+    "correct": 0
+   },
+   {
+    "prefix": "If the compensating control fails",
+    "correct": 0
+   },
+   {
+    "prefix": "Where a vulnerability affects a critical service",
+    "correct": 0
+   },
+   {
+    "prefix": "Security Operations must produce a monthly vulnerability report",
+    "correct": 1
+   },
+   {
+    "prefix": "A material release includes a change",
+    "correct": 0
+   },
+   {
+    "prefix": "Monthly vulnerability reports and escalation records",
+    "correct": 0
+   }
+  ],
+  "T6": [
+   {
+    "prefix": "Testing must include confirmation that the patch installs",
+    "correct": 1
+   },
+   {
+    "prefix": "Medium or Low exceptions require approval",
+    "correct": 0
+   },
+   {
+    "prefix": "Security Operations must produce a monthly vulnerability report",
+    "correct": 0
+   },
+   {
+    "prefix": "Discovery activity: Web application security test",
+    "correct": 0
+   },
+   {
+    "prefix": "Application security testing must be performed",
+    "correct": 0
+   },
+   {
+    "prefix": "Reclassification to a lower severity",
+    "correct": 0
+   },
+   {
+    "prefix": "Exceptions for Critical or High findings require approval",
+    "correct": 0
+   },
+   {
+    "prefix": "Verification scans or equivalent closure test results",
+    "correct": 0
+   },
+   {
+    "prefix": "A remediation ticket may be closed only after a verification scan",
+    "correct": 0
+   },
+   {
+    "prefix": "The finding may be marked 'mitigated'",
+    "correct": 0
+   }
+  ],
+  "V1": [
+   {
+    "prefix": "Requirement: VM-R4; Control expectation: Validate remediation",
+    "correct": 1
+   },
+   {
+    "prefix": "High findings must be addressed within 30 calendar days",
+    "correct": 0
+   }
+  ],
+  "V2": [
+   {
+    "prefix": "Scan output, ticket history, exception approvals",
+    "correct": 1
+   },
+   {
+    "prefix": "Requirement: VM-R4; Control expectation: Validate remediation",
+    "correct": 0
+   },
+   {
+    "prefix": "A finding cannot be marked remediated solely",
+    "correct": 0
+   }
+  ],
+  "V3": [
+   {
+    "prefix": "Requirement: VM-R3; Control expectation: Authorized",
+    "correct": 0
+   },
+   {
+    "prefix": "Scan output, ticket history, exception approvals",
+    "correct": 1
+   },
+   {
+    "prefix": "Critical findings must be remediated or covered",
+    "correct": 1
+   }
+  ],
+  "I1": [
+   {
+    "prefix": "Evidence type: System and application logs",
+    "correct": 1
+   },
+   {
+    "prefix": "Evidence type: User communications",
+    "correct": 0
+   },
+   {
+    "prefix": "Automated alerts must be reviewed and correlated",
+    "correct": 0
+   },
+   {
+    "prefix": "Internal and external notification decisions",
+    "correct": 0
+   },
+   {
+    "prefix": "The incident record must include evidence sources",
+    "correct": 1
+   }
+  ],
+  "I2": [
+   {
+    "prefix": "Severity: High; Indicative impact",
+    "correct": 0
+   },
+   {
+    "prefix": "Legal, Compliance, Privacy, Risk and business stakeholders",
+    "correct": 0
+   },
+   {
+    "prefix": "The incident lead must coordinate proportionate containment",
+    "correct": 0
+   },
+   {
+    "prefix": "Before returning affected services to normal operation",
+    "correct": 1
+   },
+   {
+    "prefix": "The incident record must include evidence sources",
+    "correct": 0
+   },
+   {
+    "prefix": "Post-incident reports and corrective action tracking",
+    "correct": 1
+   }
+  ],
+  "I3": [
+   {
+    "prefix": "Notification deadlines must be assessed",
+    "correct": 0
+   },
+   {
+    "prefix": "The incident manager must assess affected assets",
+    "correct": 1
+   }
+  ],
+  "I4": [
+   {
+    "prefix": "Evidence type: System and application logs",
+    "correct": 0
+   },
+   {
+    "prefix": "The incident manager must maintain a record of decisions",
+    "correct": 0
+   },
+   {
+    "prefix": "Evidence inventory and chain-of-custody records",
+    "correct": 0
+   },
+   {
+    "prefix": "The incident record must document the rationale",
+    "correct": 0
+   },
+   {
+    "prefix": "Closure rationale must be recorded",
+    "correct": 0
+   },
+   {
+    "prefix": "Security Operations must record each reported event",
+    "correct": 0
+   },
+   {
+    "prefix": "The incident record must include evidence sources",
+    "correct": 0
+   },
+   {
+    "prefix": "An incident may be closed only when",
+    "correct": 0
+   }
+  ],
+  "I5": [
+   {
+    "prefix": "Reports must not be delayed",
+    "correct": 1
+   },
+   {
+    "prefix": "The incident record must document the rationale",
+    "correct": 1
+   },
+   {
+    "prefix": "All personnel must report suspected security incidents",
+    "correct": 1
+   },
+   {
+    "prefix": "Post-incident reports and corrective action tracking",
+    "correct": 0
+   },
+   {
+    "prefix": "Before returning affected services to normal operation",
+    "correct": 0
+   },
+   {
+    "prefix": "Triage, containment, eradication and recovery records",
+    "correct": 1
+   },
+   {
+    "prefix": "The incident manager must maintain a record of decisions",
+    "correct": 0
+   },
+   {
+    "prefix": "Evidence inventory and chain-of-custody records",
+    "correct": 0
+   },
+   {
+    "prefix": "Closure rationale must be recorded",
+    "correct": 0
+   },
+   {
+    "prefix": "The incident record must include evidence sources",
+    "correct": 0
+   },
+   {
+    "prefix": "Severity: Low; Indicative impact",
+    "correct": 0
+   }
+  ],
+  "S1": [
+   {
+    "prefix": "Exceptions must include the affected system",
+    "correct": 0
+   },
+   {
+    "prefix": "Access type: Privileged access",
+    "correct": 0
+   },
+   {
+    "prefix": "The access management function must monitor provisioning queues",
+    "correct": 1
+   },
+   {
+    "prefix": "Requests must identify the user, system",
+    "correct": 0
+   },
+   {
+    "prefix": "Access type: Third-party access",
+    "correct": 0
+   },
+   {
+    "prefix": "Where a technical limitation requires a shared",
+    "correct": 0
+   },
+   {
+    "prefix": "Review population: Service accounts",
+    "correct": 1
+   },
+   {
+    "prefix": "Access must be granted on the basis of least privilege",
+    "correct": 0
+   },
+   {
+    "prefix": "Evidence must be retained for at least seven years",
+    "correct": 0
+   },
+   {
+    "prefix": "Review population: Other business access",
+    "correct": 1
+   },
+   {
+    "prefix": "Approved access requests and authorization records",
+    "correct": 0
+   }
+  ],
+  "S2": [
+   {
+    "prefix": "Exceptions require approval from the system owner",
+    "correct": 0
+   },
+   {
+    "prefix": "Unresolved high-risk access findings must be escalated",
+    "correct": 0
+   },
+   {
+    "prefix": "New access should be provisioned within",
+    "correct": 0
+   },
+   {
+    "prefix": "All access requests must be submitted through",
+    "correct": 0
+   }
+  ],
+  "S3": [
+   {
+    "prefix": "Interactive login must be disabled unless",
+    "correct": 0
+   },
+   {
+    "prefix": "Access must not be enabled solely on the basis",
+    "correct": 0
+   },
+   {
+    "prefix": "When a user's role changes, the manager must request removal",
+    "correct": 0
+   },
+   {
+    "prefix": "Shared user accounts are prohibited",
+    "correct": 0
+   },
+   {
+    "prefix": "All access requests must be submitted through",
+    "correct": 0
+   },
+   {
+    "prefix": "New access should be provisioned within",
+    "correct": 0
+   },
+   {
+    "prefix": "User and privileged access review results",
+    "correct": 0
+   }
+  ],
+  "S4": [
+   {
+    "prefix": "When a user's role changes, the manager must request removal",
+    "correct": 1
+   },
+   {
+    "prefix": "Privileged access must use individually attributable",
+    "correct": 0
+   },
+   {
+    "prefix": "Human Resources or the relevant sponsor must notify",
+    "correct": 0
+   },
+   {
+    "prefix": "New access should be provisioned within",
+    "correct": 1
+   },
+   {
+    "prefix": "Emergency access logs and retrospective approvals",
+    "correct": 1
+   },
+   {
+    "prefix": "The access management function must monitor provisioning queues",
+    "correct": 0
+   },
+   {
+    "prefix": "Existing access must not be carried forward",
+    "correct": 0
+   },
+   {
+    "prefix": "Requests must identify the user, system",
+    "correct": 1
+   }
+  ],
+  "S5": [
+   {
+    "prefix": "The completion record must include the provisioner",
+    "correct": 1
+   },
+   {
+    "prefix": "New access should be provisioned within",
+    "correct": 1
+   },
+   {
+    "prefix": "Requests must identify the user, system",
+    "correct": 1
+   },
+   {
+    "prefix": "Approved access requests and authorization records",
+    "correct": 1
+   },
+   {
+    "prefix": "All access requests must be submitted through",
+    "correct": 1
+   },
+   {
+    "prefix": "Access must not be enabled solely on the basis",
+    "correct": 1
+   },
+   {
+    "prefix": "Human Resources or the relevant sponsor must notify",
+    "correct": 0
+   },
+   {
+    "prefix": "Exceptions require approval from the system owner",
+    "correct": 0
+   },
+   {
+    "prefix": "Exception approvals and remediation records",
+    "correct": 0
+   }
+  ],
+  "C1": [
+   {
+    "prefix": "If the rollback plan is not viable",
+    "correct": 0
+   },
+   {
+    "prefix": "The approver must consider the documented risk rating",
+    "correct": 1
+   },
+   {
+    "prefix": "A change that does not meet every approved standard-change criterion",
+    "correct": 1
+   },
+   {
+    "prefix": "Delegated approval is permitted only",
+    "correct": 1
+   },
+   {
+    "prefix": "Any additional improvement or non-urgent work",
+    "correct": 0
+   },
+   {
+    "prefix": "The assessment must consider affected services",
+    "correct": 1
+   }
+  ],
+  "C2": [
+   {
+    "prefix": "A change record may be closed only after",
+    "correct": 0
+   },
+   {
+    "prefix": "At a minimum, the record must identify",
+    "correct": 1
+   },
+   {
+    "prefix": "A person who develops or implements a change must not",
+    "correct": 0
+   },
+   {
+    "prefix": "The implementation owner must record the actual start time",
+    "correct": 0
+   },
+   {
+    "prefix": "Approval must be recorded in the change record",
+    "correct": 0
+   },
+   {
+    "prefix": "The Implementation Owner prepares the implementation",
+    "correct": 1
+   }
+  ],
+  "C3": [
+   {
+    "prefix": "A change record may be closed only after",
+    "correct": 0
+   },
+   {
+    "prefix": "The Change Manager must ensure that change records and supporting evidence are retained",
+    "correct": 0
+   },
+   {
+    "prefix": "The implementation owner must ensure that test results are recorded",
+    "correct": 0
+   },
+   {
+    "prefix": "Approval must be recorded in the change record",
+    "correct": 0
+   },
+   {
+    "prefix": "Where immediate action is necessary",
+    "correct": 0
+   },
+   {
+    "prefix": "The approver must consider the documented risk rating",
+    "correct": 0
+   },
+   {
+    "prefix": "Delegated approval is permitted only",
+    "correct": 0
+   },
+   {
+    "prefix": "Unapproved scope changes must not be introduced",
+    "correct": 0
+   },
+   {
+    "prefix": "If implementation fails or causes an unexpected material impact",
+    "correct": 0
+   }
+  ],
+  "C4": [
+   {
+    "prefix": "An emergency change must not be used to bypass",
+    "correct": 1
+   },
+   {
+    "prefix": "For changes that modify access permissions",
+    "correct": 0
+   },
+   {
+    "prefix": "A requester must not classify a change as standard",
+    "correct": 0
+   },
+   {
+    "prefix": "The review must consider whether the emergency classification",
+    "correct": 1
+   },
+   {
+    "prefix": "Approval must be recorded in the change record",
+    "correct": 0
+   },
+   {
+    "prefix": "An exception must be reviewed before its expiry date",
+    "correct": 0
+   },
+   {
+    "prefix": "The implementation owner must record the actual start time",
+    "correct": 0
+   },
+   {
+    "prefix": "the original request and business justification; the impact",
+    "correct": 1
+   }
+  ],
+  "C5": [
+   {
+    "prefix": "the original request and business justification; the impact",
+    "correct": 1
+   },
+   {
+    "prefix": "The policy owner must maintain a version history",
+    "correct": 0
+   },
+   {
+    "prefix": "Technology Governance must review this policy",
+    "correct": 0
+   },
+   {
+    "prefix": "End of Policy",
+    "correct": 0
+   }
+  ],
+  "C6": [
+   {
+    "prefix": "Any additional improvement or non-urgent work",
+    "correct": 0
+   },
+   {
+    "prefix": "A requester must not classify a change as standard",
+    "correct": 0
+   },
+   {
+    "prefix": "Where a change affects a regulated service or sensitive data",
+    "correct": 1
+   },
+   {
+    "prefix": "The Change Manager must not approve a request on behalf",
+    "correct": 0
+   },
+   {
+    "prefix": "The same individual must not both request",
+    "correct": 0
+   },
+   {
+    "prefix": "Approval must be recorded in the change record",
+    "correct": 1
+   },
+   {
+    "prefix": "The implementation owner must record the actual start time",
+    "correct": 0
+   },
+   {
+    "prefix": "A change record may be closed only after",
+    "correct": 0
+   }
+  ],
+  "L1": [
+   {
+    "prefix": "Access to centralized logging platforms must be reviewed",
+    "correct": 0
+   }
+  ],
+  "L2": [
+   {
+    "prefix": "Logging and monitoring evidence must be retained",
+    "correct": 0
+   },
+   {
+    "prefix": "Access to centralized logging platforms must be reviewed",
+    "correct": 0
+   },
+   {
+    "prefix": "Critical log-source gaps must be escalated",
+    "correct": 0
+   },
+   {
+    "prefix": "Collection failures affecting critical log sources",
+    "correct": 0
+   },
+   {
+    "prefix": "Access to logs must be restricted",
+    "correct": 1
+   }
+  ],
+  "L4": [
+   {
+    "prefix": "Logs from critical systems must be forwarded",
+    "correct": 0
+   },
+   {
+    "prefix": "Security logs must be retained for at least one year",
+    "correct": 0
+   },
+   {
+    "prefix": "Detection rules and alert thresholds must be reviewed",
+    "correct": 0
+   },
+   {
+    "prefix": "Logs must be protected against unauthorized modification",
+    "correct": 0
+   },
+   {
+    "prefix": "Any approved interruption to logging",
+    "correct": 0
+   }
+  ],
+  "L5": [
+   {
+    "prefix": "Access to centralized logging platforms must be reviewed",
+    "correct": 0
+   },
+   {
+    "prefix": "Alerts must be triaged",
+    "correct": 0
+   },
+   {
+    "prefix": "Changes to regulatory requirements, technology",
+    "correct": 0
+   }
+  ],
+  "K3": [
+   {
+    "prefix": "Key administrators must be separated",
+    "correct": 0
+   },
+   {
+    "prefix": "Keys must be rotated according to approved cryptoperiods",
+    "correct": 0
+   },
+   {
+    "prefix": "Exceptions must document affected systems",
+    "correct": 0
+   },
+   {
+    "prefix": "Information Security must review key inventory",
+    "correct": 0
+   },
+   {
+    "prefix": "Data encrypted under retired keys",
+    "correct": 0
+   },
+   {
+    "prefix": "When systems are decommissioned",
+    "correct": 0
+   }
+  ],
+  "K4": [
+   {
+    "prefix": "Key administrators must be separated",
+    "correct": 1
+   },
+   {
+    "prefix": "Key export, recovery and administrative operations must be logged",
+    "correct": 0
+   },
+   {
+    "prefix": "Data encrypted under retired keys",
+    "correct": 0
+   },
+   {
+    "prefix": "When systems are decommissioned",
+    "correct": 0
+   },
+   {
+    "prefix": "Private keys and key-encryption keys must not be embedded",
+    "correct": 0
+   }
+  ],
+  "B1": [
+   {
+    "prefix": "Business owners must identify critical third-party dependencies",
+    "correct": 1
+   },
+   {
+    "prefix": "A plan that has not been exercised",
+    "correct": 0
+   }
+  ],
+  "B2": [
+   {
+    "prefix": "Critical business units must maintain documented continuity plans",
+    "correct": 1
+   },
+   {
+    "prefix": "Current continuity and disaster recovery plans",
+    "correct": 0
+   },
+   {
+    "prefix": "Technology owners must maintain disaster recovery procedures",
+    "correct": 1
+   },
+   {
+    "prefix": "Business owners must identify critical third-party dependencies",
+    "correct": 0
+   },
+   {
+    "prefix": "Recovery objectives must be approved",
+    "correct": 0
+   },
+   {
+    "prefix": "Exercises must include relevant business",
+    "correct": 1
+   },
+   {
+    "prefix": "Exercise scenarios should test",
+    "correct": 1
+   },
+   {
+    "prefix": "Supplier continuity evidence and recovery test results",
+    "correct": 1
+   }
+  ],
+  "B3": [
+   {
+    "prefix": "Recovery objectives must be approved",
+    "correct": 0
+   },
+   {
+    "prefix": "Business owners must identify critical third-party dependencies",
+    "correct": 0
+   },
+   {
+    "prefix": "A plan that has not been exercised",
+    "correct": 0
+   },
+   {
+    "prefix": "Shared infrastructure and identity services",
+    "correct": 0
+   }
+  ],
+  "B5": [
+   {
+    "prefix": "Business owners must identify critical third-party dependencies",
+    "correct": 0
+   },
+   {
+    "prefix": "Critical business continuity and disaster recovery plans must be exercised",
+    "correct": 1
+   },
+   {
+    "prefix": "Activation records, decisions and communications",
+    "correct": 0
+   },
+   {
+    "prefix": "Supplier continuity evidence and recovery test results",
+    "correct": 0
+   }
+  ],
+  "K1": [
+   {
+    "prefix": "Sensitive information transmitted over untrusted",
+    "correct": 0
+   },
+   {
+    "prefix": "Information Security must review key inventory",
+    "correct": 0
+   },
+   {
+    "prefix": "Data encrypted under retired keys",
+    "correct": 0
+   },
+   {
+    "prefix": "Private keys and key-encryption keys must not be embedded",
+    "correct": 0
+   },
+   {
+    "prefix": "Cryptographic control evidence must be retained",
+    "correct": 0
+   }
+  ],
+  "K2": [
+   {
+    "prefix": "Keys suspected of compromise must be revoked",
+    "correct": 0
+   },
+   {
+    "prefix": "Exceptions must document affected systems",
+    "correct": 0
+   }
+  ],
+  "K5": [
+   {
+    "prefix": "Exceptions must document affected systems",
+    "correct": 0
+   },
+   {
+    "prefix": "Cryptographic control evidence must be retained",
+    "correct": 0
+   },
+   {
+    "prefix": "Keys must be stored in approved key management systems",
+    "correct": 0
+   },
+   {
+    "prefix": "Information Security must review key inventory",
+    "correct": 0
+   }
+  ],
+  "K6": [
+   {
+    "prefix": "Sensitive and confidential information must be encrypted at rest",
+    "correct": 1
+   },
+   {
+    "prefix": "Cryptographic control evidence must be retained",
+    "correct": 0
+   }
+  ],
+  "L3": [
+   {
+    "prefix": "Detection rules and alert thresholds must be reviewed",
+    "correct": 0
+   }
+  ]
+ }
+}

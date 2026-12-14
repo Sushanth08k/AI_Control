@@ -118,3 +118,56 @@ def test_unbulleted_role_line_becomes_duty_and_evidence_item_is_not_a_command():
     duties = [r for r in result.requirements if "Detects, triages" in r.requirement_text]
     assert duties and duties[0].actor == "Security Operations"
     assert not [r for r in result.requirements if r.requirement_text.startswith("Triage and containment")]
+
+
+# --- relation-aware association (src/association.py) -----------------------------------------
+
+def test_sentence_relation_types_come_from_syntax():
+    from src.association import parse_frames, primary_relation
+    from src.cross_section import terms
+    texts = [
+        "Exceptions for Critical findings require approval from the Head of Information Security.",
+        "Where an account is reopened after closure, the retention calculation must restart.",
+        "A remediation ticket may be closed only after a verification scan confirms the fix.",
+        "Overdue findings must be escalated to the Chief Information Security Officer.",
+    ]
+    rels = [primary_relation(f.relations, "requirement") for f in parse_frames(texts, terms)]
+    # "Exceptions ... require approval from X": the main verb makes it an approval rule.
+    assert rels == ["approval", "condition", "closure", "escalation"]
+
+
+def test_distinguishing_qualifier_conflict_is_detected():
+    from src.association import discriminating_modifiers, modifier_families, parse_frames
+    from src.cross_section import terms
+    frames = parse_frames([
+        "Critical findings must be remediated within 7 calendar days.",
+        "High findings must be remediated within 30 calendar days.",
+        "Medium or Low exceptions require approval from the Vulnerability Manager.",
+    ], terms)
+    disc = discriminating_modifiers(frames)
+    assert {"critical", "high"} <= disc["finding"]
+    fam = next(f for f in modifier_families(disc) if "critical" in f)
+    assert {"critical", "high"} <= fam
+    assert {"medium", "low"} <= set().union(*frames[2].mods.values())
+
+
+def test_learned_association_keeps_severity_siblings_apart():
+    from src.pipeline import ControlExtractionPipeline
+    text = """# Vulnerability Policy
+
+## 3. Remediation
+
+Critical findings must be remediated within 7 calendar days.
+
+High findings must be remediated within 30 calendar days.
+
+## 7. Exceptions
+
+Exceptions for Critical findings require approval from the Chief Information Security Officer.
+
+Exceptions for High findings require approval from the Head of Vulnerability Management.
+"""
+    result = ControlExtractionPipeline(use_embeddings=False).run_bytes(text.encode(), "vm.md")
+    crit = next(r for r in result.requirements if r.requirement_text.startswith("Critical findings"))
+    linked = [l.text for l in crit.cross_section_context if l.role != "actor"]
+    assert not any(t.startswith("Exceptions for High") for t in linked)

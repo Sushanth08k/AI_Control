@@ -43,6 +43,7 @@ MODAL_RE = re.compile(r"\b(must|shall|should|may|required|requires|prohibited|ca
 EVIDENCE_NOUN_RE = re.compile(
     r"\b(records?|reports?|logs?|results?|evidence|assessments?|tracking|approvals?|notifications?|tickets?|inventory)\.?$", re.I)
 
+REQUIRES_MAIN_RE = re.compile(r"^(?:[A-Z][\w\-']*)(?:[ \w\-,'/]{0,80}?)\s(?:requires?|is required to|are required to)\s+\w", re.I)
 # Explicit prohibitions: the wording itself states must_not.
 EXPLICIT_PROHIBITION = re.compile(
     r"\bcannot be\b|\bmay not be\b|\b(?:is|are) prohibited\b|\b(?:is|are) not (?:permitted|allowed)\b", re.I)
@@ -135,6 +136,15 @@ class ObligationRecovery:
                                  reason="Role duty recovered from an unbulleted Roles and Responsibilities line.")
                 req.actor = role
                 recovered.append(req)
+                continue
+            # "Exceptions to this policy require a documented justification ..." states an
+            # obligation with "require(s)" as its main verb; the clause grammar only reads
+            # modal verbs, so such sentences were left unclassified.
+            if (title and not BACKGROUND_SECTION_RE.search(title) and REQUIRES_MAIN_RE.match(text)
+                    and not re.search(r"\b(must|shall|should)\b", text, re.I)):
+                recovered.append(self._make(
+                    new_id(), text, text, ModalityType.MANDATORY, ref,
+                    reason="Obligation stated with 'require(s)' as the main verb; recovered from an unclassified statement."))
                 continue
             if title and not BACKGROUND_SECTION_RE.search(title) and not MODAL_RE.search(text):
                 if NEGATIVE_NONMODAL.search(text) or POSITIVE_NONMODAL.search(text):

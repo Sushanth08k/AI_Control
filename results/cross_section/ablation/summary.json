@@ -1,0 +1,2403 @@
+{
+ "baseline": {
+  "settings": {
+   "default_f05": {
+    "threshold": 0.9,
+    "competition": 0.0,
+    "max_links": 8
+   },
+   "recall_f1": {
+    "threshold": 0.5,
+    "competition": 0.0,
+    "max_links": 6
+   }
+  },
+  "default_f05/heldout": {
+   "precision_lower": 0.692,
+   "precision_judged_only": 0.692,
+   "recall": 0.347,
+   "f1": 0.462,
+   "predicted": 39,
+   "correct": 27,
+   "wrong_judged": 12,
+   "unjudged": 0,
+   "labelled_found": 17,
+   "labelled": 49,
+   "role_correct": 15,
+   "recall_by_role": {
+    "approval": "0/5",
+    "condition": "2/2",
+    "constraint": "1/4",
+    "escalation": "1/4",
+    "evidence": "10/17",
+    "exception": "3/5",
+    "related": "0/12"
+   },
+   "precision_by_predicted_role": {
+    "condition": "3/3",
+    "constraint": "2/2",
+    "escalation": "0/1",
+    "evidence": "11/16",
+    "exception": "3/4",
+    "related": "8/13"
+   },
+   "recall_by_section": {
+    "same_section": "5/18",
+    "cross_section": "12/31"
+   },
+   "precision_by_section": {
+    "same_section": "13/17",
+    "cross_section": "14/22"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 0,
+    "true_links_lost": 0,
+    "false_links_introduced": 0,
+    "false_links_removed": 0,
+    "labelled_links_gained": [],
+    "labelled_links_lost": []
+   }
+  },
+  "default_f05/dev": {
+   "precision_lower": 0.786,
+   "precision_judged_only": 0.786,
+   "recall": 0.396,
+   "f1": 0.526,
+   "predicted": 84,
+   "correct": 66,
+   "wrong_judged": 18,
+   "unjudged": 0,
+   "labelled_found": 38,
+   "labelled": 96,
+   "role_correct": 30,
+   "recall_by_role": {
+    "approval": "3/8",
+    "closure": "1/3",
+    "condition": "5/11",
+    "constraint": "5/19",
+    "deadline": "0/1",
+    "escalation": "2/6",
+    "evidence": "9/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "4/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "2/2",
+    "condition": "6/7",
+    "constraint": "8/11",
+    "escalation": "2/3",
+    "evidence": "16/17",
+    "exception": "14/20",
+    "reference": "7/7",
+    "related": "11/17"
+   },
+   "recall_by_section": {
+    "same_section": "12/26",
+    "cross_section": "26/70"
+   },
+   "precision_by_section": {
+    "same_section": "29/37",
+    "cross_section": "37/47"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 0,
+    "true_links_lost": 0,
+    "false_links_introduced": 0,
+    "false_links_removed": 0,
+    "labelled_links_gained": [],
+    "labelled_links_lost": []
+   }
+  },
+  "recall_f1/heldout": {
+   "precision_lower": 0.515,
+   "precision_judged_only": 0.515,
+   "recall": 0.592,
+   "f1": 0.551,
+   "predicted": 97,
+   "correct": 50,
+   "wrong_judged": 47,
+   "unjudged": 0,
+   "labelled_found": 29,
+   "labelled": 49,
+   "role_correct": 22,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "3/4",
+    "escalation": "1/4",
+    "evidence": "14/17",
+    "exception": "3/5",
+    "related": "5/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "condition": "6/9",
+    "constraint": "2/6",
+    "deadline": "1/1",
+    "escalation": "1/6",
+    "evidence": "18/31",
+    "exception": "7/14",
+    "related": "14/29"
+   },
+   "recall_by_section": {
+    "same_section": "11/18",
+    "cross_section": "18/31"
+   },
+   "precision_by_section": {
+    "same_section": "27/34",
+    "cross_section": "23/63"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 0,
+    "true_links_lost": 0,
+    "false_links_introduced": 0,
+    "false_links_removed": 0,
+    "labelled_links_gained": [],
+    "labelled_links_lost": []
+   }
+  },
+  "recall_f1/dev": {
+   "precision_lower": 0.674,
+   "precision_judged_only": 0.679,
+   "recall": 0.542,
+   "f1": 0.601,
+   "predicted": 135,
+   "correct": 91,
+   "wrong_judged": 43,
+   "unjudged": 1,
+   "labelled_found": 52,
+   "labelled": 96,
+   "role_correct": 42,
+   "recall_by_role": {
+    "approval": "3/8",
+    "closure": "1/3",
+    "condition": "6/11",
+    "constraint": "7/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "15/21",
+    "exception": "7/13",
+    "reference": "3/3",
+    "related": "6/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "4/5",
+    "closure": "0/1",
+    "condition": "10/15",
+    "constraint": "10/15",
+    "deadline": "0/3",
+    "escalation": "4/5",
+    "evidence": "24/30",
+    "exception": "17/28",
+    "reference": "7/7",
+    "related": "15/26"
+   },
+   "recall_by_section": {
+    "same_section": "16/26",
+    "cross_section": "36/70"
+   },
+   "precision_by_section": {
+    "same_section": "37/52",
+    "cross_section": "54/83"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 0,
+    "true_links_lost": 0,
+    "false_links_introduced": 0,
+    "false_links_removed": 0,
+    "labelled_links_gained": [],
+    "labelled_links_lost": []
+   }
+  }
+ },
+ "p5_veto": {
+  "settings": {
+   "default_f05": {
+    "threshold": 0.85,
+    "competition": 0.0,
+    "max_links": 8
+   },
+   "recall_f1": {
+    "threshold": 0.7,
+    "competition": 0.85,
+    "max_links": 8
+   }
+  },
+  "default_f05/heldout": {
+   "precision_lower": 0.635,
+   "precision_judged_only": 0.647,
+   "recall": 0.408,
+   "f1": 0.497,
+   "predicted": 52,
+   "correct": 33,
+   "wrong_judged": 18,
+   "unjudged": 1,
+   "labelled_found": 20,
+   "labelled": 49,
+   "role_correct": 17,
+   "recall_by_role": {
+    "approval": "0/5",
+    "condition": "2/2",
+    "constraint": "1/4",
+    "escalation": "1/4",
+    "evidence": "11/17",
+    "exception": "3/5",
+    "related": "2/12"
+   },
+   "precision_by_predicted_role": {
+    "condition": "3/4",
+    "constraint": "2/3",
+    "escalation": "0/3",
+    "evidence": "12/17",
+    "exception": "4/5",
+    "related": "12/20"
+   },
+   "recall_by_section": {
+    "same_section": "6/18",
+    "cross_section": "14/31"
+   },
+   "precision_by_section": {
+    "same_section": "17/23",
+    "cross_section": "16/29"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 6,
+    "true_links_lost": 0,
+    "false_links_introduced": 7,
+    "false_links_removed": 0,
+    "labelled_links_gained": [
+     [
+      "B2",
+      "Exercise plans, attendance, results and action logs"
+     ],
+     [
+      "B3",
+      "Technology owners must maintain disaster recovery procedures for critical systems"
+     ],
+     [
+      "S1",
+      "Review exceptions must be assigned an owner and remediation date"
+     ]
+    ],
+    "labelled_links_lost": []
+   }
+  },
+  "default_f05/dev": {
+   "precision_lower": 0.719,
+   "precision_judged_only": 0.731,
+   "recall": 0.531,
+   "f1": 0.611,
+   "predicted": 121,
+   "correct": 87,
+   "wrong_judged": 32,
+   "unjudged": 2,
+   "labelled_found": 51,
+   "labelled": 96,
+   "role_correct": 39,
+   "recall_by_role": {
+    "approval": "4/8",
+    "closure": "1/3",
+    "condition": "6/11",
+    "constraint": "8/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "12/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "7/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "5/5",
+    "closure": "0/1",
+    "condition": "8/13",
+    "constraint": "8/12",
+    "escalation": "4/5",
+    "evidence": "19/22",
+    "exception": "16/24",
+    "reference": "7/7",
+    "related": "20/32"
+   },
+   "recall_by_section": {
+    "same_section": "18/26",
+    "cross_section": "33/70"
+   },
+   "precision_by_section": {
+    "same_section": "39/53",
+    "cross_section": "48/68"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 22,
+    "true_links_lost": 1,
+    "false_links_introduced": 16,
+    "false_links_removed": 0,
+    "labelled_links_gained": [
+     [
+      "C3",
+      "deployment records, timestamps and outcome"
+     ],
+     [
+      "C3",
+      "post-implementation review and linked incident references"
+     ],
+     [
+      "C4",
+      "the on-call Incident Manager may authorise an emergency change verbally"
+     ],
+     [
+      "C5",
+      "approved exceptions and evidence of their review or expiry"
+     ],
+     [
+      "D1",
+      "Final disposal approval must be obtained from an authorized Data Governance approver"
+     ],
+     [
+      "D1",
+      "emergency archival does not remove the requirement"
+     ],
+     [
+      "D2",
+      "the longest applicable retention period must be followed"
+     ],
+     [
+      "D4",
+      "integrity of the archived package must be verified by recalculating the hash"
+     ],
+     [
+      "D5",
+      "Any failure to perform the required archival assessment, integrity verification"
+     ],
+     [
+      "D5",
+      "must not be approved for final archival completion"
+     ],
+     [
+      "L1",
+      "Critical log-source gaps must be escalated to the accountable system owner"
+     ],
+     [
+      "L2",
+      "Logs must be protected against unauthorized modification and deletion"
+     ],
+     [
+      "V2",
+      "An exception without an authorized approver or expiry date is incomplete"
+     ]
+    ],
+    "labelled_links_lost": []
+   }
+  },
+  "recall_f1/heldout": {
+   "precision_lower": 0.644,
+   "precision_judged_only": 0.655,
+   "recall": 0.449,
+   "f1": 0.529,
+   "predicted": 59,
+   "correct": 38,
+   "wrong_judged": 20,
+   "unjudged": 1,
+   "labelled_found": 22,
+   "labelled": 49,
+   "role_correct": 18,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "1/4",
+    "escalation": "1/4",
+    "evidence": "11/17",
+    "exception": "3/5",
+    "related": "3/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "condition": "5/6",
+    "constraint": "2/3",
+    "deadline": "1/1",
+    "escalation": "1/4",
+    "evidence": "12/18",
+    "exception": "4/5",
+    "related": "12/21"
+   },
+   "recall_by_section": {
+    "same_section": "8/18",
+    "cross_section": "14/31"
+   },
+   "precision_by_section": {
+    "same_section": "21/28",
+    "cross_section": "17/31"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 6,
+    "true_links_lost": 18,
+    "false_links_introduced": 3,
+    "false_links_removed": 29,
+    "labelled_links_gained": [
+     [
+      "B2",
+      "Exercise plans, attendance, results and action logs"
+     ],
+     [
+      "B3",
+      "Technology owners must maintain disaster recovery procedures for critical systems"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "B5",
+      "Plans must be accessible during a disruption"
+     ],
+     [
+      "I1",
+      "Evidence access must be restricted to authorized investigators"
+     ],
+     [
+      "I3",
+      "document the rationale for classification and all material changes to severity"
+     ],
+     [
+      "I4",
+      "Triage, containment, eradication and recovery records"
+     ],
+     [
+      "K2",
+      "Information Security must review key inventory, rotation status"
+     ],
+     [
+      "K2",
+      "generation and rotation records"
+     ],
+     [
+      "K4",
+      "Information Security must review key inventory, rotation status, access events"
+     ],
+     [
+      "K6",
+      "revocation records and exception approvals"
+     ],
+     [
+      "S3",
+      "Joiner, mover and leaver notifications and completion evidence"
+     ]
+    ]
+   }
+  },
+  "recall_f1/dev": {
+   "precision_lower": 0.698,
+   "precision_judged_only": 0.72,
+   "recall": 0.531,
+   "f1": 0.603,
+   "predicted": 129,
+   "correct": 90,
+   "wrong_judged": 35,
+   "unjudged": 4,
+   "labelled_found": 51,
+   "labelled": 96,
+   "role_correct": 39,
+   "recall_by_role": {
+    "approval": "4/8",
+    "closure": "1/3",
+    "condition": "6/11",
+    "constraint": "8/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "12/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "7/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "5/5",
+    "closure": "0/1",
+    "condition": "10/15",
+    "constraint": "8/12",
+    "deadline": "0/1",
+    "escalation": "4/5",
+    "evidence": "19/23",
+    "exception": "16/24",
+    "reference": "7/7",
+    "related": "21/36"
+   },
+   "recall_by_section": {
+    "same_section": "18/26",
+    "cross_section": "33/70"
+   },
+   "precision_by_section": {
+    "same_section": "41/57",
+    "cross_section": "49/72"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 13,
+    "true_links_lost": 14,
+    "false_links_introduced": 11,
+    "false_links_removed": 16,
+    "labelled_links_gained": [
+     [
+      "C3",
+      "deployment records, timestamps and outcome"
+     ],
+     [
+      "C3",
+      "post-implementation review and linked incident references"
+     ],
+     [
+      "D1",
+      "Final disposal approval must be obtained from an authorized Data Governance approver"
+     ],
+     [
+      "D1",
+      "emergency archival does not remove the requirement"
+     ],
+     [
+      "D4",
+      "integrity of the archived package must be verified by recalculating the hash"
+     ],
+     [
+      "D5",
+      "must not be approved for final archival completion"
+     ],
+     [
+      "V2",
+      "An exception without an authorized approver or expiry date is incomplete"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "C6",
+      "the original request and business justification"
+     ],
+     [
+      "D4",
+      "emergency archival does not remove the requirement for data integrity verification"
+     ],
+     [
+      "D6",
+      "must prepare an archival eligibility report"
+     ],
+     [
+      "L2",
+      "detection-rule reviews and retention settings"
+     ],
+     [
+      "L3",
+      "access reviews, alert tickets"
+     ],
+     [
+      "T5",
+      "Vulnerability scan reports and scan coverage records"
+     ],
+     [
+      "T6",
+      "Remediation tickets, change approvals and deployment records"
+     ],
+     [
+      "V1",
+      "An exception must identify the finding, business justification"
+     ]
+    ]
+   }
+  }
+ },
+ "p2_stage": {
+  "settings": {
+   "default_f05": {
+    "threshold": 0.9,
+    "competition": 0.0,
+    "max_links": 6
+   },
+   "recall_f1": {
+    "threshold": 0.6,
+    "competition": 0.0,
+    "max_links": 8
+   }
+  },
+  "default_f05/heldout": {
+   "precision_lower": 0.757,
+   "precision_judged_only": 0.757,
+   "recall": 0.347,
+   "f1": 0.476,
+   "predicted": 37,
+   "correct": 28,
+   "wrong_judged": 9,
+   "unjudged": 0,
+   "labelled_found": 17,
+   "labelled": 49,
+   "role_correct": 15,
+   "recall_by_role": {
+    "approval": "0/5",
+    "condition": "2/2",
+    "constraint": "1/4",
+    "escalation": "1/4",
+    "evidence": "10/17",
+    "exception": "3/5",
+    "related": "0/12"
+   },
+   "precision_by_predicted_role": {
+    "condition": "3/3",
+    "constraint": "2/2",
+    "escalation": "0/1",
+    "evidence": "12/14",
+    "exception": "3/4",
+    "related": "8/13"
+   },
+   "recall_by_section": {
+    "same_section": "5/18",
+    "cross_section": "12/31"
+   },
+   "precision_by_section": {
+    "same_section": "13/17",
+    "cross_section": "15/20"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 1,
+    "true_links_lost": 0,
+    "false_links_introduced": 1,
+    "false_links_removed": 4,
+    "labelled_links_gained": [],
+    "labelled_links_lost": []
+   }
+  },
+  "default_f05/dev": {
+   "precision_lower": 0.779,
+   "precision_judged_only": 0.788,
+   "recall": 0.427,
+   "f1": 0.552,
+   "predicted": 86,
+   "correct": 67,
+   "wrong_judged": 18,
+   "unjudged": 1,
+   "labelled_found": 41,
+   "labelled": 96,
+   "role_correct": 32,
+   "recall_by_role": {
+    "approval": "3/8",
+    "closure": "1/3",
+    "condition": "5/11",
+    "constraint": "6/19",
+    "deadline": "0/1",
+    "escalation": "2/6",
+    "evidence": "11/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "4/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "2/2",
+    "condition": "6/7",
+    "constraint": "8/11",
+    "escalation": "2/3",
+    "evidence": "19/22",
+    "exception": "13/18",
+    "reference": "7/7",
+    "related": "10/16"
+   },
+   "recall_by_section": {
+    "same_section": "12/26",
+    "cross_section": "29/70"
+   },
+   "precision_by_section": {
+    "same_section": "28/36",
+    "cross_section": "39/50"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 4,
+    "true_links_lost": 3,
+    "false_links_introduced": 2,
+    "false_links_removed": 1,
+    "labelled_links_gained": [
+     [
+      "C5",
+      "approved exceptions and evidence of their review or expiry"
+     ],
+     [
+      "C6",
+      "Evidence must be attributable to the change record"
+     ],
+     [
+      "D1",
+      "Approved archival and disposal proposals"
+     ],
+     [
+      "L2",
+      "detection-rule reviews and retention settings"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "T4",
+      "Verification scans or equivalent closure test results"
+     ]
+    ]
+   }
+  },
+  "recall_f1/heldout": {
+   "precision_lower": 0.495,
+   "precision_judged_only": 0.534,
+   "recall": 0.551,
+   "f1": 0.521,
+   "predicted": 95,
+   "correct": 47,
+   "wrong_judged": 41,
+   "unjudged": 7,
+   "labelled_found": 27,
+   "labelled": 49,
+   "role_correct": 21,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "3/4",
+    "escalation": "1/4",
+    "evidence": "14/17",
+    "exception": "3/5",
+    "related": "3/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "closure": "0/1",
+    "condition": "6/9",
+    "constraint": "2/6",
+    "deadline": "1/1",
+    "escalation": "1/6",
+    "evidence": "19/35",
+    "exception": "5/9",
+    "related": "12/27"
+   },
+   "recall_by_section": {
+    "same_section": "10/18",
+    "cross_section": "17/31"
+   },
+   "precision_by_section": {
+    "same_section": "24/32",
+    "cross_section": "23/63"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 1,
+    "true_links_lost": 4,
+    "false_links_introduced": 11,
+    "false_links_removed": 10,
+    "labelled_links_gained": [],
+    "labelled_links_lost": [
+     [
+      "I3",
+      "document the rationale for classification and all material changes to severity"
+     ],
+     [
+      "K2",
+      "Information Security must review key inventory, rotation status"
+     ]
+    ]
+   }
+  },
+  "recall_f1/dev": {
+   "precision_lower": 0.62,
+   "precision_judged_only": 0.667,
+   "recall": 0.573,
+   "f1": 0.596,
+   "predicted": 158,
+   "correct": 98,
+   "wrong_judged": 49,
+   "unjudged": 11,
+   "labelled_found": 55,
+   "labelled": 96,
+   "role_correct": 44,
+   "recall_by_role": {
+    "approval": "3/8",
+    "closure": "1/3",
+    "condition": "6/11",
+    "constraint": "9/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "15/21",
+    "exception": "7/13",
+    "reference": "3/3",
+    "related": "7/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "4/5",
+    "closure": "0/1",
+    "condition": "11/19",
+    "constraint": "10/16",
+    "deadline": "0/2",
+    "escalation": "4/6",
+    "evidence": "24/33",
+    "exception": "21/37",
+    "reference": "7/7",
+    "related": "17/32"
+   },
+   "recall_by_section": {
+    "same_section": "16/26",
+    "cross_section": "39/70"
+   },
+   "precision_by_section": {
+    "same_section": "38/59",
+    "cross_section": "60/99"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 10,
+    "true_links_lost": 3,
+    "false_links_introduced": 22,
+    "false_links_removed": 6,
+    "labelled_links_gained": [
+     [
+      "C1",
+      "the approval decision and approver identity"
+     ],
+     [
+      "C6",
+      "Evidence must be attributable to the change record"
+     ],
+     [
+      "D1",
+      "Approved archival and disposal proposals"
+     ],
+     [
+      "T1",
+      "No exception may exceed 90 calendar days"
+     ],
+     [
+      "V2",
+      "An exception without an authorized approver or expiry date is incomplete"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "L3",
+      "access reviews, alert tickets"
+     ],
+     [
+      "T5",
+      "Vulnerability scan reports and scan coverage records"
+     ]
+    ]
+   }
+  }
+ },
+ "p1_dependency": {
+  "settings": {
+   "default_f05": {
+    "threshold": 0.8,
+    "competition": 0.85,
+    "max_links": 6
+   },
+   "recall_f1": {
+    "threshold": 0.5,
+    "competition": 0.85,
+    "max_links": 8
+   }
+  },
+  "default_f05/heldout": {
+   "precision_lower": 0.64,
+   "precision_judged_only": 0.64,
+   "recall": 0.388,
+   "f1": 0.483,
+   "predicted": 50,
+   "correct": 32,
+   "wrong_judged": 18,
+   "unjudged": 0,
+   "labelled_found": 19,
+   "labelled": 49,
+   "role_correct": 16,
+   "recall_by_role": {
+    "approval": "0/5",
+    "condition": "2/2",
+    "constraint": "2/4",
+    "escalation": "1/4",
+    "evidence": "10/17",
+    "exception": "3/5",
+    "related": "1/12"
+   },
+   "precision_by_predicted_role": {
+    "condition": "5/5",
+    "constraint": "2/3",
+    "escalation": "0/2",
+    "evidence": "12/18",
+    "exception": "4/6",
+    "related": "9/16"
+   },
+   "recall_by_section": {
+    "same_section": "7/18",
+    "cross_section": "12/31"
+   },
+   "precision_by_section": {
+    "same_section": "17/22",
+    "cross_section": "15/28"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 6,
+    "true_links_lost": 1,
+    "false_links_introduced": 7,
+    "false_links_removed": 1,
+    "labelled_links_gained": [
+     [
+      "B5",
+      "Plans must be accessible during a disruption"
+     ],
+     [
+      "S1",
+      "Review exceptions must be assigned an owner and remediation date"
+     ]
+    ],
+    "labelled_links_lost": []
+   }
+  },
+  "default_f05/dev": {
+   "precision_lower": 0.747,
+   "precision_judged_only": 0.755,
+   "recall": 0.417,
+   "f1": 0.535,
+   "predicted": 99,
+   "correct": 74,
+   "wrong_judged": 24,
+   "unjudged": 1,
+   "labelled_found": 40,
+   "labelled": 96,
+   "role_correct": 32,
+   "recall_by_role": {
+    "approval": "2/8",
+    "closure": "1/3",
+    "condition": "4/11",
+    "constraint": "5/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "10/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "5/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "2/2",
+    "closure": "1/1",
+    "condition": "8/11",
+    "constraint": "8/13",
+    "deadline": "0/1",
+    "escalation": "4/5",
+    "evidence": "17/19",
+    "exception": "13/20",
+    "reference": "7/7",
+    "related": "14/20"
+   },
+   "recall_by_section": {
+    "same_section": "12/26",
+    "cross_section": "28/70"
+   },
+   "precision_by_section": {
+    "same_section": "33/43",
+    "cross_section": "41/56"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 12,
+    "true_links_lost": 4,
+    "false_links_introduced": 8,
+    "false_links_removed": 1,
+    "labelled_links_gained": [
+     [
+      "D5",
+      "Any failure to perform the required archival assessment, integrity verification"
+     ],
+     [
+      "D6",
+      "must prepare an archival eligibility report"
+     ],
+     [
+      "L1",
+      "Critical log-source gaps must be escalated to the accountable system owner"
+     ],
+     [
+      "L2",
+      "detection-rule reviews and retention settings"
+     ],
+     [
+      "V1",
+      "An exception must identify the finding, business justification"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "C6",
+      "The Change Manager must return incomplete requests to the requester"
+     ],
+     [
+      "D1",
+      "Records subject to a legal hold must not be deleted"
+     ],
+     [
+      "T1",
+      "Exceptions for Critical or High findings require approval from the Head of Information Security"
+     ]
+    ]
+   }
+  },
+  "recall_f1/heldout": {
+   "precision_lower": 0.607,
+   "precision_judged_only": 0.607,
+   "recall": 0.429,
+   "f1": 0.502,
+   "predicted": 56,
+   "correct": 34,
+   "wrong_judged": 22,
+   "unjudged": 0,
+   "labelled_found": 21,
+   "labelled": 49,
+   "role_correct": 17,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "2/4",
+    "escalation": "1/4",
+    "evidence": "10/17",
+    "exception": "3/5",
+    "related": "2/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "condition": "5/5",
+    "constraint": "2/4",
+    "escalation": "1/3",
+    "evidence": "12/21",
+    "exception": "4/6",
+    "related": "9/16"
+   },
+   "recall_by_section": {
+    "same_section": "9/18",
+    "cross_section": "12/31"
+   },
+   "precision_by_section": {
+    "same_section": "19/24",
+    "cross_section": "15/32"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 0,
+    "true_links_lost": 16,
+    "false_links_introduced": 2,
+    "false_links_removed": 27,
+    "labelled_links_gained": [],
+    "labelled_links_lost": [
+     [
+      "I1",
+      "Evidence access must be restricted to authorized investigators"
+     ],
+     [
+      "I3",
+      "document the rationale for classification and all material changes to severity"
+     ],
+     [
+      "I4",
+      "Triage, containment, eradication and recovery records"
+     ],
+     [
+      "K2",
+      "Information Security must review key inventory, rotation status"
+     ],
+     [
+      "K2",
+      "generation and rotation records"
+     ],
+     [
+      "K4",
+      "Information Security must review key inventory, rotation status, access events"
+     ],
+     [
+      "K6",
+      "revocation records and exception approvals"
+     ],
+     [
+      "S3",
+      "Joiner, mover and leaver notifications and completion evidence"
+     ]
+    ]
+   }
+  },
+  "recall_f1/dev": {
+   "precision_lower": 0.699,
+   "precision_judged_only": 0.725,
+   "recall": 0.458,
+   "f1": 0.554,
+   "predicted": 113,
+   "correct": 79,
+   "wrong_judged": 30,
+   "unjudged": 4,
+   "labelled_found": 44,
+   "labelled": 96,
+   "role_correct": 34,
+   "recall_by_role": {
+    "approval": "2/8",
+    "closure": "1/3",
+    "condition": "5/11",
+    "constraint": "7/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "10/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "6/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "2/2",
+    "closure": "1/1",
+    "condition": "8/12",
+    "constraint": "9/14",
+    "deadline": "0/2",
+    "escalation": "4/5",
+    "evidence": "18/22",
+    "exception": "14/24",
+    "reference": "7/7",
+    "related": "16/24"
+   },
+   "recall_by_section": {
+    "same_section": "13/26",
+    "cross_section": "31/70"
+   },
+   "precision_by_section": {
+    "same_section": "34/46",
+    "cross_section": "45/67"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 6,
+    "true_links_lost": 18,
+    "false_links_introduced": 9,
+    "false_links_removed": 19,
+    "labelled_links_gained": [
+     [
+      "C2",
+      "Testing must cover the change objective and material failure scenarios"
+     ],
+     [
+      "C4",
+      "An emergency change is permitted only to restore a critical service"
+     ],
+     [
+      "D1",
+      "must not independently approve the disposal of records"
+     ],
+     [
+      "V2",
+      "An exception without an authorized approver or expiry date is incomplete"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "C4",
+      "the on-call Incident Manager may authorise an emergency change verbally"
+     ],
+     [
+      "C5",
+      "approved exceptions and evidence of their review or expiry"
+     ],
+     [
+      "C6",
+      "The Change Manager must return incomplete requests to the requester"
+     ],
+     [
+      "C6",
+      "the original request and business justification"
+     ],
+     [
+      "D1",
+      "Records subject to a legal hold must not be deleted"
+     ],
+     [
+      "D2",
+      "the longest applicable retention period must be followed"
+     ],
+     [
+      "D4",
+      "emergency archival does not remove the requirement for data integrity verification"
+     ],
+     [
+      "L2",
+      "Logs must be protected against unauthorized modification and deletion"
+     ],
+     [
+      "L3",
+      "access reviews, alert tickets"
+     ],
+     [
+      "T1",
+      "Exceptions for Critical or High findings require approval from the Head of Information Security"
+     ],
+     [
+      "T5",
+      "Vulnerability scan reports and scan coverage records"
+     ],
+     [
+      "T6",
+      "Remediation tickets, change approvals and deployment records"
+     ]
+    ]
+   }
+  }
+ },
+ "p4_approval_clause_backref": {
+  "settings": {
+   "default_f05": {
+    "threshold": 0.8,
+    "competition": 0.0,
+    "max_links": 6
+   },
+   "recall_f1": {
+    "threshold": 0.6,
+    "competition": 0.7,
+    "max_links": 8
+   }
+  },
+  "default_f05/heldout": {
+   "precision_lower": 0.596,
+   "precision_judged_only": 0.596,
+   "recall": 0.429,
+   "f1": 0.499,
+   "predicted": 57,
+   "correct": 34,
+   "wrong_judged": 23,
+   "unjudged": 0,
+   "labelled_found": 21,
+   "labelled": 49,
+   "role_correct": 17,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "1/4",
+    "escalation": "1/4",
+    "evidence": "11/17",
+    "exception": "3/5",
+    "related": "2/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "condition": "4/4",
+    "constraint": "2/3",
+    "evidence": "12/18",
+    "exception": "5/8",
+    "related": "10/23"
+   },
+   "recall_by_section": {
+    "same_section": "7/18",
+    "cross_section": "14/31"
+   },
+   "precision_by_section": {
+    "same_section": "18/23",
+    "cross_section": "16/34"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 7,
+    "true_links_lost": 0,
+    "false_links_introduced": 11,
+    "false_links_removed": 0,
+    "labelled_links_gained": [
+     [
+      "B1",
+      "Recovery objectives must be approved by the accountable business owner"
+     ],
+     [
+      "I4",
+      "Triage, containment, eradication and recovery records"
+     ],
+     [
+      "K4",
+      "Information Security must review key inventory, rotation status, access events"
+     ],
+     [
+      "S1",
+      "Review exceptions must be assigned an owner and remediation date"
+     ]
+    ],
+    "labelled_links_lost": []
+   }
+  },
+  "default_f05/dev": {
+   "precision_lower": 0.71,
+   "precision_judged_only": 0.724,
+   "recall": 0.49,
+   "f1": 0.58,
+   "predicted": 107,
+   "correct": 76,
+   "wrong_judged": 29,
+   "unjudged": 2,
+   "labelled_found": 47,
+   "labelled": 96,
+   "role_correct": 38,
+   "recall_by_role": {
+    "approval": "4/8",
+    "closure": "1/3",
+    "condition": "5/11",
+    "constraint": "7/19",
+    "deadline": "1/1",
+    "escalation": "4/6",
+    "evidence": "10/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "6/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "7/10",
+    "condition": "7/11",
+    "constraint": "9/13",
+    "escalation": "4/5",
+    "evidence": "18/20",
+    "exception": "12/20",
+    "reference": "7/7",
+    "related": "12/21"
+   },
+   "recall_by_section": {
+    "same_section": "16/26",
+    "cross_section": "31/70"
+   },
+   "precision_by_section": {
+    "same_section": "33/46",
+    "cross_section": "43/61"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 14,
+    "true_links_lost": 4,
+    "false_links_introduced": 14,
+    "false_links_removed": 1,
+    "labelled_links_gained": [
+     [
+      "C4",
+      "no later than one business day after implementation"
+     ],
+     [
+      "C4",
+      "the on-call Incident Manager may authorise an emergency change verbally"
+     ],
+     [
+      "C5",
+      "approved exceptions and evidence of their review or expiry"
+     ],
+     [
+      "C6",
+      "the record must identify the business justification, affected configuration items"
+     ],
+     [
+      "D1",
+      "must not independently approve the disposal of records"
+     ],
+     [
+      "D5",
+      "Any failure to perform the required archival assessment, integrity verification"
+     ],
+     [
+      "L1",
+      "Critical log-source gaps must be escalated to the accountable system owner"
+     ],
+     [
+      "L2",
+      "Logs must be protected against unauthorized modification and deletion"
+     ],
+     [
+      "T2",
+      "Exceptions for Critical or High findings require approval from the Head of Information Security"
+     ]
+    ],
+    "labelled_links_lost": []
+   }
+  },
+  "recall_f1/heldout": {
+   "precision_lower": 0.506,
+   "precision_judged_only": 0.525,
+   "recall": 0.51,
+   "f1": 0.508,
+   "predicted": 83,
+   "correct": 42,
+   "wrong_judged": 38,
+   "unjudged": 3,
+   "labelled_found": 25,
+   "labelled": 49,
+   "role_correct": 20,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "2/4",
+    "escalation": "1/4",
+    "evidence": "13/17",
+    "exception": "3/5",
+    "related": "3/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "condition": "5/7",
+    "constraint": "2/5",
+    "escalation": "1/1",
+    "evidence": "17/30",
+    "exception": "5/9",
+    "related": "11/30"
+   },
+   "recall_by_section": {
+    "same_section": "9/18",
+    "cross_section": "16/31"
+   },
+   "precision_by_section": {
+    "same_section": "21/27",
+    "cross_section": "21/56"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 1,
+    "true_links_lost": 9,
+    "false_links_introduced": 8,
+    "false_links_removed": 14,
+    "labelled_links_gained": [],
+    "labelled_links_lost": [
+     [
+      "I1",
+      "Evidence access must be restricted to authorized investigators"
+     ],
+     [
+      "I3",
+      "document the rationale for classification and all material changes to severity"
+     ],
+     [
+      "K2",
+      "Information Security must review key inventory, rotation status"
+     ],
+     [
+      "K2",
+      "generation and rotation records"
+     ]
+    ]
+   }
+  },
+  "recall_f1/dev": {
+   "precision_lower": 0.653,
+   "precision_judged_only": 0.706,
+   "recall": 0.573,
+   "f1": 0.61,
+   "predicted": 147,
+   "correct": 96,
+   "wrong_judged": 40,
+   "unjudged": 11,
+   "labelled_found": 55,
+   "labelled": 96,
+   "role_correct": 45,
+   "recall_by_role": {
+    "approval": "4/8",
+    "closure": "1/3",
+    "condition": "6/11",
+    "constraint": "8/19",
+    "deadline": "1/1",
+    "escalation": "4/6",
+    "evidence": "13/21",
+    "exception": "7/13",
+    "reference": "3/3",
+    "related": "8/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "8/11",
+    "closure": "0/2",
+    "condition": "10/17",
+    "constraint": "10/14",
+    "deadline": "0/2",
+    "escalation": "4/6",
+    "evidence": "22/28",
+    "exception": "17/30",
+    "reference": "7/7",
+    "related": "18/30"
+   },
+   "recall_by_section": {
+    "same_section": "18/26",
+    "cross_section": "37/70"
+   },
+   "precision_by_section": {
+    "same_section": "39/56",
+    "cross_section": "57/91"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 9,
+    "true_links_lost": 4,
+    "false_links_introduced": 17,
+    "false_links_removed": 10,
+    "labelled_links_gained": [
+     [
+      "C4",
+      "no later than one business day after implementation"
+     ],
+     [
+      "C6",
+      "the record must identify the business justification, affected configuration items"
+     ],
+     [
+      "D1",
+      "must not independently approve the disposal of records"
+     ],
+     [
+      "T1",
+      "No exception may exceed 90 calendar days"
+     ],
+     [
+      "T2",
+      "Exceptions for Critical or High findings require approval from the Head of Information Security"
+     ],
+     [
+      "V2",
+      "An exception without an authorized approver or expiry date is incomplete"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "D4",
+      "emergency archival does not remove the requirement for data integrity verification"
+     ],
+     [
+      "L3",
+      "access reviews, alert tickets"
+     ],
+     [
+      "T6",
+      "Remediation tickets, change approvals and deployment records"
+     ]
+    ]
+   }
+  }
+ },
+ "combined": {
+  "settings": {
+   "default_f05": {
+    "threshold": 0.6,
+    "competition": 0.7,
+    "max_links": 6
+   },
+   "recall_f1": {
+    "threshold": 0.6,
+    "competition": 0.7,
+    "max_links": 8
+   }
+  },
+  "default_f05/heldout": {
+   "precision_lower": 0.53,
+   "precision_judged_only": 0.579,
+   "recall": 0.551,
+   "f1": 0.54,
+   "predicted": 83,
+   "correct": 44,
+   "wrong_judged": 32,
+   "unjudged": 7,
+   "labelled_found": 27,
+   "labelled": 49,
+   "role_correct": 22,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "2/4",
+    "escalation": "2/4",
+    "evidence": "14/17",
+    "exception": "3/5",
+    "related": "3/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "condition": "5/7",
+    "constraint": "2/6",
+    "evidence": "18/28",
+    "exception": "5/10",
+    "related": "13/31"
+   },
+   "recall_by_section": {
+    "same_section": "8/18",
+    "cross_section": "19/31"
+   },
+   "precision_by_section": {
+    "same_section": "20/29",
+    "cross_section": "24/54"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 18,
+    "true_links_lost": 1,
+    "false_links_introduced": 29,
+    "false_links_removed": 2,
+    "labelled_links_gained": [
+     [
+      "B1",
+      "Recovery objectives must be approved by the accountable business owner"
+     ],
+     [
+      "B2",
+      "Exercise plans, attendance, results and action logs"
+     ],
+     [
+      "B3",
+      "Technology owners must maintain disaster recovery procedures for critical systems"
+     ],
+     [
+      "B5",
+      "Business Continuity Management must report overdue plans"
+     ],
+     [
+      "B5",
+      "Plans must be accessible during a disruption"
+     ],
+     [
+      "I4",
+      "Triage, containment, eradication and recovery records"
+     ],
+     [
+      "K2",
+      "generation and rotation records"
+     ],
+     [
+      "K4",
+      "Information Security must review key inventory, rotation status, access events"
+     ],
+     [
+      "K6",
+      "revocation records and exception approvals"
+     ],
+     [
+      "S1",
+      "Review exceptions must be assigned an owner and remediation date"
+     ]
+    ],
+    "labelled_links_lost": []
+   }
+  },
+  "default_f05/dev": {
+   "precision_lower": 0.688,
+   "precision_judged_only": 0.723,
+   "recall": 0.531,
+   "f1": 0.6,
+   "predicted": 125,
+   "correct": 86,
+   "wrong_judged": 33,
+   "unjudged": 6,
+   "labelled_found": 51,
+   "labelled": 96,
+   "role_correct": 41,
+   "recall_by_role": {
+    "approval": "3/8",
+    "closure": "1/3",
+    "condition": "5/11",
+    "constraint": "9/19",
+    "deadline": "0/1",
+    "escalation": "3/6",
+    "evidence": "15/21",
+    "exception": "5/13",
+    "reference": "3/3",
+    "related": "7/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "6/8",
+    "closure": "0/3",
+    "condition": "10/13",
+    "constraint": "8/10",
+    "escalation": "3/5",
+    "evidence": "22/27",
+    "exception": "13/21",
+    "reference": "7/7",
+    "related": "17/31"
+   },
+   "recall_by_section": {
+    "same_section": "17/26",
+    "cross_section": "34/70"
+   },
+   "precision_by_section": {
+    "same_section": "38/52",
+    "cross_section": "48/73"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 28,
+    "true_links_lost": 8,
+    "false_links_introduced": 26,
+    "false_links_removed": 5,
+    "labelled_links_gained": [
+     [
+      "C3",
+      "deployment records, timestamps and outcome"
+     ],
+     [
+      "C3",
+      "post-implementation review and linked incident references"
+     ],
+     [
+      "C4",
+      "the on-call Incident Manager may authorise an emergency change verbally"
+     ],
+     [
+      "C5",
+      "approved exceptions and evidence of their review or expiry"
+     ],
+     [
+      "C6",
+      "Evidence must be attributable to the change record"
+     ],
+     [
+      "C6",
+      "the original request and business justification"
+     ],
+     [
+      "D1",
+      "Final disposal approval must be obtained from an authorized Data Governance approver"
+     ],
+     [
+      "D1",
+      "emergency archival does not remove the requirement"
+     ],
+     [
+      "D1",
+      "must not independently approve the disposal of records"
+     ],
+     [
+      "D2",
+      "the longest applicable retention period must be followed"
+     ],
+     [
+      "D4",
+      "integrity of the archived package must be verified by recalculating the hash"
+     ],
+     [
+      "D5",
+      "must not be approved for final archival completion"
+     ],
+     [
+      "D6",
+      "must prepare an archival eligibility report"
+     ],
+     [
+      "L1",
+      "Critical log-source gaps must be escalated to the accountable system owner"
+     ],
+     [
+      "L2",
+      "detection-rule reviews and retention settings"
+     ],
+     [
+      "T6",
+      "Remediation tickets, change approvals and deployment records"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "C6",
+      "The Change Manager must return incomplete requests to the requester"
+     ],
+     [
+      "D1",
+      "Records subject to a legal hold must not be deleted"
+     ],
+     [
+      "T1",
+      "Exceptions for Critical or High findings require approval from the Head of Information Security"
+     ]
+    ]
+   }
+  },
+  "recall_f1/heldout": {
+   "precision_lower": 0.549,
+   "precision_judged_only": 0.595,
+   "recall": 0.592,
+   "f1": 0.57,
+   "predicted": 91,
+   "correct": 50,
+   "wrong_judged": 34,
+   "unjudged": 7,
+   "labelled_found": 29,
+   "labelled": 49,
+   "role_correct": 23,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "2/4",
+    "escalation": "2/4",
+    "evidence": "15/17",
+    "exception": "3/5",
+    "related": "4/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "condition": "5/7",
+    "constraint": "2/6",
+    "escalation": "1/2",
+    "evidence": "20/30",
+    "exception": "5/10",
+    "related": "16/35"
+   },
+   "recall_by_section": {
+    "same_section": "9/18",
+    "cross_section": "20/31"
+   },
+   "precision_by_section": {
+    "same_section": "23/33",
+    "cross_section": "27/58"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 7,
+    "true_links_lost": 7,
+    "false_links_introduced": 16,
+    "false_links_removed": 22,
+    "labelled_links_gained": [
+     [
+      "B2",
+      "Exercise plans, attendance, results and action logs"
+     ],
+     [
+      "B3",
+      "Technology owners must maintain disaster recovery procedures for critical systems"
+     ],
+     [
+      "B5",
+      "Business Continuity Management must report overdue plans"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "I1",
+      "Evidence access must be restricted to authorized investigators"
+     ],
+     [
+      "I3",
+      "document the rationale for classification and all material changes to severity"
+     ],
+     [
+      "K2",
+      "Information Security must review key inventory, rotation status"
+     ]
+    ]
+   }
+  },
+  "recall_f1/dev": {
+   "precision_lower": 0.667,
+   "precision_judged_only": 0.713,
+   "recall": 0.635,
+   "f1": 0.651,
+   "predicted": 153,
+   "correct": 102,
+   "wrong_judged": 41,
+   "unjudged": 10,
+   "labelled_found": 61,
+   "labelled": 96,
+   "role_correct": 49,
+   "recall_by_role": {
+    "approval": "4/8",
+    "closure": "1/3",
+    "condition": "6/11",
+    "constraint": "11/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "17/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "9/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "8/11",
+    "closure": "1/4",
+    "condition": "11/16",
+    "constraint": "8/13",
+    "escalation": "4/6",
+    "evidence": "25/31",
+    "exception": "16/27",
+    "reference": "7/7",
+    "related": "22/38"
+   },
+   "recall_by_section": {
+    "same_section": "18/26",
+    "cross_section": "43/70"
+   },
+   "precision_by_section": {
+    "same_section": "40/58",
+    "cross_section": "62/95"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 21,
+    "true_links_lost": 10,
+    "false_links_introduced": 20,
+    "false_links_removed": 13,
+    "labelled_links_gained": [
+     [
+      "C1",
+      "the approval decision and approver identity"
+     ],
+     [
+      "C3",
+      "deployment records, timestamps and outcome"
+     ],
+     [
+      "C3",
+      "post-implementation review and linked incident references"
+     ],
+     [
+      "C4",
+      "An emergency change is permitted only to restore a critical service"
+     ],
+     [
+      "C6",
+      "Evidence must be attributable to the change record"
+     ],
+     [
+      "C6",
+      "the record must identify the business justification, affected configuration items"
+     ],
+     [
+      "D1",
+      "Approved archival and disposal proposals"
+     ],
+     [
+      "D1",
+      "Final disposal approval must be obtained from an authorized Data Governance approver"
+     ],
+     [
+      "D1",
+      "emergency archival does not remove the requirement"
+     ],
+     [
+      "D1",
+      "must not independently approve the disposal of records"
+     ],
+     [
+      "D4",
+      "integrity of the archived package must be verified by recalculating the hash"
+     ],
+     [
+      "D5",
+      "must not be approved for final archival completion"
+     ],
+     [
+      "T1",
+      "No exception may exceed 90 calendar days"
+     ],
+     [
+      "V2",
+      "An exception without an authorized approver or expiry date is incomplete"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "C6",
+      "The Change Manager must return incomplete requests to the requester"
+     ],
+     [
+      "D1",
+      "Records subject to a legal hold must not be deleted"
+     ],
+     [
+      "L2",
+      "Logs must be protected against unauthorized modification and deletion"
+     ],
+     [
+      "L3",
+      "access reviews, alert tickets"
+     ],
+     [
+      "T5",
+      "Vulnerability scan reports and scan coverage records"
+     ]
+    ]
+   }
+  }
+ },
+ "final": {
+  "settings": {
+   "default_f05": {
+    "threshold": 0.5,
+    "competition": 0.85,
+    "max_links": 6
+   },
+   "recall_f1": {
+    "threshold": 0.6,
+    "competition": 0.0,
+    "max_links": 8
+   }
+  },
+  "default_f05/heldout": {
+   "precision_lower": 0.625,
+   "precision_judged_only": 0.648,
+   "recall": 0.469,
+   "f1": 0.536,
+   "predicted": 56,
+   "correct": 35,
+   "wrong_judged": 19,
+   "unjudged": 2,
+   "labelled_found": 23,
+   "labelled": 49,
+   "role_correct": 18,
+   "recall_by_role": {
+    "approval": "0/5",
+    "condition": "2/2",
+    "constraint": "2/4",
+    "escalation": "2/4",
+    "evidence": "11/17",
+    "exception": "3/5",
+    "related": "3/12"
+   },
+   "precision_by_predicted_role": {
+    "condition": "5/6",
+    "constraint": "2/5",
+    "escalation": "1/1",
+    "evidence": "13/16",
+    "exception": "4/6",
+    "related": "10/22"
+   },
+   "recall_by_section": {
+    "same_section": "8/18",
+    "cross_section": "15/31"
+   },
+   "precision_by_section": {
+    "same_section": "17/24",
+    "cross_section": "18/32"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 10,
+    "true_links_lost": 2,
+    "false_links_introduced": 14,
+    "false_links_removed": 5,
+    "labelled_links_gained": [
+     [
+      "B2",
+      "Exercise plans, attendance, results and action logs"
+     ],
+     [
+      "B3",
+      "Technology owners must maintain disaster recovery procedures for critical systems"
+     ],
+     [
+      "B5",
+      "Business Continuity Management must report overdue plans"
+     ],
+     [
+      "B5",
+      "Plans must be accessible during a disruption"
+     ],
+     [
+      "S1",
+      "Review exceptions must be assigned an owner and remediation date"
+     ],
+     [
+      "S3",
+      "Human Resources or the relevant sponsor must notify the access administration function"
+     ]
+    ],
+    "labelled_links_lost": []
+   }
+  },
+  "default_f05/dev": {
+   "precision_lower": 0.769,
+   "precision_judged_only": 0.79,
+   "recall": 0.542,
+   "f1": 0.635,
+   "predicted": 108,
+   "correct": 83,
+   "wrong_judged": 22,
+   "unjudged": 3,
+   "labelled_found": 52,
+   "labelled": 96,
+   "role_correct": 42,
+   "recall_by_role": {
+    "approval": "3/8",
+    "closure": "1/3",
+    "condition": "5/11",
+    "constraint": "9/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "15/21",
+    "exception": "5/13",
+    "reference": "3/3",
+    "related": "7/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "6/7",
+    "closure": "0/2",
+    "condition": "9/12",
+    "constraint": "8/9",
+    "escalation": "4/5",
+    "evidence": "22/26",
+    "exception": "12/17",
+    "reference": "7/7",
+    "related": "15/23"
+   },
+   "recall_by_section": {
+    "same_section": "17/26",
+    "cross_section": "35/70"
+   },
+   "precision_by_section": {
+    "same_section": "36/45",
+    "cross_section": "47/63"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 26,
+    "true_links_lost": 9,
+    "false_links_introduced": 12,
+    "false_links_removed": 5,
+    "labelled_links_gained": [
+     [
+      "C3",
+      "deployment records, timestamps and outcome"
+     ],
+     [
+      "C3",
+      "post-implementation review and linked incident references"
+     ],
+     [
+      "C4",
+      "the on-call Incident Manager may authorise an emergency change verbally"
+     ],
+     [
+      "C5",
+      "approved exceptions and evidence of their review or expiry"
+     ],
+     [
+      "C6",
+      "Evidence must be attributable to the change record"
+     ],
+     [
+      "C6",
+      "the original request and business justification"
+     ],
+     [
+      "D1",
+      "Approved archival and disposal proposals"
+     ],
+     [
+      "D1",
+      "Final disposal approval must be obtained from an authorized Data Governance approver"
+     ],
+     [
+      "D1",
+      "emergency archival does not remove the requirement"
+     ],
+     [
+      "D1",
+      "must not independently approve the disposal of records"
+     ],
+     [
+      "D2",
+      "the longest applicable retention period must be followed"
+     ],
+     [
+      "D4",
+      "integrity of the archived package must be verified by recalculating the hash"
+     ],
+     [
+      "D5",
+      "Any failure to perform the required archival assessment, integrity verification"
+     ],
+     [
+      "D5",
+      "must not be approved for final archival completion"
+     ],
+     [
+      "D6",
+      "must prepare an archival eligibility report"
+     ],
+     [
+      "L1",
+      "Critical log-source gaps must be escalated to the accountable system owner"
+     ],
+     [
+      "L2",
+      "detection-rule reviews and retention settings"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "C6",
+      "The Change Manager must return incomplete requests to the requester"
+     ],
+     [
+      "D1",
+      "Records subject to a legal hold must not be deleted"
+     ],
+     [
+      "T1",
+      "Exceptions for Critical or High findings require approval from the Head of Information Security"
+     ]
+    ]
+   }
+  },
+  "recall_f1/heldout": {
+   "precision_lower": 0.52,
+   "precision_judged_only": 0.57,
+   "recall": 0.673,
+   "f1": 0.587,
+   "predicted": 102,
+   "correct": 53,
+   "wrong_judged": 40,
+   "unjudged": 9,
+   "labelled_found": 33,
+   "labelled": 49,
+   "role_correct": 26,
+   "recall_by_role": {
+    "approval": "1/5",
+    "condition": "2/2",
+    "constraint": "2/4",
+    "escalation": "2/4",
+    "evidence": "16/17",
+    "exception": "3/5",
+    "related": "7/12"
+   },
+   "precision_by_predicted_role": {
+    "approval": "1/1",
+    "condition": "5/7",
+    "constraint": "2/6",
+    "escalation": "1/2",
+    "evidence": "21/36",
+    "exception": "6/11",
+    "related": "17/39"
+   },
+   "recall_by_section": {
+    "same_section": "11/18",
+    "cross_section": "22/31"
+   },
+   "precision_by_section": {
+    "same_section": "25/35",
+    "cross_section": "28/67"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 8,
+    "true_links_lost": 5,
+    "false_links_introduced": 19,
+    "false_links_removed": 17,
+    "labelled_links_gained": [
+     [
+      "B2",
+      "Exercise plans, attendance, results and action logs"
+     ],
+     [
+      "B3",
+      "Technology owners must maintain disaster recovery procedures for critical systems"
+     ],
+     [
+      "B4",
+      "maintain a decision log"
+     ],
+     [
+      "B5",
+      "Business Continuity Management must report overdue plans"
+     ],
+     [
+      "I1",
+      "Evidence inventory and chain-of-custody records"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "I1",
+      "Evidence access must be restricted to authorized investigators"
+     ]
+    ]
+   }
+  },
+  "recall_f1/dev": {
+   "precision_lower": 0.66,
+   "precision_judged_only": 0.714,
+   "recall": 0.667,
+   "f1": 0.664,
+   "predicted": 159,
+   "correct": 105,
+   "wrong_judged": 42,
+   "unjudged": 12,
+   "labelled_found": 64,
+   "labelled": 96,
+   "role_correct": 50,
+   "recall_by_role": {
+    "approval": "4/8",
+    "closure": "1/3",
+    "condition": "7/11",
+    "constraint": "13/19",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "17/21",
+    "exception": "6/13",
+    "reference": "3/3",
+    "related": "9/11"
+   },
+   "precision_by_predicted_role": {
+    "approval": "7/10",
+    "closure": "1/4",
+    "condition": "11/16",
+    "constraint": "9/14",
+    "deadline": "0/1",
+    "escalation": "4/6",
+    "evidence": "26/34",
+    "exception": "16/28",
+    "reference": "7/7",
+    "related": "24/39"
+   },
+   "recall_by_section": {
+    "same_section": "21/26",
+    "cross_section": "43/70"
+   },
+   "precision_by_section": {
+    "same_section": "43/61",
+    "cross_section": "62/98"
+   },
+   "vs_baseline": {
+    "true_links_recovered": 22,
+    "true_links_lost": 8,
+    "false_links_introduced": 23,
+    "false_links_removed": 13,
+    "labelled_links_gained": [
+     [
+      "C1",
+      "the approval decision and approver identity"
+     ],
+     [
+      "C3",
+      "deployment records, timestamps and outcome"
+     ],
+     [
+      "C3",
+      "post-implementation review and linked incident references"
+     ],
+     [
+      "C4",
+      "An emergency change is permitted only to restore a critical service"
+     ],
+     [
+      "C6",
+      "Evidence must be attributable to the change record"
+     ],
+     [
+      "C6",
+      "the record must identify the business justification, affected configuration items"
+     ],
+     [
+      "D1",
+      "Approved archival and disposal proposals"
+     ],
+     [
+      "D1",
+      "Final disposal approval must be obtained from an authorized Data Governance approver"
+     ],
+     [
+      "D1",
+      "emergency archival does not remove the requirement"
+     ],
+     [
+      "D1",
+      "must not independently approve the disposal of records"
+     ],
+     [
+      "D4",
+      "integrity of the archived package must be verified by recalculating the hash"
+     ],
+     [
+      "D5",
+      "must not be approved for final archival completion"
+     ],
+     [
+      "T1",
+      "No exception may exceed 90 calendar days"
+     ],
+     [
+      "T6",
+      "Emergency containment does not remove the requirement to record the change"
+     ],
+     [
+      "V2",
+      "An exception without an authorized approver or expiry date is incomplete"
+     ]
+    ],
+    "labelled_links_lost": [
+     [
+      "D1",
+      "Records subject to a legal hold must not be deleted"
+     ],
+     [
+      "L3",
+      "access reviews, alert tickets"
+     ],
+     [
+      "T5",
+      "Vulnerability scan reports and scan coverage records"
+     ]
+    ]
+   }
+  }
+ }
+}

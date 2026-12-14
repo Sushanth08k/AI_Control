@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from pathlib import Path
+
+import pytest
 
 from bench.annotation.export_sheets import compute_cohens_kappa, export_annotation_sheet
 from bench.generator import DEV_TEMPLATES, TEST_TEMPLATES, generate_benchmark_dataset
@@ -46,6 +49,11 @@ def test_annotation_export_and_kappa(tmp_path: Path):
     assert 0.0 < kappa < 1.0
 
 
+@pytest.mark.skipif(
+    os.getenv("RUN_LIVE_BENCHMARK") != "1",
+    reason=("Full M0-M7 benchmark makes hundreds of live Gemini API calls (about 30 minutes). "
+            "Set RUN_LIVE_BENCHMARK=1 to run it."),
+)
 def test_run_benchmark_outputs_and_m4_advantage(tmp_path: Path):
     summary = run_benchmark(split="test", seed=42, cases_per_fault=3, output_dir=tmp_path)
 

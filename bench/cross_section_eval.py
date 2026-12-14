@@ -26,6 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 GOLD = ROOT / "datasets" / "dev" / "cross_section" / "gold.json"
 CACHE = ROOT / "results" / "cross_section" / "cache"
 OBLIGATIONS = ROOT / "datasets" / "dev" / "cross_section" / "obligations.json"
+JUDGMENTS = ROOT / "datasets" / "dev" / "cross_section" / "link_judgments.json"
+ROLE_EQUIV = {"constraint": {"constraint", "exception", "condition"}, "exception": {"exception", "constraint"},
+              "condition": {"condition", "deadline", "constraint"}, "deadline": {"deadline", "condition"}}
 BINDING = {"must", "must_not", "should"}
 
 
@@ -118,6 +121,10 @@ def find_anchor(reqs: List[dict], anchor: str) -> Optional[dict]:
 def score(gold: dict, results: Dict[str, dict], use_graph: bool) -> dict:
     per_split = defaultdict(lambda: defaultdict(float))
     rows = []
+    judged = {}
+    if JUDGMENTS.exists():
+        for k, v in json.loads(JUDGMENTS.read_text(encoding="utf-8"))["judgments"].items():
+            judged[k] = [(norm(j["prefix"]), j["correct"]) for j in v]
     for item in gold["items"]:
         doc = item["doc"]
         split = gold["documents"][doc]["split"]
@@ -168,7 +175,25 @@ def score(gold: dict, results: Dict[str, dict], use_graph: bool) -> dict:
         links = [k for k in anchor.get("cross_section_context") or [] if k.get("role") != "actor"]
         if links:
             gold_phr = [norm(l["phrase"]) for l in item["links"]]
-            good = sum(1 for k in links if any(g in norm(k.get("text")) or norm(k.get("text")) in g for g in gold_phr))
+            gold_role = {norm(l["phrase"]): l["role"] for l in item["links"]}
+            good = 0
+            for k in links:
+                kt = norm(k.get("text"))
+                hit = next((g for g in gold_phr if g in kt or kt in g), None)
+                if hit:
+                    good += 1
+                    S["judged_links"] += 1
+                    S["judged_good"] += 1
+                    S["role_checked"] += 1
+                    gr = gold_role[hit]
+                    S["role_ok"] += k.get("role") in ROLE_EQUIV.get(gr, {gr})
+                    continue
+                verdict = next((c for pre, c in judged.get(item["id"], []) if kt.startswith(pre)), None)
+                if verdict is None:
+                    S["unjudged_links"] += 1
+                else:
+                    S["judged_links"] += 1
+                    S["judged_good"] += verdict
             S["pred_links"] += len(links)
             S["pred_links_good"] += good
             row["pred_links"] = len(links)
@@ -191,38 +216,24 @@ def score(gold: dict, results: Dict[str, dict], use_graph: bool) -> dict:
             "actor_correct": f'{int(S["actor_correct"])}/{int(S["actor_items"])}',
             "link_precision_lower_bound": ratio(S["pred_links_good"], S["pred_links"]),
             "pred_links_good": f'{int(S["pred_links_good"])}/{int(S["pred_links"])}',
+            "link_precision_judged": ratio(S["judged_good"], S["judged_links"]),
+            "judged_good": f'{int(S["judged_good"])}/{int(S["judged_links"])} ({int(S["unjudged_links"])} unjudged)',
+            "role_accuracy": ratio(S["role_ok"], S["role_checked"]),
+            "role_ok": f'{int(S["role_ok"])}/{int(S["role_checked"])}',
         }
     return {"summary": summary, "items": rows}
 
 
-def _load_env() -> None:
-    import os
-    env = ROOT / ".env"
-    if env.exists():
-        for line in env.read_text(encoding="utf-8").splitlines():
-            if "=" in line and not line.lstrip().startswith("#"):
-                k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip().strip('"'))
-
-
-def apply_assembly(results: Dict[str, dict], llm_mode: Optional[str] = None) -> Dict[str, dict]:
+def apply_assembly(results: Dict[str, dict], association: str = "learned") -> Dict[str, dict]:
     from src.cross_section import CrossSectionAssembler
     from src.models import ExtractionResult
-    linker = None
-    if llm_mode:
-        _load_env()
-        from src.llm_linking import LLMLinker
-        linker = LLMLinker()
-    asm = CrossSectionAssembler(llm_linker=linker, llm_mode=llm_mode or "union")
+    asm = CrossSectionAssembler(association=association)
     out = {}
     for doc, data in results.items():
         res = ExtractionResult.model_validate(data)
         asm.assemble(res)
         out[doc] = json.loads(res.model_dump_json())
-    if linker is not None:
-        stats = linker.client.stats
-        print(f"LLM: {stats.actual_api_calls} calls, {stats.cache_hits} cached, "
-              f"{stats.input_tokens} in / {stats.output_tokens} out tokens, errors: {linker.errors}", file=sys.stderr)
+    print(f"association: {asm.association}, similarity: {asm.similarity_kind}", file=sys.stderr)
     return out
 
 
@@ -230,7 +241,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--graph", action="store_true", help="credit phrases found one dependency edge away")
     ap.add_argument("--assemble", action="store_true", help="apply the cross-section assembly pass")
-    ap.add_argument("--llm", choices=["union", "hybrid", "replace"], help="add the opt-in language-model linking step")
+    ap.add_argument("--association", choices=["learned", "lexical"], default="learned",
+                    help="learned = relation-aware scorer (default); lexical = earlier shared-term rules")
     ap.add_argument("--refresh", action="store_true", help="re-run extraction instead of using the cache")
     ap.add_argument("-q", "--quiet", action="store_true")
     ap.add_argument("-o", "--output", help="write the full JSON report here")
@@ -239,7 +251,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     gold = json.loads(GOLD.read_text(encoding="utf-8"))
     results = {doc: load_result(doc, meta["path"], args.refresh) for doc, meta in gold["documents"].items()}
     if args.assemble:
-        results = apply_assembly(results, args.llm)
+        results = apply_assembly(results, args.association)
     report = score(gold, results, args.graph)
     report["obligations"] = score_obligations(gold, results)
     print(json.dumps(report["summary"], indent=2))

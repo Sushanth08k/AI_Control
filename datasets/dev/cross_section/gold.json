@@ -1,169 +1,1192 @@
 {
-  "description": "Hand-labelled cross-section requirement benchmark. Each item names one anchor obligation and the fragments from elsewhere in the same policy that a complete reconstruction must carry (actor, exceptions, approvals, constraints, closure tests, evidence). Phrases are literal, case-insensitive substrings of the policy text. Labels were written by Claude before the cross-section assembly pass was implemented and are provisional until a human reviewer checks them. 'dev' documents were also used to tune rules; 'heldout' documents were labelled up front and not used for tuning.",
-  "label_version": "0.1-provisional",
-  "documents": {
-    "POL-DATA-017": {"path": "control_documents/POL-DATA-017_Data_Archival_and_Retention_Control_Policy.pdf", "split": "dev"},
-    "POL-TECH-024": {"path": "control_documents/POL-TECH-024_Vulnerability_and_Patch_Management_Control_Policy.pdf", "split": "dev"},
-    "VM-01": {"path": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-01_vulnerability_management_policy.pdf", "split": "dev"},
-    "POL-IR-042": {"path": "control_documents/POL-IR-042_Security_Incident_Management_Control_Policy.pdf", "split": "heldout"},
-    "POL-SEC-021": {"path": "control_documents/POL-SEC-021_User_Access_Management_Control_Policy.pdf", "split": "heldout"}
+ "description": "Hand-labelled cross-section requirement benchmark. Each item names one anchor obligation and the fragments from elsewhere in the same policy that a complete reconstruction must carry (actor, exceptions, approvals, constraints, closure tests, evidence). Phrases are literal, case-insensitive substrings of the policy text. Labels were written by Claude before the cross-section assembly pass was implemented and are provisional until a human reviewer checks them. 'dev' documents were also used to tune rules; 'heldout' documents were labelled up front and not used for tuning.",
+ "label_version": "0.2-provisional",
+ "documents": {
+  "POL-DATA-017": {
+   "path": "control_documents/POL-DATA-017_Data_Archival_and_Retention_Control_Policy.pdf",
+   "split": "dev"
   },
-  "items": [
-    {"id": "D1", "doc": "POL-DATA-017", "anchor": "No record may be permanently deleted before the required approvals", "actor": null,
-     "links": [
-       {"role": "exception", "section": "8", "phrase": "Records subject to a legal hold must not be deleted"},
-       {"role": "exception", "section": "4", "phrase": "must be excluded from routine disposal consideration"},
-       {"role": "approval", "section": "9", "phrase": "Final disposal approval must be obtained from an authorized Data Governance approver"},
-       {"role": "constraint", "section": "7", "phrase": "must not independently approve the disposal of records"},
-       {"role": "constraint", "section": "8", "phrase": "emergency archival does not remove the requirement"},
-       {"role": "condition", "section": "3", "phrase": "The applicable disposal conditions described in this policy must also be satisfied"},
-       {"role": "evidence", "section": "10", "phrase": "Approved archival and disposal proposals"}
-     ]},
-    {"id": "D2", "doc": "POL-DATA-017", "anchor": "Customer transaction records for at least 5 years", "actor": ["system owner", "application owner"],
-     "links": [
-       {"role": "exception", "section": "3", "phrase": "unless a longer period is required by applicable regulation"},
-       {"role": "condition", "section": "3", "phrase": "the longest applicable retention period must be followed"},
-       {"role": "exception", "section": "8", "phrase": "overrides the normal archival disposal schedule"}
-     ]},
-    {"id": "D3", "doc": "POL-DATA-017", "anchor": "Account activity records for at least 5 years", "actor": ["system owner", "application owner"],
-     "links": [
-       {"role": "condition", "section": "4", "phrase": "five-year retention requirement must be calculated from the account closure date"},
-       {"role": "condition", "section": "8", "phrase": "Where an account is reopened after closure"},
-       {"role": "exception", "section": "8", "phrase": "overrides the normal archival disposal schedule"}
-     ]},
-    {"id": "D4", "doc": "POL-DATA-017", "anchor": "A cryptographic hash, such as SHA-256, must be generated", "actor": ["database administration"],
-     "links": [
-       {"role": "related", "section": "6", "phrase": "integrity of the archived package must be verified by recalculating the hash"},
-       {"role": "constraint", "section": "8", "phrase": "emergency archival does not remove the requirement for data integrity verification"},
-       {"role": "evidence", "section": "10", "phrase": "Data integrity verification results"}
-     ]},
-    {"id": "D5", "doc": "POL-DATA-017", "anchor": "integrity of the archived package must be verified by recalculating", "actor": ["database administration"],
-     "links": [
-       {"role": "condition", "section": "6", "phrase": "If the calculated hash does not match the original hash"},
-       {"role": "constraint", "section": "6", "phrase": "must not be approved for final archival completion"},
-       {"role": "constraint", "section": "8", "phrase": "emergency archival does not remove the requirement for data integrity verification"},
-       {"role": "evidence", "section": "10", "phrase": "Data integrity verification results"},
-       {"role": "escalation", "section": "10", "phrase": "Any failure to perform the required archival assessment, integrity verification"}
-     ]},
-    {"id": "D6", "doc": "POL-DATA-017", "anchor": "archival eligibility assessment must be performed at least once every calendar quarter", "actor": ["database administration", "application owner"],
-     "links": [
-       {"role": "related", "section": "5", "phrase": "must prepare an archival eligibility report"},
-       {"role": "evidence", "section": "10", "phrase": "Quarterly archival eligibility reports"},
-       {"role": "escalation", "section": "10", "phrase": "Any failure to perform the required archival assessment"}
-     ]},
-    {"id": "D7", "doc": "POL-DATA-017", "anchor": "All access to archived records must be logged", "actor": null,
-     "links": [
-       {"role": "evidence", "section": "10", "phrase": "Archival access logs"}
-     ]},
-
-    {"id": "T1", "doc": "POL-TECH-024", "anchor": "Critical findings must be remediated within 7 calendar days", "actor": ["technology asset owner", "asset owner"],
-     "links": [
-       {"role": "exception", "section": "4", "phrase": "request a time-bound exception under Section 7"},
-       {"role": "exception", "section": "7", "phrase": "An exception request must be raised by the Technology Asset Owner before the remediation target expires"},
-       {"role": "approval", "section": "7", "phrase": "Exceptions for Critical or High findings require approval from the Head of Information Security"},
-       {"role": "constraint", "section": "7", "phrase": "No exception may exceed 90 calendar days"},
-       {"role": "constraint", "section": "7", "phrase": "does not change the original severity or reset the remediation clock"},
-       {"role": "closure", "section": "6", "phrase": "may be closed only after a verification scan"},
-       {"role": "escalation", "section": "8", "phrase": "Critical findings that remain open beyond their target must be reported"}
-     ]},
-    {"id": "T2", "doc": "POL-TECH-024", "anchor": "High findings must be remediated within 30 calendar days", "actor": ["technology asset owner", "asset owner"],
-     "links": [
-       {"role": "exception", "section": "7", "phrase": "An exception request must be raised by the Technology Asset Owner before the remediation target expires"},
-       {"role": "approval", "section": "7", "phrase": "Exceptions for Critical or High findings require approval from the Head of Information Security"},
-       {"role": "constraint", "section": "7", "phrase": "No exception may exceed 90 calendar days"},
-       {"role": "closure", "section": "6", "phrase": "may be closed only after a verification scan"}
-     ]},
-    {"id": "T3", "doc": "POL-TECH-024", "anchor": "request a time-bound exception under Section 7", "actor": ["asset owner"],
-     "links": [
-       {"role": "reference", "section": "7", "phrase": "An exception request must be raised by the Technology Asset Owner"},
-       {"role": "reference", "section": "7", "phrase": "No exception may exceed 90 calendar days"},
-       {"role": "reference", "section": "7", "phrase": "Exceptions for Critical or High findings require approval"}
-     ]},
-    {"id": "T4", "doc": "POL-TECH-024", "anchor": "A remediation ticket may be closed only after a verification scan", "actor": ["security operations"],
-     "links": [
-       {"role": "condition", "section": "6", "phrase": "If a verification scan cannot be completed within five business days"},
-       {"role": "evidence", "section": "9", "phrase": "Verification scans or equivalent closure test results"}
-     ]},
-    {"id": "T5", "doc": "POL-TECH-024", "anchor": "Authenticated infrastructure scans must be performed monthly", "actor": ["security operations"],
-     "links": [
-       {"role": "constraint", "section": "3", "phrase": "A scan that fails to cover an asset"},
-       {"role": "evidence", "section": "9", "phrase": "Vulnerability scan reports and scan coverage records"}
-     ]},
-    {"id": "T6", "doc": "POL-TECH-024", "anchor": "Security patches must be tested in a representative non-production", "actor": null,
-     "links": [
-       {"role": "constraint", "section": "5.1", "phrase": "Emergency containment does not remove the requirement to record the change"},
-       {"role": "evidence", "section": "9", "phrase": "Remediation tickets, change approvals and deployment records"}
-     ]},
-
-    {"id": "V1", "doc": "VM-01", "anchor": "Critical findings must be remediated or covered by an approved exception within 7 calendar days", "actor": null,
-     "links": [
-       {"role": "exception", "section": "4", "phrase": "An exception must identify the finding, business justification"},
-       {"role": "exception", "section": "4", "phrase": "An exception without an authorized approver or expiry date is incomplete"},
-       {"role": "closure", "section": "5", "phrase": "cannot be marked remediated solely because a ticket was closed"},
-       {"role": "evidence", "section": "5", "phrase": "exception approvals"}
-     ]},
-    {"id": "V2", "doc": "VM-01", "anchor": "Authorized, time-bound exceptions", "actor": null,
-     "links": [
-       {"role": "related", "section": "4", "phrase": "An exception must identify the finding, business justification"},
-       {"role": "related", "section": "4", "phrase": "An exception without an authorized approver or expiry date is incomplete"}
-     ]},
-    {"id": "V3", "doc": "VM-01", "anchor": "Validate remediation", "actor": null,
-     "links": [
-       {"role": "related", "section": "5", "phrase": "cannot be marked remediated solely because a ticket was closed"}
-     ]},
-
-    {"id": "I1", "doc": "POL-IR-042", "anchor": "Relevant logs", "actor": ["security operations"],
-     "links": [
-       {"role": "constraint", "section": "6", "phrase": "Evidence access must be restricted to authorized investigators"},
-       {"role": "evidence", "section": "9", "phrase": "Evidence inventory and chain-of-custody records"}
-     ]},
-    {"id": "I2", "doc": "POL-IR-042", "anchor": "An incident may be closed only when", "actor": ["incident manager"],
-     "links": [
-       {"role": "related", "section": "7", "phrase": "Closure rationale must be recorded"},
-       {"role": "related", "section": "8", "phrase": "maintain a record of decisions, approvals, recipients and notification times"}
-     ]},
-    {"id": "I3", "doc": "POL-IR-042", "anchor": "Severity must be reassessed as facts develop", "actor": ["incident manager"],
-     "links": [
-       {"role": "related", "section": "4", "phrase": "document the rationale for classification and all material changes to severity"},
-       {"role": "evidence", "section": "9", "phrase": "Incident register and severity assessment"}
-     ]},
-    {"id": "I4", "doc": "POL-IR-042", "anchor": "Changes to production systems during response must be recorded", "actor": null,
-     "links": [
-       {"role": "evidence", "section": "9", "phrase": "Triage, containment, eradication and recovery records"}
-     ]},
-    {"id": "I5", "doc": "POL-IR-042", "anchor": "Security Operations must record each reported event", "actor": ["security operations"],
-     "links": [
-       {"role": "evidence", "section": "9", "phrase": "Incident register and severity assessment"}
-     ]},
-
-    {"id": "S1", "doc": "POL-SEC-021", "anchor": "System owners must perform access recertification", "actor": ["system owner"],
-     "links": [
-       {"role": "related", "section": "5", "phrase": "Review exceptions must be assigned an owner and remediation date"},
-       {"role": "approval", "section": "8", "phrase": "Exceptions require approval from the system owner and Information Security"},
-       {"role": "evidence", "section": "9", "phrase": "User and privileged access review results"}
-     ]},
-    {"id": "S2", "doc": "POL-SEC-021", "anchor": "Emergency access may be used only to restore service", "actor": null,
-     "links": [
-       {"role": "approval", "section": "6", "phrase": "retrospective approval and review must occur by the next business day"},
-       {"role": "evidence", "section": "9", "phrase": "Emergency access logs and retrospective approvals"},
-       {"role": "exception", "section": "4", "phrase": "unless an approved emergency process is invoked"}
-     ]},
-    {"id": "S3", "doc": "POL-SEC-021", "anchor": "Terminated users' access must be disabled promptly", "actor": ["access administration"],
-     "links": [
-       {"role": "condition", "section": "7", "phrase": "For involuntary or high-risk departures"},
-       {"role": "related", "section": "7", "phrase": "Human Resources or the relevant sponsor must notify the access administration function"},
-       {"role": "evidence", "section": "9", "phrase": "Joiner, mover and leaver notifications and completion evidence"},
-       {"role": "escalation", "section": "11", "phrase": "overdue revocations"}
-     ]},
-    {"id": "S4", "doc": "POL-SEC-021", "anchor": "All access requests must be submitted through the approved access management workflow", "actor": null,
-     "links": [
-       {"role": "constraint", "section": "4", "phrase": "Access must not be enabled solely on the basis of an email"},
-       {"role": "evidence", "section": "9", "phrase": "Approved access requests and authorization records"}
-     ]},
-    {"id": "S5", "doc": "POL-SEC-021", "anchor": "The provisioning team must validate that approvals are complete", "actor": ["provisioning team"],
-     "links": [
-       {"role": "approval", "section": "3", "phrase": "Line manager and application owner"},
-       {"role": "approval", "section": "4", "phrase": "Recorded manager and system/data owner approval"}
-     ]}
-  ]
+  "POL-TECH-024": {
+   "path": "control_documents/POL-TECH-024_Vulnerability_and_Patch_Management_Control_Policy.pdf",
+   "split": "dev"
+  },
+  "VM-01": {
+   "path": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-01_vulnerability_management_policy.pdf",
+   "split": "dev"
+  },
+  "POL-IR-042": {
+   "path": "control_documents/POL-IR-042_Security_Incident_Management_Control_Policy.pdf",
+   "split": "heldout"
+  },
+  "POL-SEC-021": {
+   "path": "control_documents/POL-SEC-021_User_Access_Management_Control_Policy.pdf",
+   "split": "heldout"
+  },
+  "POL-CHG-042": {
+   "path": "control_documents/POL-CHG-042_Change_Management_Control_Policy.pdf",
+   "split": "dev"
+  },
+  "POL-LOG-023": {
+   "path": "control_documents/POL-LOG-023_Security_Logging_and_Monitoring_Control_Policy.pdf",
+   "split": "dev"
+  },
+  "POL-CRYPT-022": {
+   "path": "control_documents/POL-CRYPT-022_Data_Encryption_and_Cryptographic_Key_Management_Control_Policy.pdf",
+   "split": "heldout"
+  },
+  "POL-BCP-055": {
+   "path": "control_documents/POL-BCP-055_Business_Continuity_and_Disaster_Recovery_Control_Policy.pdf",
+   "split": "heldout"
+  }
+ },
+ "items": [
+  {
+   "id": "D1",
+   "doc": "POL-DATA-017",
+   "anchor": "No record may be permanently deleted before the required approvals",
+   "actor": null,
+   "links": [
+    {
+     "role": "exception",
+     "section": "8",
+     "phrase": "Records subject to a legal hold must not be deleted"
+    },
+    {
+     "role": "exception",
+     "section": "4",
+     "phrase": "must be excluded from routine disposal consideration"
+    },
+    {
+     "role": "approval",
+     "section": "9",
+     "phrase": "Final disposal approval must be obtained from an authorized Data Governance approver"
+    },
+    {
+     "role": "constraint",
+     "section": "7",
+     "phrase": "must not independently approve the disposal of records"
+    },
+    {
+     "role": "constraint",
+     "section": "8",
+     "phrase": "emergency archival does not remove the requirement"
+    },
+    {
+     "role": "condition",
+     "section": "3",
+     "phrase": "The applicable disposal conditions described in this policy must also be satisfied"
+    },
+    {
+     "role": "evidence",
+     "section": "10",
+     "phrase": "Approved archival and disposal proposals"
+    }
+   ]
+  },
+  {
+   "id": "D2",
+   "doc": "POL-DATA-017",
+   "anchor": "Customer transaction records for at least 5 years",
+   "actor": [
+    "system owner",
+    "application owner"
+   ],
+   "links": [
+    {
+     "role": "exception",
+     "section": "3",
+     "phrase": "unless a longer period is required by applicable regulation"
+    },
+    {
+     "role": "condition",
+     "section": "3",
+     "phrase": "the longest applicable retention period must be followed"
+    },
+    {
+     "role": "exception",
+     "section": "8",
+     "phrase": "overrides the normal archival disposal schedule"
+    }
+   ]
+  },
+  {
+   "id": "D3",
+   "doc": "POL-DATA-017",
+   "anchor": "Account activity records for at least 5 years",
+   "actor": [
+    "system owner",
+    "application owner"
+   ],
+   "links": [
+    {
+     "role": "condition",
+     "section": "4",
+     "phrase": "five-year retention requirement must be calculated from the account closure date"
+    },
+    {
+     "role": "condition",
+     "section": "8",
+     "phrase": "Where an account is reopened after closure"
+    },
+    {
+     "role": "exception",
+     "section": "8",
+     "phrase": "overrides the normal archival disposal schedule"
+    }
+   ]
+  },
+  {
+   "id": "D4",
+   "doc": "POL-DATA-017",
+   "anchor": "A cryptographic hash, such as SHA-256, must be generated",
+   "actor": [
+    "database administration"
+   ],
+   "links": [
+    {
+     "role": "related",
+     "section": "6",
+     "phrase": "integrity of the archived package must be verified by recalculating the hash"
+    },
+    {
+     "role": "constraint",
+     "section": "8",
+     "phrase": "emergency archival does not remove the requirement for data integrity verification"
+    },
+    {
+     "role": "evidence",
+     "section": "10",
+     "phrase": "Data integrity verification results"
+    }
+   ]
+  },
+  {
+   "id": "D5",
+   "doc": "POL-DATA-017",
+   "anchor": "integrity of the archived package must be verified by recalculating",
+   "actor": [
+    "database administration"
+   ],
+   "links": [
+    {
+     "role": "condition",
+     "section": "6",
+     "phrase": "If the calculated hash does not match the original hash"
+    },
+    {
+     "role": "constraint",
+     "section": "6",
+     "phrase": "must not be approved for final archival completion"
+    },
+    {
+     "role": "constraint",
+     "section": "8",
+     "phrase": "emergency archival does not remove the requirement for data integrity verification"
+    },
+    {
+     "role": "evidence",
+     "section": "10",
+     "phrase": "Data integrity verification results"
+    },
+    {
+     "role": "escalation",
+     "section": "10",
+     "phrase": "Any failure to perform the required archival assessment, integrity verification"
+    }
+   ]
+  },
+  {
+   "id": "D6",
+   "doc": "POL-DATA-017",
+   "anchor": "archival eligibility assessment must be performed at least once every calendar quarter",
+   "actor": [
+    "database administration",
+    "application owner"
+   ],
+   "links": [
+    {
+     "role": "related",
+     "section": "5",
+     "phrase": "must prepare an archival eligibility report"
+    },
+    {
+     "role": "evidence",
+     "section": "10",
+     "phrase": "Quarterly archival eligibility reports"
+    },
+    {
+     "role": "escalation",
+     "section": "10",
+     "phrase": "Any failure to perform the required archival assessment"
+    }
+   ]
+  },
+  {
+   "id": "D7",
+   "doc": "POL-DATA-017",
+   "anchor": "All access to archived records must be logged",
+   "actor": null,
+   "links": [
+    {
+     "role": "evidence",
+     "section": "10",
+     "phrase": "Archival access logs"
+    }
+   ]
+  },
+  {
+   "id": "T1",
+   "doc": "POL-TECH-024",
+   "anchor": "Critical findings must be remediated within 7 calendar days",
+   "actor": [
+    "technology asset owner",
+    "asset owner"
+   ],
+   "links": [
+    {
+     "role": "exception",
+     "section": "4",
+     "phrase": "request a time-bound exception under Section 7"
+    },
+    {
+     "role": "exception",
+     "section": "7",
+     "phrase": "An exception request must be raised by the Technology Asset Owner before the remediation target expires"
+    },
+    {
+     "role": "approval",
+     "section": "7",
+     "phrase": "Exceptions for Critical or High findings require approval from the Head of Information Security"
+    },
+    {
+     "role": "constraint",
+     "section": "7",
+     "phrase": "No exception may exceed 90 calendar days"
+    },
+    {
+     "role": "constraint",
+     "section": "7",
+     "phrase": "does not change the original severity or reset the remediation clock"
+    },
+    {
+     "role": "closure",
+     "section": "6",
+     "phrase": "may be closed only after a verification scan"
+    },
+    {
+     "role": "escalation",
+     "section": "8",
+     "phrase": "Critical findings that remain open beyond their target must be reported"
+    }
+   ]
+  },
+  {
+   "id": "T2",
+   "doc": "POL-TECH-024",
+   "anchor": "High findings must be remediated within 30 calendar days",
+   "actor": [
+    "technology asset owner",
+    "asset owner"
+   ],
+   "links": [
+    {
+     "role": "exception",
+     "section": "7",
+     "phrase": "An exception request must be raised by the Technology Asset Owner before the remediation target expires"
+    },
+    {
+     "role": "approval",
+     "section": "7",
+     "phrase": "Exceptions for Critical or High findings require approval from the Head of Information Security"
+    },
+    {
+     "role": "constraint",
+     "section": "7",
+     "phrase": "No exception may exceed 90 calendar days"
+    },
+    {
+     "role": "closure",
+     "section": "6",
+     "phrase": "may be closed only after a verification scan"
+    }
+   ]
+  },
+  {
+   "id": "T3",
+   "doc": "POL-TECH-024",
+   "anchor": "request a time-bound exception under Section 7",
+   "actor": [
+    "asset owner"
+   ],
+   "links": [
+    {
+     "role": "reference",
+     "section": "7",
+     "phrase": "An exception request must be raised by the Technology Asset Owner"
+    },
+    {
+     "role": "reference",
+     "section": "7",
+     "phrase": "No exception may exceed 90 calendar days"
+    },
+    {
+     "role": "reference",
+     "section": "7",
+     "phrase": "Exceptions for Critical or High findings require approval"
+    }
+   ]
+  },
+  {
+   "id": "T4",
+   "doc": "POL-TECH-024",
+   "anchor": "A remediation ticket may be closed only after a verification scan",
+   "actor": [
+    "security operations"
+   ],
+   "links": [
+    {
+     "role": "condition",
+     "section": "6",
+     "phrase": "If a verification scan cannot be completed within five business days"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Verification scans or equivalent closure test results"
+    }
+   ]
+  },
+  {
+   "id": "T5",
+   "doc": "POL-TECH-024",
+   "anchor": "Authenticated infrastructure scans must be performed monthly",
+   "actor": [
+    "security operations"
+   ],
+   "links": [
+    {
+     "role": "constraint",
+     "section": "3",
+     "phrase": "A scan that fails to cover an asset"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Vulnerability scan reports and scan coverage records"
+    }
+   ]
+  },
+  {
+   "id": "T6",
+   "doc": "POL-TECH-024",
+   "anchor": "Security patches must be tested in a representative non-production",
+   "actor": null,
+   "links": [
+    {
+     "role": "constraint",
+     "section": "5.1",
+     "phrase": "Emergency containment does not remove the requirement to record the change"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Remediation tickets, change approvals and deployment records"
+    }
+   ]
+  },
+  {
+   "id": "V1",
+   "doc": "VM-01",
+   "anchor": "Critical findings must be remediated or covered by an approved exception within 7 calendar days",
+   "actor": null,
+   "links": [
+    {
+     "role": "exception",
+     "section": "4",
+     "phrase": "An exception must identify the finding, business justification"
+    },
+    {
+     "role": "exception",
+     "section": "4",
+     "phrase": "An exception without an authorized approver or expiry date is incomplete"
+    },
+    {
+     "role": "closure",
+     "section": "5",
+     "phrase": "cannot be marked remediated solely because a ticket was closed"
+    },
+    {
+     "role": "evidence",
+     "section": "5",
+     "phrase": "exception approvals"
+    }
+   ]
+  },
+  {
+   "id": "V2",
+   "doc": "VM-01",
+   "anchor": "Authorized, time-bound exceptions",
+   "actor": null,
+   "links": [
+    {
+     "role": "related",
+     "section": "4",
+     "phrase": "An exception must identify the finding, business justification"
+    },
+    {
+     "role": "related",
+     "section": "4",
+     "phrase": "An exception without an authorized approver or expiry date is incomplete"
+    }
+   ]
+  },
+  {
+   "id": "V3",
+   "doc": "VM-01",
+   "anchor": "Validate remediation",
+   "actor": null,
+   "links": [
+    {
+     "role": "related",
+     "section": "5",
+     "phrase": "cannot be marked remediated solely because a ticket was closed"
+    }
+   ]
+  },
+  {
+   "id": "I1",
+   "doc": "POL-IR-042",
+   "anchor": "Relevant logs",
+   "actor": [
+    "security operations"
+   ],
+   "links": [
+    {
+     "role": "constraint",
+     "section": "6",
+     "phrase": "Evidence access must be restricted to authorized investigators"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Evidence inventory and chain-of-custody records"
+    }
+   ]
+  },
+  {
+   "id": "I2",
+   "doc": "POL-IR-042",
+   "anchor": "An incident may be closed only when",
+   "actor": [
+    "incident manager"
+   ],
+   "links": [
+    {
+     "role": "related",
+     "section": "7",
+     "phrase": "Closure rationale must be recorded"
+    },
+    {
+     "role": "related",
+     "section": "8",
+     "phrase": "maintain a record of decisions, approvals, recipients and notification times"
+    }
+   ]
+  },
+  {
+   "id": "I3",
+   "doc": "POL-IR-042",
+   "anchor": "Severity must be reassessed as facts develop",
+   "actor": [
+    "incident manager"
+   ],
+   "links": [
+    {
+     "role": "related",
+     "section": "4",
+     "phrase": "document the rationale for classification and all material changes to severity"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Incident register and severity assessment"
+    }
+   ]
+  },
+  {
+   "id": "I4",
+   "doc": "POL-IR-042",
+   "anchor": "Changes to production systems during response must be recorded",
+   "actor": null,
+   "links": [
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Triage, containment, eradication and recovery records"
+    }
+   ]
+  },
+  {
+   "id": "I5",
+   "doc": "POL-IR-042",
+   "anchor": "Security Operations must record each reported event",
+   "actor": [
+    "security operations"
+   ],
+   "links": [
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Incident register and severity assessment"
+    }
+   ]
+  },
+  {
+   "id": "S1",
+   "doc": "POL-SEC-021",
+   "anchor": "System owners must perform access recertification",
+   "actor": [
+    "system owner"
+   ],
+   "links": [
+    {
+     "role": "related",
+     "section": "5",
+     "phrase": "Review exceptions must be assigned an owner and remediation date"
+    },
+    {
+     "role": "approval",
+     "section": "8",
+     "phrase": "Exceptions require approval from the system owner and Information Security"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "User and privileged access review results"
+    }
+   ]
+  },
+  {
+   "id": "S2",
+   "doc": "POL-SEC-021",
+   "anchor": "Emergency access may be used only to restore service",
+   "actor": null,
+   "links": [
+    {
+     "role": "approval",
+     "section": "6",
+     "phrase": "retrospective approval and review must occur by the next business day"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Emergency access logs and retrospective approvals"
+    },
+    {
+     "role": "exception",
+     "section": "4",
+     "phrase": "unless an approved emergency process is invoked"
+    }
+   ]
+  },
+  {
+   "id": "S3",
+   "doc": "POL-SEC-021",
+   "anchor": "Terminated users' access must be disabled promptly",
+   "actor": [
+    "access administration"
+   ],
+   "links": [
+    {
+     "role": "condition",
+     "section": "7",
+     "phrase": "For involuntary or high-risk departures"
+    },
+    {
+     "role": "related",
+     "section": "7",
+     "phrase": "Human Resources or the relevant sponsor must notify the access administration function"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Joiner, mover and leaver notifications and completion evidence"
+    },
+    {
+     "role": "escalation",
+     "section": "11",
+     "phrase": "overdue revocations"
+    }
+   ]
+  },
+  {
+   "id": "S4",
+   "doc": "POL-SEC-021",
+   "anchor": "All access requests must be submitted through the approved access management workflow",
+   "actor": null,
+   "links": [
+    {
+     "role": "constraint",
+     "section": "4",
+     "phrase": "Access must not be enabled solely on the basis of an email"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Approved access requests and authorization records"
+    }
+   ]
+  },
+  {
+   "id": "S5",
+   "doc": "POL-SEC-021",
+   "anchor": "The provisioning team must validate that approvals are complete",
+   "actor": [
+    "provisioning team"
+   ],
+   "links": [
+    {
+     "role": "approval",
+     "section": "3",
+     "phrase": "Line manager and application owner"
+    },
+    {
+     "role": "approval",
+     "section": "4",
+     "phrase": "Recorded manager and system/data owner approval"
+    }
+   ]
+  },
+  {
+   "id": "C1",
+   "doc": "POL-CHG-042",
+   "anchor": "Normal changes require documented impact assessment and approval before implementation",
+   "actor": null,
+   "links": [
+    {
+     "role": "approval",
+     "section": "5",
+     "phrase": "The change risk rating must be determined using the criteria below"
+    },
+    {
+     "role": "condition",
+     "section": "5",
+     "phrase": "the highest resulting risk rating governs the approval route"
+    },
+    {
+     "role": "approval",
+     "section": "5",
+     "phrase": "Approval by a person who is not listed for the applicable risk level is not valid"
+    },
+    {
+     "role": "approval",
+     "section": "5",
+     "phrase": "Approval must be recorded in the change record before implementation"
+    },
+    {
+     "role": "constraint",
+     "section": "5",
+     "phrase": "The same individual must not both request and provide the final approval"
+    },
+    {
+     "role": "condition",
+     "section": "4",
+     "phrase": "Where a change affects a regulated service or sensitive data"
+    },
+    {
+     "role": "constraint",
+     "section": "4",
+     "phrase": "A missing assessment must not be interpreted as confirmation"
+    },
+    {
+     "role": "evidence",
+     "section": "11",
+     "phrase": "the impact and risk assessment, including recorded challenge or review"
+    },
+    {
+     "role": "evidence",
+     "section": "11",
+     "phrase": "the approval decision and approver identity"
+    }
+   ]
+  },
+  {
+   "id": "C2",
+   "doc": "POL-CHG-042",
+   "anchor": "test results are recorded before production deployment",
+   "actor": null,
+   "links": [
+    {
+     "role": "constraint",
+     "section": "6",
+     "phrase": "Testing must cover the change objective and material failure scenarios"
+    },
+    {
+     "role": "condition",
+     "section": "6",
+     "phrase": "For changes that modify access permissions, encryption settings or security monitoring"
+    },
+    {
+     "role": "exception",
+     "section": "8",
+     "phrase": "Where testing could not be completed before implementation"
+    },
+    {
+     "role": "constraint",
+     "section": "8",
+     "phrase": "An emergency change must not be used to bypass the requirement to retain test results"
+    },
+    {
+     "role": "evidence",
+     "section": "11",
+     "phrase": "test results and implementation or rollback plans"
+    }
+   ]
+  },
+  {
+   "id": "C3",
+   "doc": "POL-CHG-042",
+   "anchor": "A change record may be closed only after implementation results have been documented",
+   "actor": null,
+   "links": [
+    {
+     "role": "constraint",
+     "section": "7",
+     "phrase": "A successful deployment alone is not sufficient evidence for closure"
+    },
+    {
+     "role": "related",
+     "section": "7",
+     "phrase": "must record the actual start time, completion time, outcome"
+    },
+    {
+     "role": "related",
+     "section": "9",
+     "phrase": "An independent verifier must record the verification result in the change record"
+    },
+    {
+     "role": "evidence",
+     "section": "11",
+     "phrase": "post-implementation review and linked incident references"
+    },
+    {
+     "role": "evidence",
+     "section": "11",
+     "phrase": "deployment records, timestamps and outcome"
+    }
+   ]
+  },
+  {
+   "id": "C4",
+   "doc": "POL-CHG-042",
+   "anchor": "The Emergency Change Review Group must review each emergency change within three business days",
+   "actor": null,
+   "links": [
+    {
+     "role": "condition",
+     "section": "3.3",
+     "phrase": "An emergency change is permitted only to restore a critical service"
+    },
+    {
+     "role": "related",
+     "section": "8",
+     "phrase": "the on-call Incident Manager may authorise an emergency change verbally"
+    },
+    {
+     "role": "deadline",
+     "section": "8",
+     "phrase": "no later than one business day after implementation"
+    },
+    {
+     "role": "escalation",
+     "section": "10",
+     "phrase": "Count, justification, retrospective review status and overdue follow-up actions"
+    }
+   ]
+  },
+  {
+   "id": "C5",
+   "doc": "POL-CHG-042",
+   "anchor": "Exceptions to this policy require a documented business justification",
+   "actor": null,
+   "links": [
+    {
+     "role": "approval",
+     "section": "9",
+     "phrase": "The relevant Technology Risk approver must approve the exception"
+    },
+    {
+     "role": "constraint",
+     "section": "9",
+     "phrase": "An exception must be reviewed before its expiry date"
+    },
+    {
+     "role": "exception",
+     "section": "9",
+     "phrase": "If no renewal is approved by that date, the exception expires automatically"
+    },
+    {
+     "role": "evidence",
+     "section": "11",
+     "phrase": "approved exceptions and evidence of their review or expiry"
+    },
+    {
+     "role": "approval",
+     "section": "12.5",
+     "phrase": "Technology Risk approves high-risk exceptions within its delegated authority"
+    }
+   ]
+  },
+  {
+   "id": "C6",
+   "doc": "POL-CHG-042",
+   "anchor": "The requester must create a change record before work begins",
+   "actor": null,
+   "links": [
+    {
+     "role": "related",
+     "section": "4",
+     "phrase": "the record must identify the business justification, affected configuration items"
+    },
+    {
+     "role": "constraint",
+     "section": "1",
+     "phrase": "may support a change record but does not replace the required approvals"
+    },
+    {
+     "role": "condition",
+     "section": "4",
+     "phrase": "The Change Manager must return incomplete requests to the requester"
+    },
+    {
+     "role": "evidence",
+     "section": "11",
+     "phrase": "the original request and business justification"
+    },
+    {
+     "role": "constraint",
+     "section": "11",
+     "phrase": "Evidence must be attributable to the change record"
+    }
+   ]
+  },
+  {
+   "id": "L1",
+   "doc": "POL-LOG-023",
+   "anchor": "Logs from critical systems must be forwarded to an approved centralized logging",
+   "actor": null,
+   "links": [
+    {
+     "role": "escalation",
+     "section": "4",
+     "phrase": "Collection failures affecting critical log sources must be investigated and escalated"
+    },
+    {
+     "role": "escalation",
+     "section": "7",
+     "phrase": "Critical log-source gaps must be escalated to the accountable system owner"
+    },
+    {
+     "role": "exception",
+     "section": "7",
+     "phrase": "Any approved interruption to logging must be time-bound"
+    },
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "Evidence must include log-source inventories, collection health reports"
+    }
+   ]
+  },
+  {
+   "id": "L2",
+   "doc": "POL-LOG-023",
+   "anchor": "Security logs must be retained for at least one year",
+   "actor": null,
+   "links": [
+    {
+     "role": "constraint",
+     "section": "5",
+     "phrase": "Logs must be protected against unauthorized modification and deletion"
+    },
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "detection-rule reviews and retention settings"
+    }
+   ]
+  },
+  {
+   "id": "L3",
+   "doc": "POL-LOG-023",
+   "anchor": "Alerts must be triaged, assigned a severity and linked to an incident record",
+   "actor": null,
+   "links": [
+    {
+     "role": "related",
+     "section": "6",
+     "phrase": "Security Operations must monitor alerts for suspicious authentication"
+    },
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "access reviews, alert tickets"
+    }
+   ]
+  },
+  {
+   "id": "L4",
+   "doc": "POL-LOG-023",
+   "anchor": "Access to centralized logging platforms must be reviewed at least quarterly",
+   "actor": null,
+   "links": [
+    {
+     "role": "related",
+     "section": "5",
+     "phrase": "Access to logs must be restricted to authorized personnel"
+    },
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "collection health reports, access reviews"
+    }
+   ]
+  },
+  {
+   "id": "L5",
+   "doc": "POL-LOG-023",
+   "anchor": "Detection rules and alert thresholds must be reviewed at least quarterly",
+   "actor": null,
+   "links": [
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "alert tickets, detection-rule reviews"
+    }
+   ]
+  },
+  {
+   "id": "K1",
+   "doc": "POL-CRYPT-022",
+   "anchor": "Sensitive and confidential information must be encrypted at rest",
+   "actor": null,
+   "links": [
+    {
+     "role": "exception",
+     "section": "3",
+     "phrase": "must not be used unless a formally approved exception is in"
+    },
+    {
+     "role": "exception",
+     "section": "7",
+     "phrase": "Exceptions must document affected systems and data, risk, compensating controls"
+    },
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "Evidence must include encryption configurations"
+    }
+   ]
+  },
+  {
+   "id": "K2",
+   "doc": "POL-CRYPT-022",
+   "anchor": "Keys must be rotated according to approved cryptoperiods",
+   "actor": null,
+   "links": [
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "generation and rotation records"
+    },
+    {
+     "role": "related",
+     "section": "8",
+     "phrase": "Information Security must review key inventory, rotation status"
+    }
+   ]
+  },
+  {
+   "id": "K3",
+   "doc": "POL-CRYPT-022",
+   "anchor": "Keys suspected of compromise must be revoked or replaced promptly",
+   "actor": null,
+   "links": [
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "revocation records and exception approvals"
+    }
+   ]
+  },
+  {
+   "id": "K4",
+   "doc": "POL-CRYPT-022",
+   "anchor": "Key export, recovery and administrative operations must be logged",
+   "actor": null,
+   "links": [
+    {
+     "role": "related",
+     "section": "8",
+     "phrase": "Information Security must review key inventory, rotation status, access events"
+    },
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "access logs, revocation records"
+    },
+    {
+     "role": "related",
+     "section": "6",
+     "phrase": "Key backup and recovery arrangements must preserve confidentiality and availability"
+    }
+   ]
+  },
+  {
+   "id": "K5",
+   "doc": "POL-CRYPT-022",
+   "anchor": "When systems are decommissioned, keys must be retired or destroyed",
+   "actor": null,
+   "links": [
+    {
+     "role": "exception",
+     "section": "7",
+     "phrase": "Data encrypted under retired keys must remain recoverable"
+    }
+   ]
+  },
+  {
+   "id": "K6",
+   "doc": "POL-CRYPT-022",
+   "anchor": "Legacy or weak cryptographic protocols and algorithms must not be used",
+   "actor": null,
+   "links": [
+    {
+     "role": "exception",
+     "section": "7",
+     "phrase": "Exceptions must document affected systems and data, risk, compensating controls"
+    },
+    {
+     "role": "related",
+     "section": "8",
+     "phrase": "access events and cryptographic exceptions at least"
+    },
+    {
+     "role": "evidence",
+     "section": "8",
+     "phrase": "revocation records and exception approvals"
+    }
+   ]
+  },
+  {
+   "id": "B1",
+   "doc": "POL-BCP-055",
+   "anchor": "Business owners must perform a business impact analysis at least annually",
+   "actor": null,
+   "links": [
+    {
+     "role": "approval",
+     "section": "3",
+     "phrase": "Recovery objectives must be approved by the accountable business owner"
+    },
+    {
+     "role": "escalation",
+     "section": "3",
+     "phrase": "Conflicts must be escalated for risk decision"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Approved business impact analyses and recovery objectives"
+    }
+   ]
+  },
+  {
+   "id": "B2",
+   "doc": "POL-BCP-055",
+   "anchor": "Critical business continuity and disaster recovery plans must be exercised at least annually",
+   "actor": null,
+   "links": [
+    {
+     "role": "constraint",
+     "section": "7",
+     "phrase": "Results must identify gaps, owners and target completion dates"
+    },
+    {
+     "role": "condition",
+     "section": "7",
+     "phrase": "A plan that has not been exercised or whose key dependencies have materially changed"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Exercise plans, attendance, results and action logs"
+    },
+    {
+     "role": "escalation",
+     "section": "9",
+     "phrase": "failed recovery objectives and high-risk exercise findings"
+    }
+   ]
+  },
+  {
+   "id": "B3",
+   "doc": "POL-BCP-055",
+   "anchor": "Before a service is declared recovered, the service owner must validate system availability",
+   "actor": null,
+   "links": [
+    {
+     "role": "related",
+     "section": "6",
+     "phrase": "Business owners must confirm that critical activities can resume"
+    },
+    {
+     "role": "related",
+     "section": "4",
+     "phrase": "Technology owners must maintain disaster recovery procedures for critical systems"
+    }
+   ]
+  },
+  {
+   "id": "B4",
+   "doc": "POL-BCP-055",
+   "anchor": "Activation decisions, scope, assumptions and delegated authority must be recorded",
+   "actor": null,
+   "links": [
+    {
+     "role": "related",
+     "section": "5",
+     "phrase": "maintain a decision log"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Activation records, decisions and communications"
+    }
+   ]
+  },
+  {
+   "id": "B5",
+   "doc": "POL-BCP-055",
+   "anchor": "Critical business units must maintain documented continuity plans",
+   "actor": null,
+   "links": [
+    {
+     "role": "constraint",
+     "section": "4",
+     "phrase": "Plans must be accessible during a disruption"
+    },
+    {
+     "role": "evidence",
+     "section": "9",
+     "phrase": "Current continuity and disaster recovery plans"
+    },
+    {
+     "role": "escalation",
+     "section": "9",
+     "phrase": "Business Continuity Management must report overdue plans"
+    }
+   ]
+  }
+ ]
 }

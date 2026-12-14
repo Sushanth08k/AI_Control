@@ -13,11 +13,13 @@ This pass runs after extraction and, within each document:
    remediation clock");
 2. infers a missing actor from the Roles and Responsibilities section (and from
    "X is responsible for ..." sentences), flagged for review;
-3. links each requirement to units in other sections (and qualifying units in
-   its own section) that share rare concept terms, resolves explicit "Section N"
-   references, and follows a linked exception or approval rule to the other rules
-   about the same subject in its section;
-4. assigns each evidence-list item to the requirements it best evidences;
+3. resolves explicit "Section N" references, then scores every (requirement,
+   fragment) pair with the relation-aware model in src/association.py (sentence
+   frames from a dependency parse, relation type, topic/action/qualifier
+   agreement, semantic similarity, competition between obligations) and keeps
+   pairs that clear the trained threshold and are close to the fragment's best
+   obligation. Evidence-list items are scored the same way. Without a weights
+   file the earlier shared-term rules are used;
 5. marks Roles-section restatements of an existing requirement as duplicates.
 
 Links go into ``ControlRequirement.cross_section_context`` with role, source
@@ -223,13 +225,23 @@ class CrossSectionAssembler:
         actor_margin: float = 1.25,
         max_links: int = 6,
         recover_obligations: bool = True,
-        llm_linker=None,
-        llm_mode: str = "union",
-        strong_link: float = 8.0,
+        association: str = "learned",
+        model=None,
+        capture=None,
     ) -> None:
-        self.llm_linker = llm_linker  # optional src.llm_linking.LLMLinker (sends policy text to the model)
-        self.llm_mode = llm_mode  # union | hybrid | replace (see step 4b)
-        self.strong_link = strong_link
+        # association: "learned" = relation-aware scorer (src/association.py) with trained weights;
+        # "lexical" = the earlier shared-term rules (also used when no weights file exists).
+        from .association import AssociationModel
+        from .association import weights_path
+        self.model = model
+        self._models = {}
+        if model is None and association == "learned":
+            # One weights file per similarity backend (MiniLM when installed, else character n-grams).
+            self._models = {k: AssociationModel.load(weights_path(k)) for k in ("minilm", "char_ngram")}
+        self.association = ("learned" if model is not None or capture is not None or any(self._models.values())
+                            else "lexical")
+        self.capture = capture  # training hook: called with (doc, anchors, pairs, by_uid)
+        self.similarity_kind = None
         self.recovery = ObligationRecovery() if recover_obligations else None
         self.link_threshold = link_threshold
         self.modifier_threshold = modifier_threshold
@@ -307,6 +319,26 @@ class CrossSectionAssembler:
             u.core = u.terms if u.kind == "evidence" else subject_terms(u.text) | _predicate_terms(u.text)
             units.append(u)
         return units
+
+    # ----------------------------------------------------------------------------------
+    def _learned_links(self, doc, anchors, targets, units, idf, add, by_uid) -> None:
+        from .association import build_pairs, select_links
+        pairs, frames, self.similarity_kind = build_pairs(anchors, targets, units, idf)
+        if self.capture is not None:
+            self.capture(doc, anchors, pairs, by_uid)
+        model = self.model or self._models.get(self.similarity_kind)
+        if model is None:
+            return
+        probs = {k: model.prob(f) for k, f in pairs.items()}
+        for a_uid, chosen in select_links(probs, model).items():
+            a = by_uid[a_uid]
+            for t_uid, p in chosen:
+                f = pairs[(a_uid, t_uid)]
+                why = [n for n in ("topic_align", "action_align", "qual_match", "agent_align") if f[n]]
+                basis = (f"association p={p:.2f} ({self.similarity_kind}); relation {f['_rel']}"
+                         + (f"; {', '.join(why)}" if why else "")
+                         + (f"; shared {', '.join(f['_shared'][:6])}" if f["_shared"] else ""))
+                add(a, by_uid[t_uid], f["_rel"], basis, p, f["_shared"])
 
     # ----------------------------------------------------------------------------------
     @staticmethod
@@ -387,87 +419,65 @@ class CrossSectionAssembler:
                     if t.section and _in_section(t.section, num) and not ROLE_SECTION_RE.search(t.section_title or ""):
                         add(a, t, "reference", f"explicit reference to Section {num}", 10.0, a.terms & t.terms)
 
-        # 2. Shared rare terms, any section.
-        for a in anchors:
-            scored = []
-            for t in targets:
-                if t.uid == a.uid:
-                    continue
-                s, shared = self._score(a, t, idf)
-                if len(shared) < 2:
-                    continue
-                role = self._classify(t)
-                same = _section_key(t.section) == _section_key(a.section)
-                if same and role == "related":
-                    continue  # same-section neighbours are only useful when they qualify the anchor
-                if same:
-                    floor = self.same_section_threshold
-                else:
-                    floor = self.link_threshold if role == "related" else self.modifier_threshold
-                if s < floor:
-                    continue
-                scored.append((s, t, role, shared))
-            scored.sort(key=lambda x: -x[0])
-            for s, t, role, shared in scored[: self.max_links]:
-                add(a, t, role, "shared terms " + ", ".join(sorted(shared)), s, shared)
-
-        # 3. Follow a linked exception/approval/constraint rule to sibling rules on the same subject.
-        for a in anchors:
-            for lk in list(links[a.uid].values()):
-                if lk.role not in ("exception", "approval") or lk.score < self.link_threshold:
-                    continue
-                src = next((u for u in targets if (u.req and u.req.requirement_id == lk.requirement_id)
-                            or (not u.req and u.text == lk.text)), None)
-                if src is None or not src.head:
-                    continue
-                for c in targets:
-                    if c is src or _section_key(c.section) != _section_key(src.section):
-                        continue
-                    if c.head & src.head:
-                        add(a, c, self._classify(c), f"same subject as linked rule {lk.requirement_id or lk.text[:40]}",
-                            0.6 * lk.score, c.head & src.head)
-
-        # 4. Evidence items go to the requirements they best evidence.
-        for e in evidence:
-            scored = []
+        if self.association == "learned":
+            self._learned_links(doc, anchors, targets + evidence, units, idf, add, by_uid)
+        else:
+            # 2. Shared rare terms, any section.
             for a in anchors:
-                if a.uid == e.parent_uid:
-                    continue
-                s, shared = self._overlap(e, a, idf)
-                if shared and s >= self.evidence_threshold:
-                    scored.append((s, a, shared))
-            if not scored:
-                continue
-            best = max(s for s, _, _ in scored)
-            for s, a, shared in sorted(scored, key=lambda x: -x[0])[:4]:
-                if s >= 0.75 * best:
-                    add(a, e, "evidence", "evidence item matching " + ", ".join(sorted(shared)), s, shared)
+                scored = []
+                for t in targets:
+                    if t.uid == a.uid:
+                        continue
+                    s, shared = self._score(a, t, idf)
+                    if len(shared) < 2:
+                        continue
+                    role = self._classify(t)
+                    same = _section_key(t.section) == _section_key(a.section)
+                    if same and role == "related":
+                        continue  # same-section neighbours are only useful when they qualify the anchor
+                    if same:
+                        floor = self.same_section_threshold
+                    else:
+                        floor = self.link_threshold if role == "related" else self.modifier_threshold
+                    if s < floor:
+                        continue
+                    scored.append((s, t, role, shared))
+                scored.sort(key=lambda x: -x[0])
+                for s, t, role, shared in scored[: self.max_links]:
+                    add(a, t, role, "shared terms " + ", ".join(sorted(shared)), s, shared)
 
-        # 4b. Optional language-model judgement (opt-in).
-        llm_actor: Dict[str, Unit] = {}
-        if self.llm_linker is not None and anchors:
-            choices = self.llm_linker.link(units, [a.uid for a in anchors])
+            # 3. Follow a linked exception/approval/constraint rule to sibling rules on the same subject.
             for a in anchors:
-                c = choices.get(a.uid)
-                if c is None:
-                    continue  # no answer for this requirement: keep the word-overlap links
-                if self.llm_mode == "replace":
-                    links[a.uid] = {k: v for k, v in links[a.uid].items() if v.role == "reference"}
-                elif self.llm_mode == "hybrid":
-                    # Keep explicit references and strong word-overlap links; the model supplies the rest.
-                    chosen = {ch.unit_id for ch in c.links}
-                    links[a.uid] = {k: v for k, v in links[a.uid].items()
-                                    if v.role == "reference" or k in chosen or v.score >= self.strong_link}
-                for ch in c.links:
-                    t = by_uid.get(ch.unit_id)
-                    if t is None or t.kind == "role":
+                for lk in list(links[a.uid].values()):
+                    if lk.role not in ("exception", "approval") or lk.score < self.link_threshold:
                         continue
-                    if t.uid in links[a.uid]:
-                        links[a.uid][t.uid].basis += "; confirmed by language model"
+                    src = next((u for u in targets if (u.req and u.req.requirement_id == lk.requirement_id)
+                                or (not u.req and u.text == lk.text)), None)
+                    if src is None or not src.head:
                         continue
-                    add(a, t, ch.role, "language model judgement", 0.0, a.terms & t.terms)
-                if c.actor_unit_id and by_uid.get(c.actor_unit_id) is not None and by_uid[c.actor_unit_id].kind == "role":
-                    llm_actor[a.uid] = by_uid[c.actor_unit_id]
+                    for c in targets:
+                        if c is src or _section_key(c.section) != _section_key(src.section):
+                            continue
+                        if c.head & src.head:
+                            add(a, c, self._classify(c), f"same subject as linked rule {lk.requirement_id or lk.text[:40]}",
+                                0.6 * lk.score, c.head & src.head)
+
+            # 4. Evidence items go to the requirements they best evidence.
+            for e in evidence:
+                scored = []
+                for a in anchors:
+                    if a.uid == e.parent_uid:
+                        continue
+                    s, shared = self._overlap(e, a, idf)
+                    if shared and s >= self.evidence_threshold:
+                        scored.append((s, a, shared))
+                if not scored:
+                    continue
+                best = max(s for s, _, _ in scored)
+                for s, a, shared in sorted(scored, key=lambda x: -x[0])[:4]:
+                    if s >= 0.75 * best:
+                        add(a, e, "evidence", "evidence item matching " + ", ".join(sorted(shared)), s, shared)
+
 
         # 5. Actor from Roles and Responsibilities.
         inferred_actor: Set[str] = set()
@@ -491,7 +501,7 @@ class CrossSectionAssembler:
                     s *= 0.5  # defining, approving or reviewing is not performing
                 key = re.sub(r"\b(the|team|function)\b", "", name.casefold()).strip()
                 per_role[key].append((s, d))
-            if not per_role and a.uid not in llm_actor:
+            if not per_role:
                 continue
             # A role's score is its best matching duty plus a little for corroborating duties.
             ranked = []
@@ -502,9 +512,7 @@ class CrossSectionAssembler:
             best_s, duty = ranked[0] if ranked else (0.0, None)
             second = ranked[1][0] if len(ranked) > 1 else 0.0
             if duty is None or best_s < self.actor_threshold or best_s < self.actor_margin * second:
-                if a.uid not in llm_actor:
-                    continue
-                duty, best_s = llm_actor[a.uid], 0.0
+                continue
             name = duty.role_name or duty.req.actor
             r.actor = name
             inferred_actor.add(a.uid)
