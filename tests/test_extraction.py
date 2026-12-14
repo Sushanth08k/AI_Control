@@ -300,7 +300,10 @@ def test_archival_policy_pdf(pipeline):
     assert all(r.retention_start_point in r.requirement_text for r in rows)
     for row in rows:
         assert row.modality.value == "must"
-        assert not row.review_required
+        # The rows themselves are clean; the only review flag allowed is the actor that
+        # the cross-section pass inferred from the Roles section (src/cross_section.py).
+        assert all(reason.startswith("Actor '") and "inferred from section" in reason
+                   for reason in row.review_reasons)
         lead, source = row.attribute_provenance["modality"]
         assert lead.text == "The following retention requirements apply:"
         assert lead.page == source.page == 1

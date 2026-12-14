@@ -114,3 +114,6 @@ ehthumbs.db
 Thumbs.db
 
 .freebuff
+
+# Cached extraction output of local (gitignored) policies
+/results/cross_section/cache/

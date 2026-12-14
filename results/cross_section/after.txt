@@ -1,0 +1,89 @@
+{
+  "dev": {
+    "items": 16,
+    "anchors_found": 16,
+    "link_recall": 0.577,
+    "links_found": "30/52",
+    "cross_section_recall": 0.585,
+    "cross_found": "24/41",
+    "actor_accuracy": 0.9,
+    "actor_correct": "9/10",
+    "link_precision_lower_bound": 0.395,
+    "pred_links_good": "30/76"
+  },
+  "heldout": {
+    "items": 10,
+    "anchors_found": 10,
+    "link_recall": 0.318,
+    "links_found": "7/22",
+    "cross_section_recall": 0.385,
+    "cross_found": "5/13",
+    "actor_accuracy": 0.714,
+    "actor_correct": "5/7",
+    "link_precision_lower_bound": 0.184,
+    "pred_links_good": "7/38"
+  }
+}
+D1  dev     found 3/7 links 3/5 good
+      missed: Final disposal approval must be obtained from an authorized Data Governance approver
+      missed: emergency archival does not remove the requirement
+      missed: The applicable disposal conditions described in this policy must also be satisfied
+      missed: Approved archival and disposal proposals
+D2  dev     found 1/3 actor='Application Owner' ok links 1/4 good
+      missed: the longest applicable retention period must be followed
+      missed: overrides the normal archival disposal schedule
+D3  dev     found 2/3 actor='Application Owner' ok links 2/5 good
+      missed: overrides the normal archival disposal schedule
+D4  dev     found 0/3 actor='database administration team' ok links 0/1 good
+      missed: integrity of the archived package must be verified by recalculating the hash
+      missed: emergency archival does not remove the requirement for data integrity verification
+      missed: Data integrity verification results
+D5  dev     found 4/5 actor='Database Administration Team' ok links 4/7 good
+      missed: Data integrity verification results
+D6  dev     found 2/3 actor='Application Owner' ok links 2/2 good
+      missed: must prepare an archival eligibility report
+D7  dev     found 1/1 links 1/6 good
+T1  dev     found 0/7 actor='Technology Asset Owner' ok links 0/3 good
+      missed: request a time-bound exception under Section 7
+      missed: An exception request must be raised by the Technology Asset Owner before the remediation target expires
+      missed: Exceptions for Critical or High findings require approval from the Head of Information Security
+      missed: No exception may exceed 90 calendar days
+      missed: does not change the original severity or reset the remediation clock
+      missed: may be closed only after a verification scan
+      missed: Critical findings that remain open beyond their target must be reported
+T2  dev     found 3/4 actor='Technology Asset Owner' ok links 3/8 good
+      missed: may be closed only after a verification scan
+T3  dev     found 3/3 actor='asset owner' ok links 3/11 good
+T4  dev     found 2/2 actor='Technology Asset Owner' WRONG links 2/7 good
+T5  dev     found 1/2 actor='Security Operations' ok links 1/1 good
+      missed: Vulnerability scan reports and scan coverage records
+T6  dev     found 1/2 links 1/6 good
+      missed: Emergency containment does not remove the requirement to record the change
+V1  dev     found 4/4 links 4/5 good
+V2  dev     found 2/2 links 2/2 good
+V3  dev     found 1/1 links 1/3 good
+I1  heldout found 0/2 actor='Security Operations' ok links 0/1 good
+      missed: Evidence access must be restricted to authorized investigators
+      missed: Evidence inventory and chain-of-custody records
+I2  heldout found 1/2 actor=None WRONG links 1/4 good
+      missed: Closure rationale must be recorded
+I3  heldout found 1/2 actor=None WRONG links 1/1 good
+      missed: document the rationale for classification and all material changes to severity
+I4  heldout found 0/1 links 0/1 good
+      missed: Triage, containment, eradication and recovery records
+I5  heldout found 0/1 actor='Security Operations' ok links 0/5 good
+      missed: Incident register and severity assessment
+S1  heldout found 2/3 actor='System owners' ok links 2/7 good
+      missed: Review exceptions must be assigned an owner and remediation date
+S2  heldout found 1/3 links 1/4 good
+      missed: retrospective approval and review must occur by the next business day
+      missed: Emergency access logs and retrospective approvals
+S3  heldout found 1/4 actor='Access Administration' ok links 1/6 good
+      missed: Human Resources or the relevant sponsor must notify the access administration function
+      missed: Joiner, mover and leaver notifications and completion evidence
+      missed: overdue revocations
+S4  heldout found 1/2 links 1/5 good
+      missed: Approved access requests and authorization records
+S5  heldout found 0/2 actor='provisioning team' ok links 0/4 good
+      missed: Line manager and application owner
+      missed: Recorded manager and system/data owner approval

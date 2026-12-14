@@ -1,0 +1,126 @@
+{
+  "dev": {
+    "items": 16,
+    "anchors_found": 16,
+    "link_recall": 0.0,
+    "links_found": "0/52",
+    "cross_section_recall": 0.0,
+    "cross_found": "0/41",
+    "actor_accuracy": 0.1,
+    "actor_correct": "1/10",
+    "link_precision_lower_bound": null,
+    "pred_links_good": "0/0"
+  },
+  "heldout": {
+    "items": 10,
+    "anchors_found": 10,
+    "link_recall": 0.0,
+    "links_found": "0/22",
+    "cross_section_recall": 0.0,
+    "cross_found": "0/13",
+    "actor_accuracy": 0.429,
+    "actor_correct": "3/7",
+    "link_precision_lower_bound": null,
+    "pred_links_good": "0/0"
+  }
+}
+D1  dev     found 0/7
+      missed: Records subject to a legal hold must not be deleted
+      missed: must be excluded from routine disposal consideration
+      missed: Final disposal approval must be obtained from an authorized Data Governance approver
+      missed: must not independently approve the disposal of records
+      missed: emergency archival does not remove the requirement
+      missed: The applicable disposal conditions described in this policy must also be satisfied
+      missed: Approved archival and disposal proposals
+D2  dev     found 0/3 actor=None WRONG
+      missed: unless a longer period is required by applicable regulation
+      missed: the longest applicable retention period must be followed
+      missed: overrides the normal archival disposal schedule
+D3  dev     found 0/3 actor=None WRONG
+      missed: five-year retention requirement must be calculated from the account closure date
+      missed: Where an account is reopened after closure
+      missed: overrides the normal archival disposal schedule
+D4  dev     found 0/3 actor=None WRONG
+      missed: integrity of the archived package must be verified by recalculating the hash
+      missed: emergency archival does not remove the requirement for data integrity verification
+      missed: Data integrity verification results
+D5  dev     found 0/5 actor=None WRONG
+      missed: If the calculated hash does not match the original hash
+      missed: must not be approved for final archival completion
+      missed: emergency archival does not remove the requirement for data integrity verification
+      missed: Data integrity verification results
+      missed: Any failure to perform the required archival assessment, integrity verification
+D6  dev     found 0/3 actor=None WRONG
+      missed: must prepare an archival eligibility report
+      missed: Quarterly archival eligibility reports
+      missed: Any failure to perform the required archival assessment
+D7  dev     found 0/1
+      missed: Archival access logs
+T1  dev     found 0/7 actor=None WRONG
+      missed: request a time-bound exception under Section 7
+      missed: An exception request must be raised by the Technology Asset Owner before the remediation target expires
+      missed: Exceptions for Critical or High findings require approval from the Head of Information Security
+      missed: No exception may exceed 90 calendar days
+      missed: does not change the original severity or reset the remediation clock
+      missed: may be closed only after a verification scan
+      missed: Critical findings that remain open beyond their target must be reported
+T2  dev     found 0/4 actor=None WRONG
+      missed: An exception request must be raised by the Technology Asset Owner before the remediation target expires
+      missed: Exceptions for Critical or High findings require approval from the Head of Information Security
+      missed: No exception may exceed 90 calendar days
+      missed: may be closed only after a verification scan
+T3  dev     found 0/3 actor='asset owner' ok
+      missed: An exception request must be raised by the Technology Asset Owner
+      missed: No exception may exceed 90 calendar days
+      missed: Exceptions for Critical or High findings require approval
+T4  dev     found 0/2 actor=None WRONG
+      missed: If a verification scan cannot be completed within five business days
+      missed: Verification scans or equivalent closure test results
+T5  dev     found 0/2 actor=None WRONG
+      missed: A scan that fails to cover an asset
+      missed: Vulnerability scan reports and scan coverage records
+T6  dev     found 0/2
+      missed: Emergency containment does not remove the requirement to record the change
+      missed: Remediation tickets, change approvals and deployment records
+V1  dev     found 0/4
+      missed: An exception must identify the finding, business justification
+      missed: An exception without an authorized approver or expiry date is incomplete
+      missed: cannot be marked remediated solely because a ticket was closed
+      missed: exception approvals
+V2  dev     found 0/2
+      missed: An exception must identify the finding, business justification
+      missed: An exception without an authorized approver or expiry date is incomplete
+V3  dev     found 0/1
+      missed: cannot be marked remediated solely because a ticket was closed
+I1  heldout found 0/2 actor=None WRONG
+      missed: Evidence access must be restricted to authorized investigators
+      missed: Evidence inventory and chain-of-custody records
+I2  heldout found 0/2 actor=None WRONG
+      missed: Closure rationale must be recorded
+      missed: maintain a record of decisions, approvals, recipients and notification times
+I3  heldout found 0/2 actor=None WRONG
+      missed: document the rationale for classification and all material changes to severity
+      missed: Incident register and severity assessment
+I4  heldout found 0/1
+      missed: Triage, containment, eradication and recovery records
+I5  heldout found 0/1 actor='Security Operations' ok
+      missed: Incident register and severity assessment
+S1  heldout found 0/3 actor='System owners' ok
+      missed: Review exceptions must be assigned an owner and remediation date
+      missed: Exceptions require approval from the system owner and Information Security
+      missed: User and privileged access review results
+S2  heldout found 0/3
+      missed: retrospective approval and review must occur by the next business day
+      missed: Emergency access logs and retrospective approvals
+      missed: unless an approved emergency process is invoked
+S3  heldout found 0/4 actor=None WRONG
+      missed: For involuntary or high-risk departures
+      missed: Human Resources or the relevant sponsor must notify the access administration function
+      missed: Joiner, mover and leaver notifications and completion evidence
+      missed: overdue revocations
+S4  heldout found 0/2
+      missed: Access must not be enabled solely on the basis of an email
+      missed: Approved access requests and authorization records
+S5  heldout found 0/2 actor='provisioning team' ok
+      missed: Line manager and application owner
+      missed: Recorded manager and system/data owner approval

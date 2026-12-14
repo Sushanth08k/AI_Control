@@ -1,0 +1,346 @@
+{
+  "summary": {
+    "dev": {
+      "items": 16,
+      "anchors_found": 16,
+      "link_recall": 0.0,
+      "links_found": "0/52",
+      "cross_section_recall": 0.0,
+      "cross_found": "0/41",
+      "actor_accuracy": 0.1,
+      "actor_correct": "1/10",
+      "link_precision_lower_bound": null,
+      "pred_links_good": "0/0"
+    },
+    "heldout": {
+      "items": 10,
+      "anchors_found": 10,
+      "link_recall": 0.0,
+      "links_found": "0/22",
+      "cross_section_recall": 0.0,
+      "cross_found": "0/13",
+      "actor_accuracy": 0.429,
+      "actor_correct": "3/7",
+      "link_precision_lower_bound": null,
+      "pred_links_good": "0/0"
+    }
+  },
+  "items": [
+    {
+      "id": "D1",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Records subject to a legal hold must not be deleted",
+        "must be excluded from routine disposal consideration",
+        "Final disposal approval must be obtained from an authorized Data Governance approver",
+        "must not independently approve the disposal of records",
+        "emergency archival does not remove the requirement",
+        "The applicable disposal conditions described in this policy must also be satisfied",
+        "Approved archival and disposal proposals"
+      ]
+    },
+    {
+      "id": "D2",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "unless a longer period is required by applicable regulation",
+        "the longest applicable retention period must be followed",
+        "overrides the normal archival disposal schedule"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "D3",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "five-year retention requirement must be calculated from the account closure date",
+        "Where an account is reopened after closure",
+        "overrides the normal archival disposal schedule"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "D4",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "integrity of the archived package must be verified by recalculating the hash",
+        "emergency archival does not remove the requirement for data integrity verification",
+        "Data integrity verification results"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "D5",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "If the calculated hash does not match the original hash",
+        "must not be approved for final archival completion",
+        "emergency archival does not remove the requirement for data integrity verification",
+        "Data integrity verification results",
+        "Any failure to perform the required archival assessment, integrity verification"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "D6",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "must prepare an archival eligibility report",
+        "Quarterly archival eligibility reports",
+        "Any failure to perform the required archival assessment"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "D7",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Archival access logs"
+      ]
+    },
+    {
+      "id": "T1",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "request a time-bound exception under Section 7",
+        "An exception request must be raised by the Technology Asset Owner before the remediation target expires",
+        "Exceptions for Critical or High findings require approval from the Head of Information Security",
+        "No exception may exceed 90 calendar days",
+        "does not change the original severity or reset the remediation clock",
+        "may be closed only after a verification scan",
+        "Critical findings that remain open beyond their target must be reported"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "T2",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "An exception request must be raised by the Technology Asset Owner before the remediation target expires",
+        "Exceptions for Critical or High findings require approval from the Head of Information Security",
+        "No exception may exceed 90 calendar days",
+        "may be closed only after a verification scan"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "T3",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "An exception request must be raised by the Technology Asset Owner",
+        "No exception may exceed 90 calendar days",
+        "Exceptions for Critical or High findings require approval"
+      ],
+      "actor": "asset owner",
+      "actor_ok": true
+    },
+    {
+      "id": "T4",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "If a verification scan cannot be completed within five business days",
+        "Verification scans or equivalent closure test results"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "T5",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "A scan that fails to cover an asset",
+        "Vulnerability scan reports and scan coverage records"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "T6",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Emergency containment does not remove the requirement to record the change",
+        "Remediation tickets, change approvals and deployment records"
+      ]
+    },
+    {
+      "id": "V1",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "An exception must identify the finding, business justification",
+        "An exception without an authorized approver or expiry date is incomplete",
+        "cannot be marked remediated solely because a ticket was closed",
+        "exception approvals"
+      ]
+    },
+    {
+      "id": "V2",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "An exception must identify the finding, business justification",
+        "An exception without an authorized approver or expiry date is incomplete"
+      ]
+    },
+    {
+      "id": "V3",
+      "split": "dev",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "cannot be marked remediated solely because a ticket was closed"
+      ]
+    },
+    {
+      "id": "I1",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Evidence access must be restricted to authorized investigators",
+        "Evidence inventory and chain-of-custody records"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "I2",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Closure rationale must be recorded",
+        "maintain a record of decisions, approvals, recipients and notification times"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "I3",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "document the rationale for classification and all material changes to severity",
+        "Incident register and severity assessment"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "I4",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Triage, containment, eradication and recovery records"
+      ]
+    },
+    {
+      "id": "I5",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Incident register and severity assessment"
+      ],
+      "actor": "Security Operations",
+      "actor_ok": true
+    },
+    {
+      "id": "S1",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Review exceptions must be assigned an owner and remediation date",
+        "Exceptions require approval from the system owner and Information Security",
+        "User and privileged access review results"
+      ],
+      "actor": "System owners",
+      "actor_ok": true
+    },
+    {
+      "id": "S2",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "retrospective approval and review must occur by the next business day",
+        "Emergency access logs and retrospective approvals",
+        "unless an approved emergency process is invoked"
+      ]
+    },
+    {
+      "id": "S3",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "For involuntary or high-risk departures",
+        "Human Resources or the relevant sponsor must notify the access administration function",
+        "Joiner, mover and leaver notifications and completion evidence",
+        "overdue revocations"
+      ],
+      "actor": null,
+      "actor_ok": false
+    },
+    {
+      "id": "S4",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Access must not be enabled solely on the basis of an email",
+        "Approved access requests and authorization records"
+      ]
+    },
+    {
+      "id": "S5",
+      "split": "heldout",
+      "anchor_found": true,
+      "found": [],
+      "missed": [
+        "Line manager and application owner",
+        "Recorded manager and system/data owner approval"
+      ],
+      "actor": "provisioning team",
+      "actor_ok": true
+    }
+  ]
+}

@@ -5,6 +5,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from .associator import CrossContextAssociator
 from .context_graph import ContextGraphBuilder
+from .cross_section import CrossSectionAssembler
 from .dependency_graph import RequirementDependencyBuilder
 from .fragment_extractor import FragmentExtractor
 from .graph_evaluation import GraphQualityEvaluator
@@ -29,7 +30,7 @@ from .validator import RequirementValidator
 class ControlExtractionPipeline:
     """End-to-end 7-stage Control Requirement Reconstruction Pipeline with cross-cutting enhancements."""
 
-    def __init__(self, *, use_embeddings: bool = True) -> None:
+    def __init__(self, *, use_embeddings: bool = True, cross_section: bool = True) -> None:
         from .local_embeddings import local_provider
         self.embedding_provider = local_provider() if use_embeddings else None
         self.metadata_extractor = PolicyMetadataExtractor()
@@ -41,6 +42,8 @@ class ControlExtractionPipeline:
         self.validator = RequirementValidator()
         self.dependency_builder = RequirementDependencyBuilder(self.embedding_provider)
         self.graph_evaluator = GraphQualityEvaluator()
+        # Stage H: link each requirement to its fragments in other sections.
+        self.cross_section = CrossSectionAssembler() if cross_section else None
         self.multi_doc_reconstructor = MultiDocumentRequirementReconstructor(
             graph_builder=self.graph_builder,
             associator=self.associator,
@@ -126,7 +129,7 @@ class ControlExtractionPipeline:
                 )
             )
 
-        return self.multi_doc_reconstructor.reconstruct_documents(packages)
+        return self._assemble(self.multi_doc_reconstructor.reconstruct_documents(packages))
 
     def compare_documents(self, result: ExtractionResult):
         """Opt-in comparison only. Never attach links or change extracted fields."""
@@ -248,7 +251,7 @@ class ControlExtractionPipeline:
                 }
             )
 
-        return ExtractionResult(
+        return self._assemble(ExtractionResult(
             unclassified_statements=parsed_doc.metadata.get("unclassified_statements", []),
             metadata=metadata,
             policy_metadata=policy_meta,
@@ -265,4 +268,9 @@ class ControlExtractionPipeline:
             graph_stats=graph_stats,
             dependency_graph_stats=dep_graph_stats,
             graph_quality_report=graph_quality,
-        )
+        ))
+
+    def _assemble(self, result: ExtractionResult) -> ExtractionResult:
+        if self.cross_section is not None:
+            self.cross_section.assemble(result)
+        return result

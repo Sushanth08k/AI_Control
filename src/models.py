@@ -339,6 +339,24 @@ class ValidationIssue(BaseModel):
     severity: str = "warning"
 
 
+class CrossSectionLink(BaseModel):
+    """A fragment from elsewhere in the same policy that completes a requirement.
+
+    Produced by the cross-section assembly pass (src/cross_section.py). The link
+    records why it was made; it does not rewrite the anchor's own fields."""
+    role: str  # exception | approval | constraint | condition | closure | escalation | evidence | reference | related
+    text: str
+    requirement_id: Optional[str] = None  # set when the linked text is itself an extracted requirement
+    section: Optional[str] = None
+    section_title: Optional[str] = None
+    page: Optional[int] = None
+    fragment_id: Optional[str] = None
+    block_id: Optional[str] = None
+    basis: str = ""
+    shared_terms: List[str] = Field(default_factory=list)
+    score: float = 0.0
+
+
 class ControlRequirement(BaseModel):
     requirement_id: str
     source_identifier: Optional[str] = None
@@ -387,6 +405,8 @@ class ControlRequirement(BaseModel):
     document_names: List[str] = Field(default_factory=list)
     section_hierarchy: List[str] = Field(default_factory=list)
     association_explanation: str = ""
+    cross_section_context: List[CrossSectionLink] = Field(default_factory=list)
+    duplicate_of: Optional[str] = None
 
 
 class ExtractionMetadata(BaseModel):
