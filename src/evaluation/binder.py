@@ -38,8 +38,8 @@ class SchemaBinder:
     """Layer 4: Deterministic binder mapping RequirementIR slots to DB tables/columns and file sources."""
 
     DEFAULT_HINTS: Dict[str, tuple[str, str, List[str], str]] = {
-        "vulnerability": ("bank_core", "db_vulnerabilities", ["vulnerability_id", "severity", "discovered_at", "status", "patched_at", "exception_status", "exception_id", "exception_reason", "exception_approved_by", "exception_expires_at", "compensating_control", "remediation_verified"], "vulnerability_id"),
-        "finding": ("bank_core", "db_vulnerabilities", ["vulnerability_id", "severity", "discovered_at", "status", "patched_at", "exception_status", "exception_id", "exception_reason", "exception_approved_by", "exception_expires_at", "compensating_control", "remediation_verified"], "vulnerability_id"),
+        "vulnerability": ("bank_core", "db_vulnerabilities", ["vulnerability_id", "severity", "discovered_at", "status", "patched_at", "exception_status", "exception_id", "exception_reason", "exception_approved_by", "exception_expires_at", "compensating_control", "remediation_verified", "verification_evidence"], "vulnerability_id"),
+        "finding": ("bank_core", "db_vulnerabilities", ["vulnerability_id", "severity", "discovered_at", "status", "patched_at", "exception_status", "exception_id", "exception_reason", "exception_approved_by", "exception_expires_at", "compensating_control", "remediation_verified", "verification_evidence"], "vulnerability_id"),
         "legal hold": ("bank_core", "legal_holds", ["hold_id", "account_id", "reason", "active", "placed_at"], "account_id"),
         "archive": ("bank_archive", "transactions_archive", ["txn_id", "account_id", "txn_date", "row_hash", "archived_at", "archive_run_id"], "txn_id"),
         "retention": ("bank_archive", "transactions_archive", ["txn_id", "account_id", "txn_date", "row_hash", "archived_at", "archive_run_id"], "txn_id"),

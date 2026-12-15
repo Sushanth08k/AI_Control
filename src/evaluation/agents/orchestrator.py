@@ -55,6 +55,10 @@ class OrchestrationReport(BaseModel):
     doc_chunks_retrieved: int = 0
     source_issues: List[str] = Field(default_factory=list)
     source_manifest: List[EvidenceSourceManifest] = Field(default_factory=list)
+    # Every evidence atom gathered for this evaluation, approved or rejected by the critic,
+    # with its provenance (SQL, table, key, file, page, line, quote) and critic notes.
+    # Reporting only: the verdict is computed before this list is attached.
+    evidence_atoms: List[EvidenceAtom] = Field(default_factory=list)
     source_status: Literal[
         "source_not_provided",
         "parse_failed",
@@ -349,6 +353,7 @@ class EvidenceOrchestrator:
             source_issues=source_issues,
             source_manifest=final_manifest,
             source_status=source_status,
+            evidence_atoms=[atom.model_copy(deep=True) for atom in collected_atoms],
         )
 
     def _schema_binding_prompt(

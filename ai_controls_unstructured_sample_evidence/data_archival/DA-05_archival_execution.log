@@ -1,0 +1,10 @@
+SYNTHETIC SAMPLE — FOR RESEARCH AND TESTING ONLY
+2026-11-30T09:02:11Z INFO batch=ARC-2026-041 event=selection_started source=CoreLedger
+2026-11-30T09:03:02Z INFO batch=ARC-2026-041 eligible_records=120
+2026-11-30T09:03:18Z WARN batch=ARC-2026-041 excluded_records=2 reason=legal_hold
+2026-11-30T09:05:44Z INFO batch=ARC-2026-041 transfer_started destination=ArchiveStore
+2026-11-30T09:08:20Z INFO batch=ARC-2026-041 transferred_records=120
+2026-11-30T09:09:02Z INFO batch=ARC-2026-041 checksum_job=CHK-884 status=completed
+2026-11-30T09:09:03Z INFO batch=ARC-2026-041 checksum_matches=120 checksum_mismatches=0
+2026-11-30T09:10:14Z INFO batch=ARC-2026-041 status=completed
+NOTE: This log contains no disposition approval events.

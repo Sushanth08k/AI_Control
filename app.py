@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import streamlit as st
 
@@ -16,341 +17,304 @@ st.set_page_config(
     layout="wide",
 )
 
+WORKSPACE = Path(".").resolve()
+EVIDENCE_ROOT = WORKSPACE / "ai_controls_unstructured_sample_evidence"
+# The two control domains of the demo, with the evidence folder registered for each.
+DOMAIN_EVIDENCE_DIRS = {
+    "data_archival": EVIDENCE_ROOT / "data_archival",
+    "vulnerability_management": EVIDENCE_ROOT / "vulnerability_management",
+}
+# Isolated per-domain copies built by bench/build_demo_datasets.py (originals stay untouched).
+DEMO_DATASETS = WORKSPACE / "datasets" / "demo"
+DEFAULT_AS_OF = "2026-11-28"  # assessment date used throughout the synthetic evidence bundle
+VERDICTS = ["PASS", "FAIL", "INCONCLUSIVE", "NON_EVALUABLE"]
+VERDICT_ICONS = {"PASS": "🟢", "FAIL": "🔴", "INCONCLUSIVE": "🟡", "NON_EVALUABLE": "⚪"}
+PIPELINE_STAGES = [
+    "Policy metadata",
+    "A · Document parsing (sections, tables, pages)",
+    "B · Fragment discovery",
+    "C · Context graph",
+    "D · Cross-context association",
+    "E · Requirement reconstruction",
+    "G · Requirement dependency graph",
+    "F · Validation and completeness",
+    "H · Cross-section assembly",
+]
+PAGES = [
+    ("overview", "Overview"),
+    ("upload", "1 · Upload & extract"),
+    ("requirements", "2 · Requirements explorer"),
+    ("graphs", "3 · Graph explorer"),
+    ("evaluate", "4 · Evaluate controls"),
+    ("results", "5 · Evaluation results"),
+    ("evidence", "6 · Evidence explorer"),
+    ("research", "Research & technical details"),
+]
+
+
+# --------------------------------------------------------------------------- state
+
 
 def _file_registry() -> FileEvidenceRegistry:
+    """Evidence registry with the two domain folders registered once per session."""
     if "file_registry" not in st.session_state:
-        st.session_state["file_registry"] = FileEvidenceRegistry()
+        registry = FileEvidenceRegistry()
+        for domain, folder in DOMAIN_EVIDENCE_DIRS.items():
+            if folder.is_dir():
+                registry.register_source(domain, folder, domain=domain)
+        st.session_state["file_registry"] = registry
     return st.session_state["file_registry"]
 
 
-def _database_state():
+def _database_registry() -> BankDatabaseRegistry:
     if "_ui_database_registry" not in st.session_state:
-        st.session_state["_ui_database_registry"] = BankDatabaseRegistry()
+        st.session_state["_ui_database_registry"] = BankDatabaseRegistry(".")
+    return st.session_state["_ui_database_registry"]
+
+
+def _domain_database_registries() -> Dict[str, BankDatabaseRegistry]:
+    """Per-domain database copies, when they have been built; otherwise none (originals are used)."""
+    if "_ui_domain_db_registries" not in st.session_state:
+        registries = {}
+        for domain in DOMAIN_EVIDENCE_DIRS:
+            root = DEMO_DATASETS / domain / "db"
+            if (root / "bank_core.db").exists():
+                registries[domain] = BankDatabaseRegistry(root)
+        st.session_state["_ui_domain_db_registries"] = registries
+    return st.session_state["_ui_domain_db_registries"]
+
+
+def _database_state():
+    registry = _database_registry()
     if "_ui_database_statuses" not in st.session_state:
-        st.session_state["_ui_database_statuses"] = st.session_state[
-            "_ui_database_registry"
-        ].inspect_all()
+        st.session_state["_ui_database_statuses"] = registry.inspect_all()
     if "_ui_database_sample_rows" not in st.session_state:
         st.session_state["_ui_database_sample_rows"] = {}
-    return (
-        st.session_state["_ui_database_registry"],
-        st.session_state["_ui_database_statuses"],
-    )
+    return registry, st.session_state["_ui_database_statuses"]
+
+
+def _clear_policy_results() -> None:
+    """A previous document's extraction and evaluation cannot describe a new selection."""
+    for key in ("extraction_result", "evaluation_run", "requirement_plan", "selected_requirement_id",
+                "selected_record_key"):
+        st.session_state.pop(key, None)
+
+
+def _goto(page: str) -> None:
+    st.session_state["page"] = page
+
+
+def _requirement_plan(result: ExtractionResult):
+    """Compiled IR and binder-derived domain per requirement (computed once per extraction)."""
+    if "requirement_plan" not in st.session_state:
+        from src.evaluation.compiler import RequirementIRCompiler
+        from src.evaluation.runner import assign_domains
+
+        irs = RequirementIRCompiler().compile_all(result.requirements, result.dependencies)
+        assignments = assign_domains(irs, _database_registry())
+        st.session_state["requirement_plan"] = {
+            "irs": {ir.requirement_id: ir for ir in irs},
+            "domains": {a.requirement_id: a for a in assignments},
+        }
+    return st.session_state["requirement_plan"]
+
+
+def _domain_label(domain: str) -> str:
+    from src.evaluation.runner import DOMAIN_LABELS
+
+    return DOMAIN_LABELS.get(domain, domain)
+
+
+def _show(value: Any) -> bool:
+    return value not in (None, "", [], {})
+
+
+# --------------------------------------------------------------------------- overview
 
 
 def render_overview(file_registry: FileEvidenceRegistry) -> None:
     st.header("Overview")
     st.caption(
-        "A traceable workflow for reconstructing control requirements, managing "
-        "evidence, and evaluating controls."
+        "Document upload → requirement extraction → requirement inspection → context and "
+        "dependency graphs → control evaluation → evidence and proof traces. Every number on "
+        "these pages is read from the extraction result or the evaluation engine's reports."
     )
-
-    extraction_result = st.session_state.get("extraction_result")
+    result: Optional[ExtractionResult] = st.session_state.get("extraction_result")
+    run = st.session_state.get("evaluation_run")
     sources = file_registry.list_sources()
-    discovered_files = sum(source.total_files_discovered for source in sources)
-    parsed_files = sum(source.parsed_count for source in sources)
-    reports = st.session_state.get("step3_reports")
 
-    policy_status = "Requirements ready" if extraction_result else "Not extracted"
-    evidence_status = (
-        f"{len(sources)} registered source{'s' if len(sources) != 1 else ''}"
-        if sources
-        else "No sources registered"
-    )
-    evaluation_status = "Results available" if reports else "Not run"
-
-    policy_col, evidence_col, evaluation_col = st.columns(3)
-    with policy_col:
-        st.metric("Policy & requirements", policy_status)
-        if extraction_result:
-            metadata = extraction_result.metadata
-            st.caption(
-                f"{metadata.document_name} · "
-                f"{len(extraction_result.requirements)} reconstructed requirements"
-            )
-        else:
-            st.caption("Upload a policy and explicitly start extraction.")
-    with evidence_col:
-        st.metric("Evidence management", evidence_status)
-        st.caption(
-            f"{discovered_files} files discovered · {parsed_files} parsed"
-        )
-    with evaluation_col:
-        st.metric("Control evaluation", evaluation_status)
-        if reports:
-            st.caption(f"{len(reports)} requirement evaluation results")
-        else:
-            st.caption("Evaluation is started explicitly from its own view.")
-
-    st.subheader("Workflow")
-    step1, step2, step3 = st.columns(3)
-    with step1:
-        st.markdown("**1 · Policy and requirements**")
-        st.write("Upload a policy, extract requirements, and inspect source traceability.")
-    with step2:
-        st.markdown("**2 · Evidence management**")
-        st.write("Register available evidence sources and inspect registered content.")
-    with step3:
-        st.markdown("**3 · Control evaluation**")
-        st.write("Select an evaluation mode and review verdicts, explanations, and proof.")
+    steps = [
+        ("upload", "Upload & extract", bool(result),
+         f"{result.metadata.document_name} · {len(result.requirements)} requirements" if result else "No policy extracted yet"),
+        ("requirements", "Explore requirements", bool(result),
+         f"{sum(r.review_required for r in result.requirements)} flagged for review" if result else "Needs extraction"),
+        ("graphs", "Explore graphs", bool(result),
+         f"{len(result.fragments)} fragments · {len(result.dependencies)} dependencies" if result else "Needs extraction"),
+        ("evaluate", "Evaluate controls", bool(run),
+         f"{len(run.records)} evaluations · as of {run.as_of}" if run else "Not run"),
+        ("results", "Review results", bool(run),
+         " · ".join(f"{v} {n}" for v, n in Counter(r.report.result.verdict.value for r in run.records).items()) if run else "Not run"),
+        ("evidence", "Inspect evidence", bool(sources),
+         f"{len(sources)} sources · {sum(s.parsed_count for s in sources)} files parsed"),
+    ]
+    done = sum(1 for _, _, ok, _ in steps if ok)
+    st.progress(done / len(steps), text=f"{done} of {len(steps)} workflow stages complete")
+    columns = st.columns(3)
+    for index, (page, title, ok, caption) in enumerate(steps):
+        with columns[index % 3].container(border=True):
+            st.markdown(f"**{index + 1} · {title}** {'✅' if ok else '⏳'}")
+            st.caption(caption)
+            st.button("Open", key=f"overview_open_{page}", on_click=_goto, args=(page,))
 
 
-def render_evidence_management(
-    file_registry: FileEvidenceRegistry, db_registry: BankDatabaseRegistry
-) -> None:
-    st.header("Evidence Management")
+
+# --------------------------------------------------------------------------- upload
+
+
+def render_upload() -> None:
+    st.header("1 · Upload policy documents and extract requirements")
     st.caption(
-        "Inspect configured databases and explicitly register or refresh unstructured "
-        "evidence. Database access remains read-only."
+        "Extraction is deterministic and local. It starts only when you press **Start extraction**."
     )
-
-    with st.container(border=True):
-        st.subheader("Structured evidence · databases")
-        statuses = st.session_state["_ui_database_statuses"]
-        if st.button("Refresh database status", key="db_refresh_status"):
-            statuses = db_registry.inspect_all()
-            st.session_state["_ui_database_statuses"] = statuses
-            st.session_state["_ui_database_sample_rows"] = {}
-            st.success("Database status refreshed.")
-        for status in statuses.values():
-            if status.connected:
-                st.success(f"**{status.db_name}** — {status.table_count} tables")
-            else:
-                st.error(f"**{status.db_name}** — {status.error}")
-        if any(status.connected for status in statuses.values()):
-            selected_database = st.selectbox(
-                "Inspect Database",
-                [key for key, status in statuses.items() if status.connected],
-                key="sidebar_db_select",
-            )
-            selected_status = statuses[selected_database]
-            if selected_status.tables:
-                selected_table_label = st.selectbox(
-                    "Inspect Table",
-                    [
-                        f"{table.table_name} ({table.row_count} rows)"
-                        for table in selected_status.tables
-                    ],
-                    key="sidebar_tbl_select",
-                )
-                selected_table = selected_table_label.split(" (")[0]
-                table_info = next(
-                    table
-                    for table in selected_status.tables
-                    if table.table_name == selected_table
-                )
-                st.caption(
-                    "Columns: "
-                    + ", ".join(
-                        f"`{column.name}` ({column.data_type})"
-                        for column in table_info.columns
-                    )
-                )
-                if st.checkbox("Preview sample rows", key="sidebar_preview_rows"):
-                    sample_cache: Dict[str, Any] = st.session_state[
-                        "_ui_database_sample_rows"
-                    ]
-                    cache_key = f"{selected_database}:{selected_table}"
-                    if cache_key not in sample_cache:
-                        sample_cache[cache_key] = db_registry.connectors[
-                            selected_database
-                        ].get_sample_rows(selected_table, limit=5)
-                    st.dataframe(
-                        sample_cache[cache_key],
-                        use_container_width=True,
-                    )
-
-    with st.container(border=True):
-        st.subheader("Unstructured evidence · file sources")
-        workspace_root = Path(".").resolve()
-        directory_input = st.text_input(
-            "Directory path (relative to workspace)",
-            value="ai_controls_unstructured_sample_evidence/data_archival",
-            key="unstruct_dir_input",
-        )
-        domain_input = st.text_input(
-            "Domain label",
-            value="data_archival",
-            key="unstruct_domain_input",
-        )
-        role_input = st.selectbox(
-            "Source role",
+    uploaded_files = st.file_uploader(
+        "Policy or control documents",
+        type=["pdf", "docx", "txt", "md"],
+        accept_multiple_files=True,
+        on_change=_clear_policy_results,
+        help="PDF (scanned PDFs need Tesseract for OCR), DOCX, TXT, Markdown.",
+    )
+    result: Optional[ExtractionResult] = st.session_state.get("extraction_result")
+    if uploaded_files:
+        extracted_names = {item["document_name"] for item in (result.document_results if result else [])}
+        if result and not extracted_names:
+            extracted_names = {result.metadata.document_name}
+        st.dataframe(
             [
-                "Infer from file name/type",
-                "policy",
-                "procedure",
-                "execution",
-                "correspondence",
-                "unknown",
-            ],
-            key="unstruct_source_role",
-        )
-        scope_input = st.text_input(
-            "Declared source scope (optional)",
-            key="unstruct_source_scope",
-        )
-        entities_input = st.text_input(
-            "Applicable entity IDs (comma-separated, optional)",
-            key="unstruct_applicable_entities",
-        )
-        actor_role_input = st.text_input(
-            "Declared actor role (optional)",
-            key="unstruct_actor_role",
-        )
-        authority_enabled = st.checkbox(
-            "Declare source authority level",
-            key="unstruct_authority_enabled",
-        )
-        authority_level_input = (
-            st.number_input(
-                "Authority level (0-100)",
-                min_value=0,
-                max_value=100,
-                value=50,
-                key="unstruct_authority_level",
-            )
-            if authority_enabled
-            else None
-        )
-        register_col, refresh_col = st.columns(2)
-        if register_col.button("Register Directory", key="btn_reg_dir"):
-            candidate_path = (workspace_root / directory_input).resolve()
-            if (
-                not candidate_path.is_relative_to(workspace_root)
-                or not candidate_path.exists()
-                or not candidate_path.is_dir()
-            ):
-                st.error("Invalid directory path inside workspace.")
-            else:
-                source_id = f"src-{len(file_registry.list_sources()) + 1}"
-                try:
-                    applicable_entities = [
-                        value.strip().upper()
-                        for value in entities_input.split(",")
-                        if value.strip()
-                    ]
-                    summary = file_registry.register_source(
-                        source_id,
-                        candidate_path,
-                        domain=domain_input or candidate_path.name,
-                        source_role=(
-                            None
-                            if role_input == "Infer from file name/type"
-                            else role_input
-                        ),
-                        source_scope=scope_input.strip() or None,
-                        actor_role=actor_role_input.strip() or None,
-                        authority_level=(
-                            int(authority_level_input)
-                            if authority_level_input is not None
-                            else None
-                        ),
-                        applicable_entities=applicable_entities,
-                    )
-                    selected_for_evaluation = st.session_state.get(
-                        "step3_evidence_sources"
-                    )
-                    if selected_for_evaluation is not None:
-                        source_label = (
-                            f"{summary.domain} — {summary.source_name} "
-                            f"({summary.source_id})"
-                        )
-                        st.session_state["step3_evidence_sources"] = list(
-                            dict.fromkeys(
-                                [*selected_for_evaluation, source_label]
-                            )
-                        )
-                    st.success(
-                        f"Registered {summary.source_name}: "
-                        f"{summary.parsed_count}/{summary.total_files_discovered} parsed."
-                    )
-                except Exception as exc:
-                    st.error(f"Registration failed: {exc}")
-        if refresh_col.button("Refresh All", key="btn_ref_dirs"):
-            file_registry.refresh_all()
-            st.info("Refreshed all unstructured sources.")
-
-        sources = file_registry.list_sources()
-        if not sources:
-            st.caption("No unstructured source directories registered yet.")
-        else:
-            for source in sources:
-                st.markdown(
-                    f"- **{source.domain}** (`{source.source_name}`): "
-                    f"{source.total_files_discovered} files "
-                    f"({source.parsed_count} parsed, {source.failed_count} failed, "
-                    f"{source.unsupported_count} unsupported, "
-                    f"{source.duplicate_count} dup)"
-                )
-                for error in source.errors:
-                    st.warning(error)
-
-            all_documents = file_registry.list_documents()
-            domains = ["All"] + sorted(
-                {document.domain for document in all_documents if document.domain}
-            )
-            formats = ["All"] + sorted(
                 {
-                    document.file_type
-                    for document in all_documents
-                    if document.file_type
+                    "Document": f.name,
+                    "Format": Path(f.name).suffix.lstrip(".").upper(),
+                    "Size (bytes)": f.size,
+                    "Status": "Extracted" if f.name in extracted_names else "Ready to extract",
                 }
+                for f in uploaded_files
+            ],
+            hide_index=True,
+            use_container_width=True,
+        )
+        if len(uploaded_files) > 1:
+            st.caption("Several documents are extracted together; each keeps its own context.")
+        if st.button("Start extraction", type="primary"):
+            _clear_policy_results()
+            with st.status("Running the extraction pipeline…", expanded=True) as status:
+                st.write("The pipeline runs these stages in one call:")
+                st.markdown("\n".join(f"- {stage}" for stage in PIPELINE_STAGES))
+                try:
+                    from src.pipeline import ControlExtractionPipeline
+
+                    pipeline = ControlExtractionPipeline()
+                    if len(uploaded_files) == 1:
+                        result = pipeline.run_bytes(uploaded_files[0].getvalue(), uploaded_files[0].name)
+                    else:
+                        result = pipeline.run_bytes_batch(
+                            [(f.getvalue(), f.name) for f in uploaded_files]
+                        )
+                    st.session_state["extraction_result"] = result
+                    st.session_state["semantic_mode"] = (
+                        "Local MiniLM + rules" if pipeline.embedding_provider else "Rules only"
+                    )
+                    status.update(label="Extraction complete", state="complete", expanded=False)
+                except Exception as exc:
+                    status.update(label="Extraction failed", state="error", expanded=True)
+                    st.exception(exc)
+            result = st.session_state.get("extraction_result")
+
+    if result is None:
+        st.info("Upload a policy document and start extraction.")
+        return
+
+    metadata = result.metadata
+    source_col, extracted_col = st.columns(2)
+    with source_col.container(border=True):
+        st.subheader("Source document")
+        st.caption("What the parser found in the original file.")
+        st.markdown(
+            f"**{metadata.document_name}** · {metadata.file_type.upper()} · "
+            f"{metadata.num_pages or '?'} page(s)"
+        )
+        completeness = metadata.completeness
+        cols = st.columns(4)
+        cols[0].metric("Sections", metadata.num_sections)
+        cols[1].metric("Paragraphs", completeness.paragraphs_extracted)
+        cols[2].metric("Tables", len(result.tables))  # tables_extracted counts table rows, not tables
+        cols[3].metric("Lists", completeness.lists_extracted)
+        st.caption(f"Blocks accounted for: {completeness.accounted_blocks} of {completeness.total_blocks}")
+        if result.policy_metadata:
+            pm = result.policy_metadata
+            st.markdown(
+                f"Policy: {pm.policy_name or 'not found'} · version {pm.version or 'not found'} · "
+                f"effective {pm.effective_date or 'not found'}"
             )
-            selected_domain = st.selectbox(
-                "Filter by Domain",
-                domains,
-                key="unstruct_filter_dom",
-            )
-            selected_format = st.selectbox(
-                "Filter by Format",
-                formats,
-                key="unstruct_filter_fmt",
-            )
-            filtered_documents = file_registry.list_documents(
-                domain=selected_domain,
-                file_type=selected_format,
-            )
-            if filtered_documents:
-                selected_document_label = st.selectbox(
-                    "Inspect Document",
-                    [
-                        f"{document.document_id} — {document.document_name} "
-                        f"[{document.parse_status}]"
-                        for document in filtered_documents
-                    ],
-                    key="unstruct_sel_doc",
+        with st.expander("Section outline"):
+            for section in result.sections:
+                indent = "  " * max(section.level - 1, 0)
+                st.markdown(
+                    f"{indent}- **{section.number or ''}** {section.title} "
+                    f"(pages {section.page_start}–{section.page_end})"
                 )
-                document_id = selected_document_label.split(" — ")[0]
-                selected_document = file_registry.get_document(document_id)
-                if selected_document:
-                    st.json(selected_document.metadata.model_dump())
-                    if selected_document.full_text:
-                        st.text_area(
-                            "Extracted Text Preview",
-                            selected_document.full_text[:2000],
-                            height=150,
-                        )
-                    if st.checkbox(
-                        "Show Content Units & Provenance",
-                        key="unstruct_show_units",
-                    ):
-                        st.json(
-                            [
-                                unit.model_dump()
-                                for unit in selected_document.content_units[:20]
-                            ]
-                        )
+        if result.tables:
+            with st.expander(f"Tables ({len(result.tables)})"):
+                for table in result.tables:
+                    st.markdown(f"**{table.table_id}** {table.caption or ''} · page {table.page}")
+                    if table.rows:
+                        st.dataframe(table.rows, use_container_width=True)
+    with extracted_col.container(border=True):
+        st.subheader("Extracted requirements")
+        st.caption("What the pipeline reconstructed from it.")
+        if st.session_state.get("semantic_mode"):
+            st.caption(f"Matching method · {st.session_state['semantic_mode']}")
+        cols = st.columns(3)
+        cols[0].metric("Requirements", metadata.num_requirements)
+        cols[1].metric("Fragments", metadata.num_fragments)
+        cols[2].metric("Dependencies", len(result.dependencies))
+        cols = st.columns(3)
+        cols[0].metric("Review required", metadata.num_review_required)
+        cols[1].metric("Unresolved fragments", metadata.num_unresolved_fragments)
+        cols[2].metric("Cross-section links", sum(len(r.cross_section_context) for r in result.requirements))
+        st.caption(f"Extraction status: {metadata.extraction_status.value}")
+        if len(result.document_results) > 1:
+            st.dataframe(
+                [
+                    {"Document": d["document_name"], "Fragments": d["num_fragments"],
+                     "Requirements": d["num_single_doc_requirements"]}
+                    for d in result.document_results
+                ],
+                hide_index=True,
+            )
+        st.button("Explore requirements →", type="primary", on_click=_goto, args=("requirements",))
+    for warning in metadata.warnings:
+        st.warning(warning)
 
 
-def _requirement_table_rows(result: ExtractionResult) -> List[Dict[str, Any]]:
-    return [
-        {
+# --------------------------------------------------------------------------- requirements
+
+
+def _anchor_section(requirement) -> str:
+    for ref in requirement.source_fragments:
+        if ref.section or ref.section_title:
+            return " ".join(x for x in (ref.section, ref.section_title) if x)
+    return ""
+
+
+def _requirement_table_rows(result: ExtractionResult, plan: Optional[dict] = None) -> List[Dict[str, Any]]:
+    rows = []
+    for requirement in result.requirements:
+        row = {
             "Requirement ID": requirement.requirement_id,
-            "Document": ", ".join(requirement.document_ids),
-            "Source ID": requirement.source_identifier,
+            "Document": ", ".join(requirement.document_names or requirement.document_ids),
+            "Section": _anchor_section(requirement),
             "Requirement": requirement.requirement_text,
-            "Actor": requirement.actor,
             "Modality": requirement.modality.value,
+            "Actor": requirement.actor,
             "Action": requirement.action,
             "Object": requirement.object,
             "Condition": requirement.condition,
@@ -358,48 +322,71 @@ def _requirement_table_rows(result: ExtractionResult) -> List[Dict[str, Any]]:
             "Deadline": requirement.deadline,
             "Exception": requirement.exception,
             "Scope": requirement.scope,
+            "Confidence": requirement.confidence,
             "Review": requirement.review_required,
         }
-        for requirement in result.requirements
-    ]
+        if plan is not None:
+            assignment = plan["domains"].get(requirement.requirement_id)
+            ir = plan["irs"].get(requirement.requirement_id)
+            row["Domain"] = _domain_label(assignment.domain) if assignment else ""
+            row["Evidence needed"] = (
+                ", ".join(sorted({n.aspect for n in ir.aspect_needs})) if ir else ""
+            )
+        rows.append(row)
+    return rows
 
 
-def _render_requirement_detail(
-    result: ExtractionResult, requirement_id: str
-) -> None:
-    requirement = next(
-        item
-        for item in result.requirements
-        if item.requirement_id == requirement_id
-    )
+def _render_requirement_detail(result: ExtractionResult, requirement_id: str) -> None:
+    requirement = next(item for item in result.requirements if item.requirement_id == requirement_id)
     st.subheader(requirement.requirement_id)
-    st.markdown("**Reconstructed requirement**")
-    st.write(requirement.requirement_text)
-    if requirement.original_requirement_text:
-        st.markdown("**Original source wording**")
-        st.write(requirement.original_requirement_text)
-    if (
-        requirement.normalized_requirement_text
-        and requirement.normalized_requirement_text != requirement.requirement_text
-    ):
-        st.markdown("**Normalized text**")
-        st.write(requirement.normalized_requirement_text)
+    left, right = st.columns([3, 2])
+    with left:
+        if requirement.original_requirement_text:
+            st.markdown("**Original source wording**")
+            st.info(requirement.original_requirement_text)
+        st.markdown("**Reconstructed requirement**")
+        st.success(requirement.requirement_text)
+        if (
+            requirement.normalized_requirement_text
+            and requirement.normalized_requirement_text != requirement.requirement_text
+        ):
+            st.markdown("**Normalized text**")
+            st.write(requirement.normalized_requirement_text)
+    with right:
+        cols = st.columns(3)
+        cols[0].metric("Confidence", requirement.confidence)
+        cols[1].metric("Review", "Yes" if requirement.review_required else "No")
+        cols[2].metric("Source fragments", len(requirement.source_fragments))
+        if requirement.review_reasons:
+            st.warning("\n".join(f"- {reason}" for reason in requirement.review_reasons))
+        if requirement.duplicate_of:
+            st.info(f"Duplicate of {requirement.duplicate_of}")
 
-    st.markdown("**Structured attributes**")
+    st.markdown("**Structured attributes** (fields the extractor populated)")
     attribute_rows = [
         ("Source identifier", requirement.source_identifier),
+        ("Clause", requirement.clause_id),
+        ("Document", ", ".join(requirement.document_names)),
+        ("Section hierarchy", " › ".join(requirement.section_hierarchy)),
+        ("Actor", requirement.actor if requirement.actor else "not established by the extractor"),
+        ("Grammatical subject", requirement.grammatical_subject),
         ("Action", requirement.action),
+        ("Action lemma", requirement.action_lemma),
         ("Object", requirement.object),
-        ("Actor", requirement.actor),
         ("Scope", requirement.scope),
-        ("Frequency", requirement.frequency),
-        ("Time period", requirement.time_period),
-        ("Retention period", requirement.retention_period),
-        ("Retention start point", requirement.retention_start_point),
-        ("Deadline", requirement.deadline),
         ("Modality", requirement.modality.value),
         ("Condition", requirement.condition),
         ("Conditions", requirement.conditions),
+        ("Frequency", requirement.frequency),
+        ("Normalized frequency", requirement.normalized_frequency),
+        ("Time period", requirement.time_period),
+        ("Deadline", requirement.deadline),
+        ("Deadlines by tier", requirement.deadlines),
+        ("Normalized deadline", requirement.normalized_deadline),
+        ("Retention period", requirement.retention_period),
+        ("Retention periods by tier", requirement.retention_periods),
+        ("Normalized retention period", requirement.normalized_retention_period),
+        ("Retention start point", requirement.retention_start_point),
         ("Exception", requirement.exception),
         ("Exceptions", requirement.exceptions),
         ("Approval requirement", requirement.approval_requirement),
@@ -411,284 +398,763 @@ def _render_requirement_detail(
         ("Definitions", requirement.definitions),
     ]
     st.dataframe(
-        [
-            {
-                "Attribute": name,
-                "Value": "Not specified" if value is None else str(value),
-            }
-            for name, value in attribute_rows
-        ],
+        [{"Attribute": name, "Value": str(value)} for name, value in attribute_rows if _show(value)],
         use_container_width=True,
         hide_index=True,
     )
-
-    st.markdown("**Confidence and review**")
-    confidence_columns = st.columns(3)
-    confidence_columns[0].metric("Overall confidence", requirement.confidence)
-    confidence_columns[1].metric(
-        "Review required",
-        "Yes" if requirement.review_required else "No",
-    )
-    confidence_columns[2].metric("Source fragments", len(requirement.source_fragments))
-    if requirement.review_reasons:
-        st.warning("\n".join(requirement.review_reasons))
-    if requirement.contradictions:
-        for contradiction in requirement.contradictions:
-            st.error(
-                f"Contradiction ({contradiction.attribute}): "
-                f"{' vs '.join(contradiction.values)} — "
-                f"{contradiction.explanation}"
-            )
-    if requirement.association_explanation:
-        st.caption(f"Stage 4 association: {requirement.association_explanation}")
     with st.expander("Confidence breakdown"):
-        st.json(requirement.confidence_breakdown.model_dump())
+        st.dataframe(
+            [{"Component": k, "Score": v} for k, v in requirement.confidence_breakdown.model_dump().items()],
+            hide_index=True,
+        )
+    for contradiction in requirement.contradictions:
+        st.error(
+            f"Contradiction ({contradiction.attribute}): {' vs '.join(contradiction.values)} — "
+            f"{contradiction.explanation}"
+        )
 
-    dependency_edges = [
-        dependency
-        for dependency in result.dependencies
-        if dependency.source_requirement_id == requirement_id
-        or dependency.target_requirement_id == requirement_id
-    ]
-    if dependency_edges:
-        requirement_texts = {
-            item.requirement_id: item.requirement_text
-            for item in result.requirements
-        }
-        st.markdown("**Stage 7 requirement dependencies**")
-        for dependency in dependency_edges:
-            source_text = requirement_texts.get(
-                dependency.source_requirement_id, ""
-            )[:90]
-            target_text = requirement_texts.get(
-                dependency.target_requirement_id, ""
-            )[:90]
-            score = (f"similarity `{dependency.semantic_similarity}`" if getattr(dependency, "review_only", False)
-                     else f"confidence `{dependency.confidence}`")
-            st.markdown(
-                f"- **{dependency.source_requirement_id}** "
-                f"`[{dependency.relationship_type.value}]` "
-                f"**{dependency.target_requirement_id}** "
-                f"({score}, "
-                f"review required: `{dependency.review_required}`): "
-                f"{dependency.explanation}  \n"
-                f"Evidence: \"{dependency.evidence}\"  \n"
-                f"Source: {source_text}  \nTarget: {target_text}"
-            )
-
-    st.markdown("**Source traceability**")
+    st.markdown("**How the requirement was reconstructed: source fragments**")
     if requirement.source_fragments:
-        for source in requirement.source_fragments:
-            table_info = ""
-            if source.table_id:
-                table_info = (
-                    f", Table: `{source.table_id}` Row `{source.row_index}`"
-                )
-                if source.col_index is not None:
-                    table_info += f" Column `{source.col_index}`"
-                if source.column_header:
-                    table_info += f" [{source.column_header}]"
-            st.markdown(
-                f"- `[{source.fragment_id}]` "
-                f"(Document: `{source.document_name}`, Page: `{source.page}`, "
-                f"Section: `{source.section}`{table_info}, "
-                f"Attribute: `{source.attribute}`): \"{source.text}\""
-            )
+        st.dataframe(
+            [
+                {
+                    "Fragment": ref.fragment_id,
+                    "Used for": ref.attribute,
+                    "Document": ref.document_name,
+                    "Page": ref.page,
+                    "Section": " ".join(x for x in (ref.section, ref.section_title) if x),
+                    "Table cell": (
+                        f"{ref.table_id} r{ref.row_index}"
+                        + (f" c{ref.col_index}" if ref.col_index is not None else "")
+                        + (f" [{ref.column_header}]" if ref.column_header else "")
+                    ) if ref.table_id else "",
+                    "Method": ref.extraction_method,
+                    "Text": ref.text,
+                }
+                for ref in requirement.source_fragments
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
     else:
         st.info("No source fragments are linked to this requirement.")
 
-    if requirement.attribute_provenance and st.checkbox(
-        "Show Attribute-Level Provenance",
-        key=f"prov_{requirement.requirement_id}",
-    ):
-        for attribute, references in requirement.attribute_provenance.items():
-            descriptions = []
-            for reference in references:
-                details = (
-                    f"{reference.fragment_id} (Document: {reference.document_name}, "
-                    f"Section: {reference.section or 'N/A'}"
-                )
-                if reference.table_id:
-                    details += (
-                        f", Table: {reference.table_id}, Row {reference.row_index}"
-                    )
-                    if reference.col_index is not None:
-                        details += f", Column {reference.col_index}"
-                    if reference.column_header:
-                        details += f" [{reference.column_header}]"
-                else:
-                    details += f", Method: {reference.extraction_method}"
-                details += f': "{reference.text}")'
-                descriptions.append(details)
-            st.markdown(f"- **{attribute}**: {'; '.join(descriptions)}")
+    if requirement.attribute_provenance:
+        with st.expander("Field-level provenance (which source text supplied each field)"):
+            st.dataframe(
+                [
+                    {
+                        "Field": attribute,
+                        "Fragment": ref.fragment_id,
+                        "Section": ref.section or "",
+                        "Page": ref.page,
+                        "Table cell": f"{ref.table_id} r{ref.row_index} c{ref.col_index}" if ref.table_id else "",
+                        "Source text": ref.text,
+                    }
+                    for attribute, refs in requirement.attribute_provenance.items()
+                    for ref in refs
+                ],
+                use_container_width=True,
+                hide_index=True,
+            )
+
+    st.markdown("**Context from other sections (Stage H cross-section assembly)**")
+    if requirement.cross_section_context:
+        st.caption(
+            "Proposed links found by the cross-section pass, with the basis and score it recorded. "
+            "They do not rewrite the requirement's own fields."
+        )
+        st.dataframe(
+            [
+                {
+                    "Role": link.role,
+                    "Section": " ".join(x for x in (link.section, link.section_title) if x),
+                    "Page": link.page,
+                    "Linked requirement": link.requirement_id or "",
+                    "Text": link.text,
+                    "Basis": link.basis,
+                    "Shared terms": ", ".join(link.shared_terms),
+                    "Score": link.score,
+                }
+                for link in requirement.cross_section_context
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.caption("No cross-section links for this requirement.")
+
+    dependency_edges = [
+        d for d in result.dependencies
+        if requirement_id in (d.source_requirement_id, d.target_requirement_id)
+    ]
+    st.markdown("**Requirement dependencies (Stage G)**")
+    if dependency_edges:
+        st.dataframe(
+            [
+                {
+                    "From": d.source_requirement_id,
+                    "Type": d.relationship_type.value,
+                    "To": d.target_requirement_id,
+                    "Confidence": d.confidence,
+                    "Review only": d.review_only,
+                    "Explanation": d.explanation,
+                    "Evidence": d.evidence,
+                }
+                for d in dependency_edges
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.button("Show in dependency graph", key=f"dep_graph_{requirement_id}", on_click=_goto, args=("graphs",))
+    else:
+        st.caption("No dependencies recorded for this requirement.")
+
+    if requirement.terminology_mappings:
+        with st.expander("Terminology mappings"):
+            st.dataframe(
+                [
+                    {"Term": m.original_term, "Canonical": m.suggested_canonical_term,
+                     "Concept": m.taxonomy_concept_id, "Match": m.match_type,
+                     "Confidence": m.mapping_confidence, "Status": m.mapping_status.value}
+                    for m in requirement.terminology_mappings
+                ],
+                hide_index=True,
+            )
 
 
 def _render_policy_metadata_form(result: ExtractionResult) -> None:
     metadata = result.policy_metadata
-    st.subheader("Policy metadata")
     if metadata is None:
-        st.info("No policy metadata available.")
         return
-    st.markdown(
-        f"**Document ID:** `{metadata.document_id}` | "
-        f"**Status:** `{metadata.document_status.value}` | "
-        f"**Confidence:** `{metadata.metadata_extraction_confidence}`"
-    )
-    with st.form("edit_policy_metadata"):
-        policy_name = st.text_input(
-            "Policy Name",
-            value=metadata.policy_name or "",
+    with st.expander("Policy metadata (editable)"):
+        st.markdown(
+            f"**Document ID:** `{metadata.document_id}` | "
+            f"**Status:** `{metadata.document_status.value}` | "
+            f"**Confidence:** `{metadata.metadata_extraction_confidence}`"
         )
-        department = st.text_input(
-            "Department",
-            value=metadata.department or "",
-        )
-        version = st.text_input("Version", value=metadata.version or "")
-        effective_date = st.text_input(
-            "Effective Date",
-            value=metadata.effective_date or "",
-        )
-        if st.form_submit_button("Save Metadata Corrections"):
-            metadata.policy_name = policy_name or None
-            metadata.department = department or None
-            metadata.version = version or None
-            metadata.effective_date = effective_date or None
-            metadata.metadata_source = "manually_supplied"
-            st.success("Metadata updated.")
+        with st.form("edit_policy_metadata"):
+            policy_name = st.text_input("Policy Name", value=metadata.policy_name or "")
+            department = st.text_input("Department", value=metadata.department or "")
+            version = st.text_input("Version", value=metadata.version or "")
+            effective_date = st.text_input("Effective Date", value=metadata.effective_date or "")
+            if st.form_submit_button("Save Metadata Corrections"):
+                metadata.policy_name = policy_name or None
+                metadata.department = department or None
+                metadata.version = version or None
+                metadata.effective_date = effective_date or None
+                metadata.metadata_source = "manually_supplied"
+                st.success("Metadata updated.")
 
 
-def _clear_policy_results() -> None:
-    """A previous document's extraction and evaluation cannot describe a new selection."""
-    st.session_state.pop("extraction_result", None)
-    st.session_state.pop("step3_reports", None)
-
-
-def render_policy_requirements() -> None:
-    st.header("Policy & Requirements")
-    st.caption(
-        "Upload a policy, explicitly run deterministic extraction, and inspect each "
-        "reconstructed requirement with its source and provenance."
-    )
-    uploaded_files = st.file_uploader(
-        "Upload one or more control documents",
-        type=["pdf", "docx", "txt", "md"],
-        accept_multiple_files=True,
-        on_change=_clear_policy_results,
-        help=(
-            "Supported formats: PDF (including scanned PDFs via OCR if Tesseract "
-            "is installed), DOCX, TXT, Markdown"
-        ),
-    )
-    if uploaded_files:
-        total_bytes = sum(uploaded_file.size for uploaded_file in uploaded_files)
-        names = ", ".join(uploaded_file.name for uploaded_file in uploaded_files)
-        st.info(
-            f"Selected {len(uploaded_files)} file(s): **{names}** "
-            f"({total_bytes:,} bytes)"
-        )
-        if st.button("Start Extraction", type="primary"):
-            _clear_policy_results()
-            with st.status(
-                "Running extraction pipeline...",
-                expanded=True,
-            ) as status:
-                try:
-                    from src.pipeline import ControlExtractionPipeline
-
-                    pipeline = ControlExtractionPipeline()
-                    if len(uploaded_files) == 1:
-                        result = pipeline.run_bytes(
-                            uploaded_files[0].getvalue(),
-                            uploaded_files[0].name,
-                        )
-                    else:
-                        batch = [
-                            (uploaded_file.getvalue(), uploaded_file.name)
-                            for uploaded_file in uploaded_files
-                        ]
-                        result = pipeline.run_bytes_batch(batch)
-                    st.session_state["extraction_result"] = result
-                    st.session_state["semantic_mode"] = (
-                        "Local MiniLM + rules" if pipeline.embedding_provider else "Rules only")
-                    status.update(
-                        label="Extraction complete!",
-                        state="complete",
-                        expanded=False,
-                    )
-                except Exception as exc:
-                    status.update(
-                        label="Extraction failed",
-                        state="error",
-                        expanded=True,
-                    )
-                    st.exception(exc)
-
-    result = st.session_state.get("extraction_result")
+def render_requirements() -> None:
+    st.header("2 · Requirements explorer")
+    result: Optional[ExtractionResult] = st.session_state.get("extraction_result")
     if result is None:
-        st.info("Upload a policy document and start extraction to view requirements.")
+        st.info("Extract a policy first.")
+        st.button("Go to upload", on_click=_goto, args=("upload",))
         return
-
-    metadata = result.metadata
-    st.subheader(metadata.document_name)
-    if st.session_state.get("semantic_mode"):
-        st.caption(f"Matching method · {st.session_state['semantic_mode']}")
-    st.caption(
-        f"File type: {metadata.file_type} · "
-        f"Extraction status: {metadata.extraction_status.value}"
-    )
-    metric_columns = st.columns(5)
-    metric_columns[0].metric("Sections", metadata.num_sections)
-    metric_columns[1].metric("Fragments", metadata.num_fragments)
-    metric_columns[2].metric("Requirements", metadata.num_requirements)
-    metric_columns[3].metric("Review required", metadata.num_review_required)
-    metric_columns[4].metric(
-        "Unresolved fragments",
-        metadata.num_unresolved_fragments,
-    )
-
-    if len(result.document_results) > 1:
-        st.caption("Each document was evaluated separately for requirement extraction and dependencies.")
-        st.dataframe([
-            {"Document": item["document_name"], "Fragments": item["num_fragments"],
-             "Requirements": item["num_single_doc_requirements"]}
-            for item in result.document_results
-        ], hide_index=True)
-
-    for warning in metadata.warnings:
-        st.warning(warning)
-
-    st.subheader("Reconstructed requirements")
-    if result.requirements:
-        st.dataframe(
-            _requirement_table_rows(result),
-            use_container_width=True,
-            hide_index=True,
-        )
-        requirement_ids = [item.requirement_id for item in result.requirements]
-        selected_requirement_id = st.selectbox(
-            "Inspect an individual requirement",
-            requirement_ids,
-            format_func=lambda req_id: next(
-                (
-                    f"{item.requirement_id} — {item.requirement_text[:100]}"
-                    for item in result.requirements
-                    if item.requirement_id == req_id
-                ),
-                req_id,
-            ),
-            key="policy_requirement_select",
-        )
-        _render_requirement_detail(result, selected_requirement_id)
-    else:
+    if not result.requirements:
         st.info("No requirements were reconstructed from this document.")
+        return
+    plan = _requirement_plan(result)
+    rows = _requirement_table_rows(result, plan)
 
+    search_col, doc_col, domain_col = st.columns([2, 1, 1])
+    query = search_col.text_input("Search requirement text, actor, object", key="req_search")
+    documents = sorted({r["Document"] for r in rows if r["Document"]})
+    chosen_docs = doc_col.multiselect("Document", documents, key="req_filter_doc")
+    domains = sorted({r["Domain"] for r in rows})
+    chosen_domains = domain_col.multiselect(
+        "Domain", domains, key="req_filter_domain",
+        help="The domain of the table the evaluation engine's binder would query for the requirement.",
+    )
+    sec_col, mod_col, aspect_col, review_col = st.columns([2, 1, 1, 1])
+    sections = sorted({r["Section"] for r in rows if r["Section"]})
+    chosen_sections = sec_col.multiselect("Section", sections, key="req_filter_section")
+    modalities = sorted({r["Modality"] for r in rows})
+    chosen_modalities = mod_col.multiselect("Modality", modalities, key="req_filter_modality")
+    aspects = sorted({a for r in rows for a in r["Evidence needed"].split(", ") if a})
+    chosen_aspects = aspect_col.multiselect(
+        "Evidence needed", aspects, key="req_filter_aspect",
+        help="Evidence aspects the engine's planner derives from the requirement's fields.",
+    )
+    review_only = review_col.checkbox("Review flagged only", key="req_filter_review")
+
+    def keep(row: Dict[str, Any]) -> bool:
+        if query:
+            haystack = " ".join(str(row.get(k) or "") for k in ("Requirement", "Actor", "Object", "Requirement ID")).lower()
+            if query.lower() not in haystack:
+                return False
+        if chosen_docs and row["Document"] not in chosen_docs:
+            return False
+        if chosen_domains and row["Domain"] not in chosen_domains:
+            return False
+        if chosen_sections and row["Section"] not in chosen_sections:
+            return False
+        if chosen_modalities and row["Modality"] not in chosen_modalities:
+            return False
+        if chosen_aspects and not set(chosen_aspects) & set(row["Evidence needed"].split(", ")):
+            return False
+        if review_only and not row["Review"]:
+            return False
+        return True
+
+    filtered = [row for row in rows if keep(row)]
+    st.caption(f"{len(filtered)} of {len(rows)} requirements · click a row to inspect it")
+    event = st.dataframe(
+        filtered,
+        use_container_width=True,
+        hide_index=True,
+        on_select="rerun",
+        selection_mode="single-row",
+        key="requirements_table",
+        column_order=[
+            "Requirement ID", "Domain", "Section", "Requirement", "Modality", "Actor", "Action",
+            "Object", "Deadline", "Frequency", "Condition", "Exception", "Evidence needed",
+            "Confidence", "Review",
+        ],
+    )
+    selected_rows = event.selection.rows if event is not None else []
+    if selected_rows:
+        st.session_state["selected_requirement_id"] = filtered[selected_rows[0]]["Requirement ID"]
+    selected_id = st.session_state.get("selected_requirement_id")
+    if selected_id not in {r.requirement_id for r in result.requirements}:
+        selected_id = filtered[0]["Requirement ID"] if filtered else None
+    if selected_id:
+        with st.container(border=True):
+            _render_requirement_detail(result, selected_id)
+            st.button("Show in context graph", key="ctx_graph_btn", on_click=_goto, args=("graphs",))
     _render_policy_metadata_form(result)
     st.download_button(
-        "Download Extracted JSON",
+        "Download extracted JSON",
         data=result.model_dump_json(indent=2),
-        file_name=f"{metadata.document_name}_requirements.json",
+        file_name=f"{result.metadata.document_name}_requirements.json",
         mime="application/json",
     )
+
+
+# --------------------------------------------------------------------------- graphs
+
+
+def _node_detail(result: ExtractionResult, graph, node_id: str) -> None:
+    data = graph.nodes[node_id]
+    node_type = data.get("node_type")
+    st.markdown(f"**Selected node:** `{node_id}` ({node_type})")
+    if node_type == "requirement":
+        requirement_id = node_id.removeprefix("req:")
+        st.session_state["selected_requirement_id"] = requirement_id
+        st.write(data.get("text"))
+        st.button("Open in requirements explorer", key=f"open_req_{node_id}", on_click=_goto, args=("requirements",))
+    else:
+        st.json({k: v for k, v in data.items() if _show(v)})
+    incoming = [(u, d.get("relation")) for u, _, d in graph.in_edges(node_id, data=True)]
+    outgoing = [(v, d.get("relation")) for _, v, d in graph.out_edges(node_id, data=True)]
+    if incoming or outgoing:
+        st.dataframe(
+            [{"Direction": "in", "Node": u, "Relation": r} for u, r in incoming]
+            + [{"Direction": "out", "Node": v, "Relation": r} for v, r in outgoing],
+            hide_index=True,
+            use_container_width=True,
+        )
+
+
+def render_graphs() -> None:
+    from ui import graphs as G
+
+    st.header("3 · Graph explorer")
+    result: Optional[ExtractionResult] = st.session_state.get("extraction_result")
+    if result is None:
+        st.info("Extract a policy first.")
+        return
+    st.caption(
+        "Both graphs are rebuilt from the extraction result: the context graph with the "
+        "pipeline's own ContextGraphBuilder, the dependency graph from the extracted dependencies. "
+        "Scroll to zoom, drag to pan, click a node to inspect it."
+    )
+    requirement_ids = [r.requirement_id for r in result.requirements]
+    selected = st.session_state.get("selected_requirement_id")
+    context_tab, dependency_tab = st.tabs(["Context graph", "Dependency graph"])
+
+    with context_tab:
+        graph = G.context_graph_from_result(result)
+        layer_names = list(G.LAYER_EDGES)
+        c1, c2, c3 = st.columns([3, 2, 1])
+        layers = c1.multiselect("Layers", layer_names, default=list(G.DEFAULT_LAYERS), key="ctx_layers",
+                                help="reconstruction = fragments a requirement was built from; "
+                                     "cross_section = Stage H links; fragment_links = Stage D relations.")
+        focus = c2.selectbox(
+            "Focus on requirement", ["(whole document)"] + requirement_ids,
+            index=(requirement_ids.index(selected) + 1) if selected in requirement_ids else 0,
+            key="ctx_focus",
+        )
+        hops = c3.number_input("Hops", 1, 4, 2, key="ctx_hops")
+        view = G.filter_layers(graph, layers)
+        center = None
+        if focus != "(whole document)":
+            center = f"req:{focus}"
+            view = G.neighbourhood(view, center, hops=int(hops))
+        st.caption(
+            f"{view.number_of_nodes()} nodes, {view.number_of_edges()} edges shown "
+            f"(full graph: {graph.number_of_nodes()} nodes, {graph.number_of_edges()} edges). "
+            "Columns: sections → tables → fragments → requirements → actors/entities."
+        )
+        nodes, edges = G.to_frames(view, G.layered_layout(view), selected=center)
+        event = st.altair_chart(
+            G.network_chart(nodes, edges, arrows=False),
+            use_container_width=True, on_select="rerun", selection_mode="node", key="ctx_chart",
+        )
+        picked = (event.selection.get("node") or []) if event is not None else []
+        if picked:
+            _node_detail(result, view, picked[0]["node_id"])
+        with st.expander("Legend: edge types"):
+            st.markdown(
+                "- **SUBSECTION_OF / BELONGS_TO_SECTION / IN_TABLE**: document structure\n"
+                "- **REFERS_TO**: explicit reference to another section\n"
+                "- **SUPPORTS / QUALIFIES / EXCEPTION_TO / CONTINUES / CONFLICTS_WITH**: Stage D fragment relations\n"
+                f"- **{G.REQ_SOURCE_EDGE}**: fragment listed in the requirement's source_fragments\n"
+                f"- **{G.REQ_CROSS_EDGE}**: Stage H cross-section link (proposed, with score)\n"
+                "- **PRECEDES**: reading order · **SPECIFIES_ACTOR / MENTIONS_ENTITY**: actors and entities\n"
+                "- **Dashed**: uncertain — flagged for review, or a proposed cross-section link"
+            )
+
+    with dependency_tab:
+        dgraph = G.dependency_graph_from_result(result)
+        types = sorted({d["relation"] for *_, d in dgraph.edges(data=True)})
+        c1, c2, c3 = st.columns([3, 2, 1])
+        chosen = c1.multiselect("Dependency types", types, default=types, key="dep_types")
+        focus = c2.selectbox(
+            "Focus on requirement", ["(all requirements)"] + requirement_ids,
+            index=(requirement_ids.index(selected) + 1) if selected in requirement_ids else 0,
+            key="dep_focus",
+        )
+        connected_only = c3.checkbox("Connected only", value=True, key="dep_connected")
+        import networkx as nx
+
+        view = nx.MultiDiGraph()
+        view.add_nodes_from(dgraph.nodes(data=True))
+        view.add_edges_from((u, v, k, d) for u, v, k, d in dgraph.edges(keys=True, data=True) if d["relation"] in chosen)
+        center = None
+        if focus != "(all requirements)":
+            center = focus
+            view = G.neighbourhood(view, focus, hops=1)
+        elif connected_only:
+            view = view.subgraph([n for n in view.nodes if view.degree(n) > 0]).copy()
+        st.caption(
+            f"{view.number_of_nodes()} requirements, {view.number_of_edges()} dependencies shown "
+            f"(total {len(result.dependencies)}). Arrows point from source to target; dashed = review-only "
+            "or review-flagged dependency."
+        )
+        nodes, edges = G.to_frames(view, G.circular_layout(view), selected=center)
+        event = st.altair_chart(
+            G.network_chart(nodes, edges), use_container_width=True,
+            on_select="rerun", selection_mode="node", key="dep_chart",
+        )
+        picked = (event.selection.get("node") or []) if event is not None else []
+        if picked:
+            node_id = picked[0]["node_id"]
+            st.session_state["selected_requirement_id"] = node_id
+            requirement = next((r for r in result.requirements if r.requirement_id == node_id), None)
+            st.markdown(f"**{node_id}** — {requirement.requirement_text if requirement else ''}")
+            st.dataframe(
+                [
+                    {"From": d.source_requirement_id, "Type": d.relationship_type.value,
+                     "To": d.target_requirement_id, "Confidence": d.confidence,
+                     "Review only": d.review_only, "Explanation": d.explanation}
+                    for d in result.dependencies if node_id in (d.source_requirement_id, d.target_requirement_id)
+                ],
+                hide_index=True, use_container_width=True,
+            )
+
+
+# --------------------------------------------------------------------------- evaluation
+
+
+def render_evaluate(file_registry: FileEvidenceRegistry) -> None:
+    from src.evaluation.runner import enumerate_entities, domain_evidence_sources, UNASSIGNED
+
+    st.header("4 · Evaluate controls")
+    result: Optional[ExtractionResult] = st.session_state.get("extraction_result")
+    if result is None:
+        st.info("Extract a policy first.")
+        return
+    st.caption(
+        "Deterministic evaluation (M1). The engine compiles each requirement into its typed "
+        "representation, binds it to a database table, queries read-only SQL, searches the "
+        "domain's registered documents and logs, and adjudicates PASS / FAIL / INCONCLUSIVE / "
+        "NON_EVALUABLE. Nothing is selected by hand."
+    )
+    plan = _requirement_plan(result)
+    db_registry = _database_registry()
+    sources = domain_evidence_sources(file_registry)
+    assignments = list(plan["domains"].values())
+    domains_in_policy = sorted({a.domain for a in assignments if a.domain != UNASSIGNED})
+
+    st.subheader("What the engine will use")
+    domain_counts = Counter(a.domain for a in assignments)
+    cols = st.columns(max(len(domain_counts), 1))
+    for col, (domain, count) in zip(cols, sorted(domain_counts.items())):
+        col.metric(_domain_label(domain), f"{count} requirements")
+    with st.expander("Domain of each requirement (from the engine's schema binder)"):
+        st.dataframe(
+            [
+                {"Requirement": a.requirement_id, "Domain": _domain_label(a.domain),
+                 "Binding": a.binding_status, "Table": a.table or "", "Binder reason": a.reason}
+                for a in assignments
+            ],
+            hide_index=True, use_container_width=True,
+        )
+    entities, skipped = [], []
+    domain_dbs = _domain_database_registries()
+    for domain in domains_in_policy:
+        found, missed = enumerate_entities([domain], domain_dbs.get(domain, db_registry), file_registry, sources)
+        entities.extend(found)
+        skipped.extend(missed)
+    with st.expander(f"Entities to evaluate ({len(entities)})", expanded=True):
+        st.dataframe(
+            [{"Entity": e.entity_id, "Domain": _domain_label(e.domain), "Found in": e.origin,
+              "Database record": "yes" if e.in_database else "no — documents/logs only"} for e in entities],
+            hide_index=True, use_container_width=True,
+        )
+        if any(not e.in_database for e in entities):
+            st.caption(
+                "Entities without a database record are still evaluated: the engine queries the "
+                "database, finds no row, and can only reach a verdict from documents and logs."
+            )
+        for s in skipped:
+            st.caption(f"Not evaluated: `{s.value}` from {s.origin}. {s.reason}")
+    with st.expander("Evidence sources"):
+        for domain in domains_in_policy or list(DOMAIN_EVIDENCE_DIRS):
+            registry = domain_dbs.get(domain, db_registry)
+            label = (f"demo copy `datasets/demo/{domain}/db`"
+                     if domain in domain_dbs else "original databases (no demo copy built)")
+            st.markdown(f"**{_domain_label(domain)}** · {label}")
+            for status in registry.inspect_all().values():
+                st.markdown(
+                    f"- {status.db_name}: "
+                    + (f"{status.table_count} tables (read-only)" if status.connected else f"unavailable — {status.error}")
+                )
+        if (DEMO_DATASETS / "manifest.json").exists():
+            st.caption("Dataset provenance: datasets/demo/manifest.json")
+        for domain, ids in sources.items():
+            st.markdown(f"- {_domain_label(domain)} documents: {', '.join(ids)}")
+
+    with st.expander("Advanced"):
+        as_of = st.text_input("As-of date (YYYY-MM-DD)", value=DEFAULT_AS_OF, key="eval_as_of",
+                              help="Date the engine evaluates deadlines and expiries against. "
+                                   "Default: the assessment date of the synthetic evidence bundle.")
+        manual = st.text_input("Evaluate only these entity IDs (comma-separated, optional)", key="eval_manual")
+    manual_entities = [v.strip() for v in manual.split(",") if v.strip()]
+    planned = (len(manual_entities) * len(assignments)) if manual_entities else sum(
+        len([e for e in entities if e.domain == a.domain]) if a.domain != UNASSIGNED else len(entities)
+        for a in assignments
+    )
+    st.caption(f"{planned} requirement × entity evaluations planned.")
+
+    if st.button("Evaluate controls", type="primary", key="evaluate_controls_btn"):
+        from src.evaluation.runner import evaluate_controls
+
+        bar = st.progress(0.0, text="Starting evaluation…")
+
+        def progress(done: int, total: int, label: str) -> None:
+            bar.progress(done / max(total, 1), text=f"{done}/{total} · {label}")
+
+        run = evaluate_controls(
+            result, file_registry, db_registry, as_of=as_of,
+            entity_override=manual_entities or None, progress=progress,
+            db_registry_by_domain=domain_dbs,
+        )
+        st.session_state["evaluation_run"] = run
+        st.session_state.pop("selected_record_key", None)
+        bar.progress(1.0, text=f"Evaluation complete: {len(run.records)} evaluations")
+        st.success(f"Evaluated {len(run.records)} requirement × entity pairs.")
+        st.button("View results →", type="primary", on_click=_goto, args=("results",))
+
+
+def _record_flags(report) -> List[str]:
+    flags = []
+    if any(a.aspect == "DATA" and a.explanation.startswith("A record exists, but") for a in report.result.atom_results):
+        flags.append("record presence only")
+    if any(a.explanation.startswith("Not applicable:") for a in report.result.atom_results):
+        flags.append("severity out of scope")
+    return flags
+
+
+def _render_record_detail(result: ExtractionResult, record) -> None:
+    report = record.report
+    evaluation = report.result
+    requirement = next((r for r in result.requirements if r.requirement_id == record.requirement_id), None)
+    verdict = evaluation.verdict.value
+    st.subheader(f"{VERDICT_ICONS[verdict]} {record.requirement_id} · {record.entity_id} · {verdict}")
+    flags = _record_flags(report)
+    if flags:
+        st.info(
+            "Flags: " + ", ".join(flags) + ". A record that exists but has no field the requirement "
+            "can be tested against is not counted as compliance; a severity-scoped requirement is "
+            "not applied to findings of another severity."
+        )
+    left, right = st.columns(2)
+    with left:
+        if requirement is not None:
+            if requirement.original_requirement_text:
+                st.markdown("**Original requirement**")
+                st.info(requirement.original_requirement_text)
+            st.markdown("**Reconstructed requirement**")
+            st.success(requirement.requirement_text)
+    with right:
+        st.markdown("**Engine explanation**")
+        {"PASS": st.success, "FAIL": st.error, "INCONCLUSIVE": st.warning}.get(verdict, st.info)(
+            evaluation.explanation_text or "No explanation recorded."
+        )
+        st.caption(
+            f"Domain: {_domain_label(record.domain)} · As of {evaluation.as_of} · Mode {report.mode} · "
+            f"Source status: {report.source_status}"
+        )
+
+    st.markdown("**Proof trace**")
+    trace = [
+        f"1. **Binding**: {report.binding_status} — {report.binding_reason or 'no reason recorded'}",
+        f"2. **Evidence tasks**: " + (", ".join(f"{t.aspect}: {t.description}" for t in report.tasks_dispatched) or "none"),
+        f"3. **Queries and retrieval**: {report.sql_queries_executed} SQL query(ies), "
+        f"{report.doc_chunks_retrieved} document retrieval(s)",
+        f"4. **Critic**: {sum(a.approved_by_critic for a in report.evidence_atoms)} evidence item(s) approved, "
+        f"{sum(not a.approved_by_critic for a in report.evidence_atoms)} rejected",
+        "5. **Checks**: " + ("; ".join(
+            f"{a.aspect} {a.status.value} ({a.explanation})"
+            + (f" [evidence {', '.join(a.evidence_atom_ids)}]" if a.evidence_atom_ids else "")
+            for a in evaluation.atom_results) or "none"),
+        f"6. **Verdict rule**: {verdict} · stop reason `{report.stop_reason}` · seeking passes {report.seeking_passes}",
+    ]
+    st.markdown("\n".join(trace))
+
+    if evaluation.aspect_coverage:
+        st.markdown("**Aspect coverage** (required aspects must all be SATISFIED for PASS)")
+        st.dataframe(
+            [{"Aspect": c.aspect, "Role": c.role, "Status": c.status, "Details": c.details}
+             for c in evaluation.aspect_coverage],
+            hide_index=True, use_container_width=True,
+        )
+    reasons = list(evaluation.evidence_requests) + list(evaluation.conflicts) + list(evaluation.temporal_trace)
+    if reasons:
+        st.markdown("**Temporal checks, conflicts and missing evidence**")
+        st.markdown("\n".join(f"- {r}" for r in reasons))
+    if evaluation.minimal_core_atom_ids or evaluation.counterfactual_flip_set:
+        st.caption(
+            f"Minimal proof core: {evaluation.minimal_core_atom_ids or '—'} · "
+            f"Counterfactual flip set: {evaluation.counterfactual_flip_set or '—'}"
+            + (f" · Sufficient {evaluation.faithfulness.sufficiency_passed}, necessary "
+               f"{evaluation.faithfulness.necessity_passed}" if evaluation.faithfulness else "")
+        )
+    if evaluation.sensitivity and evaluation.sensitivity.label == "extraction_sensitive":
+        st.info(f"Extraction-sensitive: decisive uncertain fields {evaluation.sensitivity.decisive_uncertain_fields}")
+
+    structured = [a for a in report.evidence_atoms if a.provenance.source_type == "sqlite"]
+    unstructured = [a for a in report.evidence_atoms if a.provenance.source_type != "sqlite"]
+    st.markdown(f"**Structured evidence used** ({len(structured)})")
+    if structured:
+        st.dataframe(
+            [
+                {"Evidence ID": a.atom_id, "Approved": a.approved_by_critic, "Attribute": a.attribute, "Value": str(a.value),
+                 "Type": a.evidence_type.value, "Database": a.provenance.source_id,
+                 "Table": a.provenance.table_name, "Row key": a.provenance.primary_key,
+                 "SQL": a.provenance.sql_query, "Critic notes": "; ".join(a.critic_notes)}
+                for a in structured
+            ],
+            hide_index=True, use_container_width=True,
+        )
+    else:
+        st.caption("No database evidence was gathered.")
+    st.markdown(f"**Unstructured evidence used** ({len(unstructured)})")
+    if unstructured:
+        st.dataframe(
+            [
+                {"Evidence ID": a.atom_id, "Approved": a.approved_by_critic, "Aspect": a.aspect, "Attribute": a.attribute,
+                 "Value": str(a.value)[:120], "Speech act": a.speech_act.value,
+                 "File": Path(a.provenance.source_path or a.source_id).name,
+                 "Page": a.provenance.page_number, "Line": a.provenance.line_number,
+                 "Quote": (a.provenance.quote or "")[:300], "Critic notes": "; ".join(a.critic_notes)}
+                for a in unstructured
+            ],
+            hide_index=True, use_container_width=True,
+        )
+    else:
+        st.caption("No document or log evidence was gathered.")
+    used_sources = [m for m in report.source_manifest if m.evaluation_status != "not_used"]
+    if used_sources:
+        with st.expander(f"Evidence provenance: sources consulted ({len(used_sources)})"):
+            st.dataframe(
+                [
+                    {"Source": m.document_name, "Type": m.file_type, "Role": m.source_role,
+                     "Status": m.evaluation_status, "Matched": m.matched_atom_count,
+                     "Rejected": m.rejected_atom_count, "Coverage verified": m.coverage_verified,
+                     "Observed entities": ", ".join(m.observed_entities), "Path": m.source_path}
+                    for m in used_sources
+                ],
+                hide_index=True, use_container_width=True,
+            )
+    if report.source_issues:
+        with st.expander("Ingestion issues"):
+            st.markdown("\n".join(f"- {i}" for i in report.source_issues))
+
+
+def render_results() -> None:
+    st.header("5 · Evaluation results")
+    result: Optional[ExtractionResult] = st.session_state.get("extraction_result")
+    run = st.session_state.get("evaluation_run")
+    if result is None or run is None:
+        st.info("Run **Evaluate controls** first.")
+        st.button("Go to evaluation", on_click=_goto, args=("evaluate",))
+        return
+    records = run.records
+    counts = Counter(r.report.result.verdict.value for r in records)
+    cols = st.columns(5)
+    cols[0].metric("Evaluations", len(records))
+    for col, verdict in zip(cols[1:], VERDICTS):
+        col.metric(f"{VERDICT_ICONS[verdict]} {verdict}", counts.get(verdict, 0))
+    st.caption(
+        f"Each evaluation is one requirement against one entity, as of {run.as_of}, mode {run.mode}. "
+        f"{len({r.requirement_id for r in records})} requirements × "
+        f"{len({r.entity_id for r in records})} entities."
+    )
+
+    st.subheader("By domain")
+    st.dataframe(
+        [
+            {"Domain": _domain_label(domain),
+             **{v: sum(1 for r in records if r.domain == domain and r.report.result.verdict.value == v) for v in VERDICTS}}
+            for domain in sorted({r.domain for r in records})
+        ],
+        hide_index=True, use_container_width=True,
+    )
+
+    st.subheader("By requirement")
+    requirement_texts = {r.requirement_id: r.requirement_text for r in result.requirements}
+    by_req: Dict[str, Counter] = {}
+    for r in records:
+        by_req.setdefault(r.requirement_id, Counter())[r.report.result.verdict.value] += 1
+    st.dataframe(
+        [
+            {"Requirement": rid, "Text": requirement_texts.get(rid, "")[:140],
+             **{v: c.get(v, 0) for v in VERDICTS}}
+            for rid, c in by_req.items()
+        ],
+        hide_index=True, use_container_width=True,
+    )
+
+    st.subheader("Requirement × entity")
+    f1, f2, f3 = st.columns(3)
+    domain_filter = f1.multiselect("Domain", sorted({_domain_label(r.domain) for r in records}), key="res_domain")
+    verdict_filter = f2.multiselect("Verdict", VERDICTS, key="res_verdict")
+    entity_filter = f3.multiselect("Entity", sorted({r.entity_id for r in records}), key="res_entity")
+    shown = [
+        r for r in records
+        if (not domain_filter or _domain_label(r.domain) in domain_filter)
+        and (not verdict_filter or r.report.result.verdict.value in verdict_filter)
+        and (not entity_filter or r.entity_id in entity_filter)
+    ]
+    in_db = {e.entity_id: e.in_database for e in run.entities}
+    table = [
+        {"Requirement": r.requirement_id, "Entity": r.entity_id,
+         "DB record": "yes" if in_db.get(r.entity_id) else "no", "Domain": _domain_label(r.domain),
+         "Verdict": f"{VERDICT_ICONS[r.report.result.verdict.value]} {r.report.result.verdict.value}",
+         "Binding": r.report.binding_status, "Flags": ", ".join(_record_flags(r.report)),
+         "Explanation": r.report.result.explanation_text[:160]}
+        for r in shown
+    ]
+    st.caption(f"{len(shown)} of {len(records)} evaluations · click a row for its evidence and proof trace")
+    event = st.dataframe(
+        table, hide_index=True, use_container_width=True,
+        on_select="rerun", selection_mode="single-row", key="results_table",
+    )
+    rows = event.selection.rows if event is not None else []
+    if rows:
+        chosen = shown[rows[0]]
+        st.session_state["selected_record_key"] = (chosen.requirement_id, chosen.entity_id)
+    key = st.session_state.get("selected_record_key")
+    record = next((r for r in records if (r.requirement_id, r.entity_id) == key), None) if key else None
+    if record is None and shown:
+        record = shown[0]
+    if record is not None:
+        with st.container(border=True):
+            _render_record_detail(result, record)
+
+
+# --------------------------------------------------------------------------- evidence
+
+
+def render_evidence(file_registry: FileEvidenceRegistry, db_registry: BankDatabaseRegistry) -> None:
+    st.header("6 · Evidence explorer")
+    st.caption("Registered evidence for the two domains and the read-only databases. Nothing here is modified.")
+    run = st.session_state.get("evaluation_run")
+    usage: Dict[str, Counter] = {}
+    if run is not None:
+        for record in run.records:
+            for entry in record.report.source_manifest:
+                if entry.evaluation_status != "not_used":
+                    usage.setdefault(entry.document_name, Counter())[entry.evaluation_status] += 1
+
+    st.subheader("Unstructured evidence")
+    for source in file_registry.list_sources():
+        st.markdown(
+            f"- **{_domain_label(source.domain)}** (`{source.root_path}`): {source.total_files_discovered} files, "
+            f"{source.parsed_count} parsed, {source.failed_count} failed, {source.unsupported_count} unsupported"
+        )
+    documents = file_registry.list_documents()
+    st.dataframe(
+        [
+            {
+                "File": d.document_name, "Domain": _domain_label(d.domain or ""), "Type": d.file_type,
+                "Role": d.source_role, "Parse status": d.parse_status,
+                "Entities observed": ", ".join(sorted({
+                    m.group(0).upper()
+                    for u in (file_registry.get_document(d.document_id).content_units if file_registry.get_document(d.document_id) else [])
+                    for m in __import__("re").finditer(r"\b(?:VULN-\d+|V-\d+|ARC-\d{4}-\d+|ACC-\d+)\b", u.extracted_text)
+                })),
+                "Used in evaluations": sum(usage.get(d.document_name, Counter()).values()),
+                "Warnings": "; ".join(d.warnings),
+            }
+            for d in documents
+        ],
+        hide_index=True, use_container_width=True,
+    )
+    if documents:
+        label = st.selectbox(
+            "Inspect a document",
+            [f"{d.document_id} — {d.document_name}" for d in documents],
+            key="evidence_doc_select",
+        )
+        document = file_registry.get_document(label.split(" — ")[0])
+        if document:
+            if document.full_text:
+                st.text_area("Extracted text", document.full_text[:4000], height=220)
+            with st.expander("Content units and provenance"):
+                st.dataframe(
+                    [
+                        {"Unit": u.content_unit_id, "Type": u.content_type, "Page": u.page_number,
+                         "Line": u.line_number, "Method": u.extraction_method, "Text": u.extracted_text[:300]}
+                        for u in document.content_units
+                    ],
+                    hide_index=True, use_container_width=True,
+                )
+
+    st.subheader("Structured evidence · databases")
+    statuses = db_registry.inspect_all()
+    for key, status in statuses.items():
+        if not status.connected:
+            st.error(f"{status.db_name}: {status.error}")
+            continue
+        with st.expander(f"{status.db_name} — {status.table_count} tables (read-only)"):
+            st.dataframe(
+                [{"Table": t.table_name, "Rows": t.row_count, "Columns": ", ".join(c.name for c in t.columns)}
+                 for t in status.tables],
+                hide_index=True, use_container_width=True,
+            )
+            table = st.selectbox("Preview table", [t.table_name for t in status.tables], key=f"db_preview_{key}")
+            if st.checkbox("Show sample rows", key=f"db_rows_{key}"):
+                st.dataframe(db_registry.connectors[key].get_sample_rows(table, limit=10), use_container_width=True)
+
+
+# --------------------------------------------------------------------------- research
 
 
 def render_research_details() -> None:
@@ -703,113 +1169,25 @@ def render_research_details() -> None:
         return
 
     relationships_tab, structure_tab, review_tab, graph_tab, fragments_tab = st.tabs(
-        [
-            "Relationships",
-            "Document Structure",
-            "Review & Terminology",
-            "Graphs & Diagnostics",
-            "Fragments",
-        ]
+        ["Relationships", "Document Structure", "Review & Terminology", "Graphs & Diagnostics", "Fragments"]
     )
 
     with relationships_tab:
-        st.subheader("Requirement dependencies")
-        if result.dependencies:
-            conflicts = [
-                dependency
-                for dependency in result.dependencies
-                if dependency.relationship_type.value == "CONFLICTS_WITH"
-            ]
-            duplicates = [
-                dependency
-                for dependency in result.dependencies
-                if dependency.relationship_type.value == "DUPLICATES"
-            ]
-            if conflicts or duplicates:
-                st.markdown(
-                    f"**Summary:** `{len(conflicts)}` conflict(s), "
-                    f"`{len(duplicates)}` duplicate(s)"
-                )
-            proposed = [d for d in result.dependencies if getattr(d, "review_only", False)]
-            if proposed:
-                st.info(f"{len(proposed)} suggested links need review and are excluded from evaluation.")
-            for dependency in proposed + [d for d in result.dependencies if not getattr(d, "review_only", False)]:
-                suggested = getattr(dependency, "review_only", False)
-                with st.expander(
-                    ("Review only · " if suggested else "") +
-                    f"{dependency.source_requirement_id} "
-                    f"[{dependency.relationship_type.value}] "
-                    f"{dependency.target_requirement_id}"
-                ):
-                    st.markdown(
-                        f"**Source document:** "
-                        f"{dependency.source_document_name or 'N/A'}  \n"
-                        f"**Target document:** "
-                        f"{dependency.target_document_name or 'N/A'}  \n"
-                        f"**Review required:** {dependency.review_required}"
-                    )
-                    if not suggested:
-                        st.write("Confidence", dependency.confidence)
-                    st.write(dependency.explanation)
-                    if getattr(dependency, "review_only", False):
-                        st.info("Review only. Excluded from automated evaluation.")
-                        st.write("Applies when", dependency.applicability)
-                        if getattr(dependency, "applicable_action", None):
-                            st.write("Applies only to", dependency.applicable_action,
-                                     "in", dependency.applicable_requirement_id)
-                        st.write("Embedding similarity", dependency.semantic_similarity)
-                    st.write(f"Evidence: {dependency.evidence}")
-        else:
-            st.info("No inter-requirement dependencies were detected.")
-
         st.subheader("Fragment relationships")
         if result.fragment_relationships:
-            suggestions = [r for r in result.fragment_relationships if getattr(r, "retrieval_rank", None) and not r.resolved]
-            if suggestions:
-                st.info("These possible matches are for review. The extracted requirements remain unchanged.")
-                for match in suggestions:
-                    source, target = match.source_reference, match.target_reference
-                    with st.expander(
-                        f"Suggested anchor {match.retrieval_rank} · {source.fragment_id} → "
-                        f"{target.fragment_id} · Similarity {match.semantic_similarity:.3f}"
-                    ):
-                        st.markdown("**Supporting passage**")
-                        st.caption(f"{source.document_name} · {source.section_title or source.section or 'Unnumbered section'}")
-                        st.text(source.text)
-                        st.markdown("**Possible anchor**")
-                        st.caption(f"{target.document_name} · {target.section_title or target.section or 'Unnumbered section'}")
-                        st.text(target.text)
-                        st.write(match.explanation)
-                        st.write("Fields to check", ", ".join(match.supporting_signals))
-                        for warning in match.contradictory_signals:
-                            st.warning(warning)
-            for relationship in result.fragment_relationships:
-                if getattr(relationship, "retrieval_rank", None) and not relationship.resolved:
-                    continue
-                status_label = "Resolved" if relationship.resolved else "Unresolved"
-                category = (
-                    f" · Decision: {relationship.decision_category.value}"
-                    if relationship.decision_category
-                    else ""
-                )
-                with st.expander(
-                    f"{relationship.source_fragment_id} "
-                    f"[{relationship.relationship_type.value}] "
-                    f"{relationship.target_fragment_id} · "
-                    f"{status_label}{category}"
-                ):
-                    st.markdown(
-                        f"**Confidence:** {relationship.confidence} · "
-                        f"**Review required:** {relationship.review_required}"
-                    )
-                    st.write(relationship.explanation)
-                    st.write(
-                        f"Supporting: {', '.join(relationship.supporting_signals) or 'None'}"
-                    )
-                    st.write(
-                        f"Contradictory: "
-                        f"{', '.join(relationship.contradictory_signals) or 'None'}"
-                    )
+            st.dataframe(
+                [
+                    {"Source": r.source_fragment_id, "Type": r.relationship_type.value,
+                     "Target": r.target_fragment_id, "Resolved": r.resolved,
+                     "Decision": r.decision_category.value if r.decision_category else "",
+                     "Confidence": r.confidence, "Review": r.review_required,
+                     "Explanation": r.explanation,
+                     "Supporting": ", ".join(r.supporting_signals),
+                     "Contradictory": ", ".join(r.contradictory_signals)}
+                    for r in result.fragment_relationships
+                ],
+                hide_index=True, use_container_width=True,
+            )
         else:
             st.info("No cross-fragment relationships recorded.")
 
@@ -820,11 +1198,7 @@ def render_research_details() -> None:
                 st.markdown(
                     f"### {table.table_id}"
                     + (f": {table.caption}" if table.caption else "")
-                    + (
-                        f" *(Document: {table.document_name})*"
-                        if table.document_name
-                        else ""
-                    )
+                    + (f" *(Document: {table.document_name})*" if table.document_name else "")
                 )
                 if table.uncertain:
                     st.warning(f"Table uncertainty: {table.uncertainty_reason}")
@@ -834,44 +1208,26 @@ def render_research_details() -> None:
                     st.caption("Footnotes: " + " | ".join(table.footnotes))
         else:
             st.info("No tables were extracted.")
-
-        st.subheader("Document sections")
-        if result.sections:
-            for section in result.sections:
-                indentation = "  " * max(section.level - 1, 0)
-                st.markdown(
-                    f"{indentation}- **Section {section.number}**: "
-                    f"{section.title} (Pages: "
-                    f"{section.page_start}–{section.page_end})"
-                )
-        else:
-            st.info("No document sections were extracted.")
+        if result.unclassified_statements:
+            st.subheader("Unclassified statements")
+            st.dataframe(
+                [{"Section": s.section_title, "Page": s.page, "Text": s.text} for s in result.unclassified_statements],
+                hide_index=True, use_container_width=True,
+            )
 
     with review_tab:
         st.subheader("Manual review")
-        review_requirements = [
-            requirement
-            for requirement in result.requirements
-            if requirement.review_required
-        ]
+        review_requirements = [r for r in result.requirements if r.review_required]
         if not review_requirements and not result.validation_issues:
-            st.success(
-                "No requirements or validation issues flagged for manual review."
-            )
+            st.success("No requirements or validation issues flagged for manual review.")
         for requirement in review_requirements:
-            st.markdown(
-                f"### {requirement.requirement_id}: "
-                f"{requirement.requirement_text}"
-            )
+            st.markdown(f"### {requirement.requirement_id}: {requirement.requirement_text}")
             if requirement.review_reasons:
                 st.warning("; ".join(requirement.review_reasons))
         if result.validation_issues:
             st.markdown("### Validation Issues")
             for issue in result.validation_issues:
-                st.markdown(
-                    f"- `[{issue.category.value}]` ({issue.severity}): "
-                    f"{issue.message}"
-                )
+                st.markdown(f"- `[{issue.category.value}]` ({issue.severity}): {issue.message}")
 
         st.subheader("Terminology normalization")
         all_mappings = [
@@ -890,413 +1246,100 @@ def render_research_details() -> None:
                     f"(`{mapping.taxonomy_concept_id}`, `{mapping.match_type}`)"
                 )
                 term_col.caption(
-                    f"Confidence: {mapping.mapping_confidence} · "
-                    f"Status: {mapping.mapping_status.value}"
+                    f"Confidence: {mapping.mapping_confidence} · Status: {mapping.mapping_status.value}"
                 )
                 if mapping.mapping_status == MappingStatus.PENDING_REVIEW:
-                    if accept_col.button(
-                        "Accept",
-                        key=f"acc_{fragment_id}_{index}",
-                    ):
+                    if accept_col.button("Accept", key=f"acc_{fragment_id}_{index}"):
                         mapping.mapping_status = MappingStatus.ACCEPTED
                         st.rerun()
-                    if reject_col.button(
-                        "Reject",
-                        key=f"rej_{fragment_id}_{index}",
-                    ):
+                    if reject_col.button("Reject", key=f"rej_{fragment_id}_{index}"):
                         mapping.mapping_status = MappingStatus.REJECTED
                         st.rerun()
         else:
             st.info("No taxonomy terminology mappings proposed for this document.")
 
     with graph_tab:
-        st.subheader("Graph quality")
+        st.subheader("Graph statistics")
+        c1, c2 = st.columns(2)
+        c1.markdown("#### Context graph")
+        c1.json(result.graph_stats)
+        c2.markdown("#### Dependency graph")
+        c2.json(result.dependency_graph_stats)
         graph_report = result.graph_quality_report
         if graph_report:
+            st.subheader("Graph quality")
             context_col, requirement_col = st.columns(2)
-            context_col.markdown("#### Context Graph")
             context_col.json(graph_report.context_graph.model_dump())
-            requirement_col.markdown("#### Requirement Graph")
             requirement_col.json(graph_report.requirement_graph.model_dump())
             if graph_report.limitations:
                 st.info(" ".join(graph_report.limitations))
-        else:
-            st.info("No graph quality report is available.")
-        st.subheader("Policy metadata record")
         if result.policy_metadata:
+            st.subheader("Policy metadata record")
             st.json(result.policy_metadata.model_dump())
-        else:
-            st.info("No policy metadata is available.")
 
     with fragments_tab:
         st.subheader("All fragments")
-        if result.fragments:
-            for fragment in result.fragments:
-                st.markdown(
-                    f"- **{fragment.fragment_id}** "
-                    f"(`{fragment.primary_attribute.value}`, "
-                    f"Anchor: `{fragment.is_anchor}`, Page: `{fragment.page}`, "
-                    f"Section: `{fragment.section_number or fragment.section_id}`): "
-                    f"{fragment.text}"
-                )
-        else:
-            st.info("No fragments were extracted.")
-
+        st.dataframe(
+            [
+                {"Fragment": f.fragment_id, "Kind": f.fragment_kind, "Primary attribute": f.primary_attribute.value,
+                 "Anchor": f.is_anchor, "Page": f.page, "Section": f.section_number or f.section_id,
+                 "Text": f.text}
+                for f in result.fragments
+            ],
+            hide_index=True, use_container_width=True,
+        )
         st.subheader("Unresolved fragments")
         if result.unresolved_fragments:
-            for fragment in result.unresolved_fragments:
-                st.markdown(
-                    f"- **{fragment.fragment_id}** "
-                    f"(`{fragment.primary_attribute.value}`, "
-                    f"Page: `{fragment.page}`, "
-                    f"Section: `{fragment.section_number or fragment.section_id}`): "
-                    f"{fragment.text}"
-                )
+            st.dataframe(
+                [{"Fragment": f.fragment_id, "Primary attribute": f.primary_attribute.value,
+                  "Page": f.page, "Section": f.section_number or f.section_id, "Text": f.text}
+                 for f in result.unresolved_fragments],
+                hide_index=True, use_container_width=True,
+            )
         else:
             st.success("All requirement-bearing fragments were associated.")
 
 
-def _render_evaluation_results() -> None:
-    reports = st.session_state.get("step3_reports")
-    if not reports:
-        return
-
-    st.subheader("Evaluation results")
-    summary_rows = []
-    for requirement_ir, report in reports:
-        result = report.result
-        summary_rows.append(
-            {
-                "Requirement ID": result.requirement_id,
-                "Verdict": result.verdict.value,
-                "Entity": result.entity_id,
-                "As of": result.as_of,
-                "Source status": report.source_status,
-                "Binding": report.binding_status,
-            }
-        )
-    st.dataframe(summary_rows, use_container_width=True, hide_index=True)
-
-    manifest_rows = [
-        {
-            "Requirement": requirement_ir.requirement_id,
-            "Source": item.document_name,
-            "Path": item.source_path,
-            "Type": item.file_type,
-            "Role": item.source_role,
-            "Parse status": item.parse_status,
-            "Entities observed": ", ".join(item.observed_entities),
-            "Coverage verified": item.coverage_verified,
-            "Evaluation status": item.evaluation_status,
-            "Matched atoms": item.matched_atom_count,
-            "Rejected atoms": item.rejected_atom_count,
-            "Rejection reasons": "; ".join(item.rejection_reasons),
-        }
-        for requirement_ir, report in reports
-        for item in report.source_manifest
-        if requirement_ir.requirement_id in item.requirements_used
-    ]
-    if manifest_rows:
-        with st.expander("Selected evidence source manifest"):
-            st.dataframe(manifest_rows, use_container_width=True)
-
-    verdict_counts = {
-        "PASS": 0,
-        "FAIL": 0,
-        "INCONCLUSIVE": 0,
-        "NON_EVALUABLE": 0,
-    }
-    for _, report in reports:
-        verdict = report.result.verdict.value
-        verdict_counts[verdict] = verdict_counts.get(verdict, 0) + 1
-    count_columns = st.columns(4)
-    for column, verdict in zip(
-        count_columns,
-        ["PASS", "FAIL", "INCONCLUSIVE", "NON_EVALUABLE"],
-    ):
-        column.metric(verdict, verdict_counts[verdict])
-
-    for requirement_ir, report in reports:
-        evaluation = report.result
-        with st.container(border=True):
-            st.markdown(f"#### {requirement_ir.requirement_id} — `{evaluation.verdict.value}`")
-            st.caption(
-                requirement_ir.normalized.source_requirement.requirement_text
-            )
-            st.caption(
-                f"Binding: {report.binding_status} — "
-                f"{report.binding_reason or 'no binding reason provided'}"
-            )
-            st.caption(
-                f"Mode/provider: {report.mode}/{report.configured_provider} → "
-                f"{report.provider} · Model: {report.model_name} "
-                f"({report.model_status}) · API calls: {report.actual_api_calls} · "
-                f"Cache hits: {report.cache_hits} · Retries: {report.retry_attempts} · "
-                f"Failures: {report.api_failures} · Tokens: "
-                f"{report.input_tokens}/{report.output_tokens} in/out · "
-                f"Latency: {report.latency_ms:.1f} ms"
-            )
-            if report.source_issues:
-                st.warning("Evidence ingestion issues: " + "; ".join(report.source_issues))
-            if evaluation.verdict.value == "PASS":
-                st.success(evaluation.explanation_text)
-            elif evaluation.verdict.value == "FAIL":
-                st.error(evaluation.explanation_text)
-            elif evaluation.verdict.value == "INCONCLUSIVE":
-                st.warning(evaluation.explanation_text)
-            else:
-                st.info(evaluation.explanation_text)
-
-            if evaluation.aspect_coverage:
-                st.markdown("**Aspect Coverage**")
-                st.dataframe(
-                    [
-                        {
-                            "Aspect": str(coverage.aspect),
-                            "Status": str(coverage.status),
-                            "Evidence Count": len(coverage.atom_ids),
-                        }
-                        for coverage in evaluation.aspect_coverage
-                    ],
-                    use_container_width=True,
-                )
-
-            sufficiency = (
-                evaluation.faithfulness.sufficiency_passed
-                if evaluation.faithfulness
-                else False
-            )
-            necessity = (
-                evaluation.faithfulness.necessity_passed
-                if evaluation.faithfulness
-                else False
-            )
-            st.markdown(
-                f"**Proof Core Atoms:** `{evaluation.minimal_core_atom_ids}` | "
-                f"**Counterfactual Flip Set:** `{evaluation.counterfactual_flip_set}` | "
-                f"**Sufficient:** `{sufficiency}` | **Necessary:** `{necessity}`"
-            )
-            if evaluation.evidence_requests:
-                st.warning(
-                    "Missing Evidence / Requests: "
-                    + "; ".join(evaluation.evidence_requests)
-                )
-            if (
-                evaluation.sensitivity
-                and evaluation.sensitivity.label == "extraction_sensitive"
-            ):
-                st.info(
-                    "Extraction Sensitivity: decisive uncertain fields = "
-                    f"{evaluation.sensitivity.decisive_uncertain_fields}"
-                )
-
-            with st.expander("Proof trace and runtime diagnostics"):
-                if evaluation.atom_results:
-                    st.markdown("**Evaluated atoms and supporting evidence IDs**")
-                    st.dataframe(
-                        [
-                            {
-                                "Atom ID": atom.atom_id,
-                                "Aspect": atom.aspect,
-                                "Status": atom.status.value,
-                                "Evidence atom IDs": atom.evidence_atom_ids,
-                                "Explanation": atom.explanation,
-                            }
-                            for atom in evaluation.atom_results
-                        ],
-                        use_container_width=True,
-                    )
-                st.json(
-                    {
-                        "minimal_core_atom_ids": evaluation.minimal_core_atom_ids,
-                        "counterfactual_flip_set": evaluation.counterfactual_flip_set,
-                        "evidence_requests": evaluation.evidence_requests,
-                        "conflicts": evaluation.conflicts,
-                        "temporal_trace": evaluation.temporal_trace,
-                        "faithfulness": (
-                            evaluation.faithfulness.model_dump()
-                            if evaluation.faithfulness
-                            else None
-                        ),
-                        "sensitivity": (
-                            evaluation.sensitivity.model_dump()
-                            if evaluation.sensitivity
-                            else None
-                        ),
-                    }
-                )
-
-                st.json(
-                    {
-                        "binding_status": report.binding_status,
-                        "binding_reason": report.binding_reason,
-                        "seeking_passes": report.seeking_passes,
-                        "stop_reason": report.stop_reason,
-                        "source_status": report.source_status,
-                        "tasks_dispatched": [
-                            task.model_dump() for task in report.tasks_dispatched
-                        ],
-                        "audit_steps_count": report.audit_steps_count,
-                        "llm_agent_calls_made": report.llm_agent_calls_made,
-                        "llm_cache_hits": report.llm_cache_hits,
-                        "llm_replay_calls": report.llm_replay_calls,
-                        "provider": report.provider,
-                        "configured_provider": report.configured_provider,
-                        "model_name": report.model_name,
-                        "model_status": report.model_status,
-                        "actual_api_calls": report.actual_api_calls,
-                        "valid_model_responses": report.valid_model_responses,
-                        "cache_hits": report.cache_hits,
-                        "retry_attempts": report.retry_attempts,
-                        "api_failures": report.api_failures,
-                        "input_tokens": report.input_tokens,
-                        "output_tokens": report.output_tokens,
-                        "latency_ms": report.latency_ms,
-                        "agent_outputs_rejected": report.agent_outputs_rejected,
-                        "agent_outputs_overridden": report.agent_outputs_overridden,
-                        "sql_queries_executed": report.sql_queries_executed,
-                        "doc_chunks_retrieved": report.doc_chunks_retrieved,
-                        "source_issues": report.source_issues,
-                    }
-                )
-                if report.cross_source_interpretations:
-                    st.markdown("**Cross-source interpretations (diagnostic only)**")
-                    st.json(
-                        [
-                            interpretation.model_dump(mode="json")
-                            for interpretation in report.cross_source_interpretations
-                        ]
-                    )
-                if report.source_manifest:
-                    st.markdown("**Sources used by this evaluation**")
-                    st.dataframe(
-                        [item.model_dump() for item in report.source_manifest],
-                        use_container_width=True,
-                        hide_index=True,
-                    )
-
-
-def render_control_evaluation(file_registry: FileEvidenceRegistry) -> None:
-    st.header("Control Evaluation")
-    st.caption(
-        "Evaluate reconstructed requirements against registered evidence. "
-        "M1 is offline deterministic evaluation; M4 uses the configured Gemini path."
-    )
-    extraction_result = st.session_state.get("extraction_result")
-    if extraction_result is None:
-        st.info("Extract a policy before starting control evaluation.")
-        _render_evaluation_results()
-        return
-
-    st.subheader("Evaluation settings")
-    mode_col, entity_col, date_col = st.columns(3)
-    evaluation_mode = mode_col.selectbox(
-        "Evaluation Mode",
-        ["M4", "M1"],
-        index=0,
-        key="step3_mode",
-    )
-    entity_id = entity_col.text_input(
-        "Target Entity ID",
-        value="ENT-001",
-        key="step3_entity",
-    )
-    as_of = date_col.text_input(
-        "As-Of Date (YYYY-MM-DD)",
-        value="2026-11-28",
-        key="step3_as_of",
-    )
-
-    source_labels = {
-        f"{source.domain} — {source.source_name} ({source.source_id})": source.source_id
-        for source in file_registry.list_sources()
-    }
-    if "step3_evidence_sources" not in st.session_state:
-        st.session_state["step3_evidence_sources"] = list(source_labels.keys())
-    selected_source_labels = st.multiselect(
-        "Registered evidence sources",
-        options=list(source_labels.keys()),
-        key="step3_evidence_sources",
-        help="Only selected, successfully extracted evidence is passed to the Step 3 agents.",
-    )
-    st.caption(
-        "M4 provider availability and runtime diagnostics are shown after an "
-        "explicit run. Selecting M4 alone does not make a provider call."
-    )
-
-    if st.button("Run Step 3 Evaluation", type="primary", key="run_step3_btn"):
-        from src.evaluation.agents.governance import GovernanceController
-        from src.evaluation.agents.orchestrator import EvidenceOrchestrator
-        from src.evaluation.compiler import RequirementIRCompiler
-        from src.evaluation.coverage import CoverageRegistry
-
-        evidence_chunks, log_lines_by_source, source_manifest = (
-            file_registry.select_evidence(
-                [source_labels[label] for label in selected_source_labels]
-            )
-        )
-        core_path = Path("bank_core.db")
-        archive_path = Path("bank_archive.db")
-        database_registry = None
-        if core_path.exists() or archive_path.exists():
-            database_registry = BankDatabaseRegistry(".")
-
-        compiler = RequirementIRCompiler()
-        requirement_irs = compiler.compile_all(
-            extraction_result.requirements,
-            extraction_result.dependencies,
-        )
-        orchestrator = EvidenceOrchestrator(
-            db_registry=database_registry,
-            coverage=CoverageRegistry(),
-            governance=GovernanceController(),
-            mode=evaluation_mode,
-        )
-        evaluation_reports = []
-        for requirement_ir in requirement_irs:
-            report = orchestrator.evaluate_requirement(
-                requirement_ir,
-                entity_id=entity_id,
-                doc_chunks=evidence_chunks,
-                log_lines_by_source=log_lines_by_source,
-                source_manifest=source_manifest,
-                as_of=as_of,
-            )
-            evaluation_reports.append((requirement_ir, report))
-
-        st.session_state["step3_reports"] = evaluation_reports
-        st.session_state["step3_source_manifest"] = source_manifest
-        st.success(
-            f"Evaluation complete for {len(evaluation_reports)} requirement(s)."
-        )
-
-    _render_evaluation_results()
+# --------------------------------------------------------------------------- main
 
 
 def main() -> None:
     file_registry = _file_registry()
     database_registry, _ = _database_state()
+    if "page" not in st.session_state:
+        st.session_state["page"] = "overview"
 
-    st.title("AI for Controls")
-    overview_tab, policy_tab, evidence_tab, evaluation_tab, research_tab = st.tabs(
-        [
-            "Overview",
-            "Policy & Requirements",
-            "Evidence Management",
-            "Control Evaluation",
-            "Research & Technical Details",
-        ]
-    )
+    result = st.session_state.get("extraction_result")
+    run = st.session_state.get("evaluation_run")
+    done = {
+        "upload": result is not None,
+        "requirements": result is not None,
+        "graphs": result is not None,
+        "evaluate": run is not None,
+        "results": run is not None,
+        "evidence": bool(file_registry.list_sources()),
+    }
+    with st.sidebar:
+        st.title("AI for Controls")
+        labels = {key: label + (" ✅" if done.get(key) else "") for key, label in PAGES}
+        st.radio("Workflow", [key for key, _ in PAGES], format_func=labels.get, key="page")
 
-    with overview_tab:
+    page = st.session_state["page"]
+    if page == "overview":
         render_overview(file_registry)
-    with policy_tab:
-        render_policy_requirements()
-    with evidence_tab:
-        render_evidence_management(file_registry, database_registry)
-    with evaluation_tab:
-        render_control_evaluation(file_registry)
-    with research_tab:
+    elif page == "upload":
+        render_upload()
+    elif page == "requirements":
+        render_requirements()
+    elif page == "graphs":
+        render_graphs()
+    elif page == "evaluate":
+        render_evaluate(file_registry)
+    elif page == "results":
+        render_results()
+    elif page == "evidence":
+        render_evidence(file_registry, database_registry)
+    else:
         render_research_details()
 
 

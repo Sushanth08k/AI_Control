@@ -116,6 +116,130 @@ def _actor_role_matches(actor_role: Optional[str], required_role: Optional[str])
     return normalize(actor_role) == normalize(required_role)
 
 
+# Words that carry no action meaning when matching a requirement's action to log text.
+_ACTION_STOPWORDS = {
+    "must", "shall", "should", "will", "with", "within", "without", "have", "having", "been",
+    "being", "such", "that", "this", "from", "into", "each", "every", "only", "also", "under",
+    "than", "when", "where", "which", "their", "there",
+}
+_STEM_SUFFIXES = ("ations", "ation", "ions", "ion", "ments", "ment", "ing", "ed", "es", "s")
+
+
+# Irregular noun forms whose suffix stripping would not meet the verb's stem.
+_IRREGULAR_FORMS = {
+    "retention": "retain", "destruction": "destroy", "deletion": "delete", "disposal": "dispose",
+    "approval": "approve", "verification": "verify", "validation": "validate", "remediation": "remediate",
+}
+# Log vocabulary that records an action under another name. Kept deliberately small: each
+# entry must name the same act, not merely a related one.
+_ACTION_EQUIVALENTS = {
+    "verify": {"checks", "hash"},  # checksum / hash verification of transferred records
+}
+
+
+def _stem(word: str) -> str:
+    word = _IRREGULAR_FORMS.get(word, word)
+    if len(word) > 5 and word.endswith(("ied", "ies")):
+        return (word[:-3] + "y")[:6]
+    for suffix in _STEM_SUFFIXES:
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            word = word[: -len(suffix)]
+            break
+    return word[:6]
+
+
+def _action_stems(text: Optional[str]) -> set[str]:
+    words = re.findall(r"[a-z]+", (text or "").lower())
+    stems = {_stem(w) for w in words if len(w) >= 4 and w not in _ACTION_STOPWORDS}
+    for stem in list(stems):
+        stems |= _ACTION_EQUIVALENTS.get(stem, set())
+    return stems
+
+
+# Fix 3 correction: a finding's OPEN / IN_PROGRESS status or a lapsed exception is evidence
+# only against a mandatory obligation to remediate, close or resolve the finding. The obligation
+# is read from the requirement's extracted action and the atom predicate, never from the whole
+# text, so "remediation plan", "exception request" or "report open findings" do not count.
+_REMEDIATION_OBLIGATION = re.compile(
+    r"\b(remediate[ds]?|remedied|remedy|resolved?|close[ds]?|patch(?:ed)?|fix(?:ed)?|address(?:ed)?)\b",
+    re.IGNORECASE,
+)
+
+
+def _imposes_remediation_obligation(requirement, ir_atom) -> bool:
+    modality = getattr(getattr(requirement, "modality", None), "value", getattr(requirement, "modality", None))
+    if modality != "must":
+        return False  # "may be closed only after ...", "should", prohibitions: not a duty to close
+    obligation = " ".join(
+        t for t in (getattr(requirement, "action", None), getattr(ir_atom, "predicate", None)) if t
+    )
+    return bool(_REMEDIATION_OBLIGATION.search(obligation))
+
+
+def _has_deadline(requirement, ir_atom) -> bool:
+    thresholds = ir_atom.thresholds or ([ir_atom.threshold] if ir_atom.threshold else [])
+    return bool(getattr(requirement, "deadline", None)) or any(t.op == "<=" for t in thresholds)
+
+
+# Requirements that cap how long an exception may last ("No exception may exceed 90 calendar
+# days"). Their clock is the exception's own start and end, never the finding's discovery date.
+_EXCEPTION_DURATION_LIMIT = re.compile(
+    r"\bexceptions?\b[^.;]{0,40}?\b(exceed|last(?:s)?\s+(?:more|longer)|remain\s+in\s+(?:force|place)\s+(?:for\s+)?(?:more|longer))\b",
+    re.IGNORECASE,
+)
+_EXCEPTION_START_ATTRIBUTES = ("exception_start_date", "exception_started_at", "exception_approved_at",
+                               "exception_granted_at")
+
+
+def _limits_exception_duration(requirement) -> bool:
+    return bool(_EXCEPTION_DURATION_LIMIT.search(getattr(requirement, "requirement_text", "") or ""))
+
+
+_SEVERITY_TIERS = ("critical", "high", "medium", "low")
+_TIER = r"(?:critical|high|medium|low)"
+_TIER_LIST = rf"{_TIER}(?:\s*(?:,|/|\bor\b|\band\b)\s*{_TIER})*"
+_FINDING_WORDS = re.compile(r"\b(findings?|vulnerabilit\w*|severity|issues?|cves?)\b", re.IGNORECASE)
+# "Critical findings", "Critical or High findings": tiers directly qualifying a finding noun.
+_TIER_QUALIFIED = re.compile(rf"\b({_TIER_LIST})\s+(?:severity\s+)?(?:findings?|vulnerabilit\w*|issues?|cves?)\b",
+                             re.IGNORECASE)
+_TIER_ONLY = re.compile(rf"^\s*({_TIER_LIST})\s*$", re.IGNORECASE)
+
+
+def _required_severity_tiers(ir: RequirementIR) -> set[str]:
+    """Severity tiers a requirement is scoped to, e.g. {'critical'} for 'Critical findings ...'.
+
+    A tier counts only when it qualifies a finding noun in the requirement's subject or scope,
+    or when the extracted scope is nothing but tier names in a requirement about findings
+    (table rows such as scope 'Critical'). 'Critical business services' does not count.
+    """
+    req = ir.normalized.source_requirement
+    texts = [a.subject for a in ir.atoms if a.subject] + [req.scope or ""]
+    matched: List[str] = []
+    for text in texts:
+        matched += [m.group(1) for m in _TIER_QUALIFIED.finditer(text)]
+        only = _TIER_ONLY.match(text)
+        if only and _FINDING_WORDS.search(req.requirement_text or ""):
+            matched.append(only.group(1))
+    return {t for m in matched for t in _SEVERITY_TIERS if re.search(rf"\b{t}\b", m, re.IGNORECASE)}
+
+
+# Phrases that demand validation evidence. A passing mention ("the clock starts when a
+# finding is validated") is not a demand.
+_VALIDATION_RE = re.compile(
+    r"\b(validation|verification)\s+(evidence|scans?|tests?)\b"
+    r"|\b(must|shall|should)\s+(be\s+)?(independently\s+)?(validated|verified)\b"
+    r"|\b(validated|verified)\s+by\b"
+    r"|\bvalidation\s+is\s+required\b"
+    r"|\bwithout\s+(validation|verification)\b",
+    re.IGNORECASE,
+)
+_CLOSED_STATES = ("CLOSED", "RESOLVED", "PATCHED", "REMEDIATED")
+
+
+def _is_false(value) -> bool:
+    return str(value).strip().lower() in ("0", "false", "no", "n")
+
+
 STATEFUL_CONFLICT_ATTRIBUTES = {
     "status",
     "remediation_verified",
@@ -224,11 +348,34 @@ class ControlEvaluator:
         aspect_statuses: Dict[str, str] = {}
         temporal_trace: List[str] = []
 
+        # Phase 6 fix 4: a severity-scoped requirement applies only to findings of that
+        # severity. For any other finding no aspect is adjudicated (neither PASS nor FAIL).
+        out_of_scope: Optional[str] = None
+        out_of_scope_ids: List[str] = []
+        tiers = _required_severity_tiers(ir)
+        severity_atoms = [a for a in approved if a.attribute == "severity" and a.value]
+        severities = {str(a.value).strip().lower() for a in severity_atoms}
+        if tiers and len(severities) == 1 and not severities <= tiers:
+            out_of_scope = (
+                f"Not applicable: requirement covers {'/'.join(sorted(tiers))} findings; "
+                f"{entity_id} has severity {severity_atoms[0].value}."
+            )
+            out_of_scope_ids = [a.atom_id for a in severity_atoms]
+            temporal_trace.append(out_of_scope)
+
         for ir_atom in ir.atoms:
             asp = ir_atom.aspect
             asp_atoms = [a for a in approved if a.aspect == asp]
 
-            if asp in ("PROOF", "ATTESTATION"):
+            if out_of_scope:
+                ev_res = EvaluatedAtom(
+                    atom_id=ir_atom.atom_id,
+                    aspect=asp,
+                    status=AtomStatus.UNKNOWN,
+                    evidence_atom_ids=out_of_scope_ids,
+                    explanation=out_of_scope,
+                )
+            elif asp in ("PROOF", "ATTESTATION"):
                 ev_res = self._eval_proof_aspect(
                     ir_atom.atom_id,
                     asp,
@@ -245,6 +392,7 @@ class ControlEvaluator:
                     conflicted_attrs,
                     approved,
                     as_of,
+                    requirement=ir.normalized.source_requirement,
                 )
             else:
                 ev_res = self._eval_data_aspect(
@@ -254,6 +402,7 @@ class ControlEvaluator:
                     as_of,
                     conflicted_attrs,
                     temporal_trace,
+                    requirement=ir.normalized.source_requirement,
                 )
 
             atom_results.append(ev_res)
@@ -463,6 +612,7 @@ class ControlEvaluator:
         conflicted_attrs: set[str],
         all_atoms: List[EvidenceAtom],
         as_of: str,
+        requirement=None,
     ) -> EvaluatedAtom:
         atom_id = ir_atom.atom_id
         aspect = ir_atom.aspect
@@ -534,12 +684,52 @@ class ControlEvaluator:
                     f"without verified source coverage for {abs_atoms[0].source_id}."
                 ),
             )
+        # Phase 6 fix 2: a log line that only names the entity is not evidence of the
+        # required action. Keep only lines whose own text records that action.
+        action_text = " ".join(dict.fromkeys(
+            w for t in (ir_atom.predicate, getattr(requirement, "action", None)) if t for w in t.split()
+        ))
+        wanted = _action_stems(action_text)
+        entity_re = re.compile(re.escape(entity_id), re.IGNORECASE)
+        relevant: List[EvidenceAtom] = []
+        for atom in asp_atoms:
+            line = entity_re.sub(" ", atom.provenance.quote or f"{atom.attribute}={atom.value}")
+            line_stems = {_stem(w) for w in re.findall(r"[a-z]+", line.lower()) if len(w) >= 4}
+            if wanted & line_stems:
+                relevant.append(atom)
+        lines = sorted({
+            f"{a.provenance.source_path or a.source_id}:{a.provenance.line_number}"
+            for a in (relevant or asp_atoms)
+        })
+        if not wanted or not relevant:
+            return EvaluatedAtom(
+                atom_id=atom_id,
+                aspect=aspect,
+                status=AtomStatus.UNKNOWN,
+                evidence_atom_ids=[a.atom_id for a in asp_atoms],
+                explanation=(
+                    f"{len(lines)} log line(s) mention {entity_id}, but none records the required "
+                    f"action '{action_text or ir_atom.predicate}'."
+                ),
+            )
+        modality = getattr(getattr(requirement, "modality", None), "value", None)
+        if modality == "must_not":
+            return EvaluatedAtom(
+                atom_id=atom_id,
+                aspect=aspect,
+                status=AtomStatus.UNKNOWN,
+                evidence_atom_ids=[a.atom_id for a in relevant],
+                explanation=(
+                    f"Log line(s) {', '.join(lines)} record the prohibited action "
+                    f"'{action_text}'; human review is needed to decide whether this is a breach."
+                ),
+            )
         return EvaluatedAtom(
             atom_id=atom_id,
             aspect=aspect,
             status=AtomStatus.SATISFIED,
-            evidence_atom_ids=[a.atom_id for a in asp_atoms],
-            explanation="LOG observations satisfied.",
+            evidence_atom_ids=[a.atom_id for a in relevant],
+            explanation=f"Log line(s) {', '.join(lines)} record the required action '{action_text}'.",
         )
 
     def _eval_data_aspect(
@@ -550,6 +740,7 @@ class ControlEvaluator:
         as_of: str,
         conflicted_attrs: set[str],
         temporal_trace: List[str],
+        requirement=None,
     ) -> EvaluatedAtom:
         if not asp_atoms:
             return EvaluatedAtom(
@@ -612,8 +803,59 @@ class ControlEvaluator:
         as_of_dt = _parse_date(as_of)
         status_val = str(attr_map["status"].value).upper() if "status" in attr_map else ""
 
-        # Check expired exception on an open item
-        if "exception_expires_at" in attr_map and attr_map["exception_expires_at"].value:
+        # Phase 6 fix 5: a requirement demanding validation is decided by remediation_verified
+        # and verification_evidence, never by CLOSED status alone.
+        validation_result: Optional[EvaluatedAtom] = None
+        requirement_text = getattr(requirement, "requirement_text", "") or ""
+        if _VALIDATION_RE.search(requirement_text) and (
+            "status" in attr_map or "remediation_verified" in attr_map
+        ):
+            verified = attr_map.get("remediation_verified")
+            evidence = attr_map.get("verification_evidence")
+            cited = [a.atom_id for a in (attr_map.get("status"), verified, evidence) if a is not None]
+            if status_val not in _CLOSED_STATES:
+                v_status, v_text = AtomStatus.UNKNOWN, (
+                    f"Status is {status_val or 'unknown'}; validation applies once the finding is "
+                    "reported remediated or closed."
+                )
+            elif verified is not None and _is_false(verified.value):
+                v_status, v_text = AtomStatus.VIOLATED, (
+                    f"Status {status_val} but remediation_verified={verified.value} and no verification "
+                    "evidence: closure is not validated."
+                )
+            elif verified is not None and evidence is not None and str(evidence.value).strip():
+                v_status, v_text = AtomStatus.SATISFIED, (
+                    f"Status {status_val}, remediation_verified={verified.value}, verification evidence: "
+                    f"{evidence.value}."
+                )
+            else:
+                v_status, v_text = AtomStatus.UNKNOWN, (
+                    f"Status {status_val} but no verification evidence reference was found "
+                    f"(remediation_verified={verified.value if verified is not None else 'missing'}); "
+                    "closure alone does not establish validation."
+                )
+            validation_result = EvaluatedAtom(
+                atom_id=ir_atom.atom_id, aspect=ir_atom.aspect, status=v_status,
+                evidence_atom_ids=cited, explanation=v_text,
+            )
+            has_thresholds = bool(ir_atom.thresholds or ir_atom.threshold)
+            if v_status == AtomStatus.VIOLATED or not has_thresholds:
+                return validation_result
+
+        # Phase 6 fix 3: open/closed state and exception expiry decide only requirements about
+        # remediation, closure or exceptions. Without a requirement (direct calls), keep the
+        # previous behaviour.
+        status_applies = requirement is None or _imposes_remediation_obligation(requirement, ir_atom)
+
+        # Exception-duration limits are measured on the exception itself.
+        if requirement is not None and _limits_exception_duration(requirement):
+            return self._eval_exception_duration(ir_atom, attr_map, asp_atoms, as_of_dt, temporal_trace)
+
+        # Check expired exception on an open item. A lapsed exception only removes the extension
+        # it granted, so it is evidence against a remediation duty that has a deadline; not
+        # against exception contents, reassessment, reporting or retention requirements.
+        expiry_applies = requirement is None or (status_applies and _has_deadline(requirement, ir_atom))
+        if expiry_applies and "exception_expires_at" in attr_map and attr_map["exception_expires_at"].value:
             exp_dt = _parse_date(str(attr_map["exception_expires_at"].value))
             if exp_dt and as_of_dt and exp_dt < as_of_dt and status_val in ("OPEN", "IN_PROGRESS", "IN PROGRESS", ""):
                 return EvaluatedAtom(
@@ -777,6 +1019,8 @@ class ControlEvaluator:
                 evidence_atom_ids=[a.atom_id for a in asp_atoms],
                 explanation="One or more temporal requirements were not met.",
             )
+        if temporal_statuses and validation_result is not None and validation_result.status != AtomStatus.SATISFIED:
+            return validation_result
         if temporal_statuses:
             return EvaluatedAtom(
                 atom_id=ir_atom.atom_id,
@@ -786,7 +1030,34 @@ class ControlEvaluator:
                 explanation="All evaluated temporal requirements were met.",
             )
 
-        if status_val == "OPEN":
+        if status_val in ("OPEN", "IN_PROGRESS", "IN PROGRESS") and requirement is not None and status_applies:
+            # No deadline was evaluated (none stated, or none compiled), so an unfinished item
+            # is not shown to be late; alternatives such as assignment or an exception request
+            # may also satisfy the duty without closure.
+            return EvaluatedAtom(
+                atom_id=ir_atom.atom_id,
+                aspect=ir_atom.aspect,
+                status=AtomStatus.UNKNOWN,
+                evidence_atom_ids=[a.atom_id for a in asp_atoms],
+                explanation=(
+                    f"Status is {status_val}, but no remediation deadline could be evaluated for this "
+                    "requirement, so the status alone does not show a breach."
+                ),
+            )
+
+        if status_val in ("OPEN", "IN_PROGRESS", "IN PROGRESS") and not status_applies:
+            return EvaluatedAtom(
+                atom_id=ir_atom.atom_id,
+                aspect=ir_atom.aspect,
+                status=AtomStatus.UNKNOWN,
+                evidence_atom_ids=[a.atom_id for a in asp_atoms],
+                explanation=(
+                    f"Status is {status_val}, but this requirement does not impose a remediation, "
+                    "closure or resolution obligation, so the status alone neither meets nor breaches it."
+                ),
+            )
+
+        if status_val == "OPEN" and status_applies:
             return EvaluatedAtom(
                 atom_id=ir_atom.atom_id,
                 aspect=ir_atom.aspect,
@@ -798,9 +1069,55 @@ class ControlEvaluator:
         return EvaluatedAtom(
             atom_id=ir_atom.atom_id,
             aspect=ir_atom.aspect,
-            status=AtomStatus.SATISFIED,
+            # Phase 6 fix 1: a record existing is not evidence that the obligation is met.
+            # Reached only when no threshold, expiry or status rule applied to this record.
+            status=AtomStatus.UNKNOWN,
             evidence_atom_ids=[a.atom_id for a in asp_atoms],
-            explanation="DATA records satisfied.",
+            explanation=(
+                "A record exists, but none of its evaluated attributes establishes what the "
+                "requirement demands; record presence alone is not compliance evidence."
+            ),
+        )
+
+    @staticmethod
+    def _eval_exception_duration(ir_atom, attr_map, asp_atoms, as_of_dt, temporal_trace) -> EvaluatedAtom:
+        cited = [a.atom_id for a in asp_atoms]
+        exc_status = str(attr_map["exception_status"].value).strip().upper() if "exception_status" in attr_map else ""
+        has_exception = bool(attr_map.get("exception_id") and attr_map["exception_id"].value) or exc_status not in ("", "NONE")
+        if not has_exception:
+            return EvaluatedAtom(
+                atom_id=ir_atom.atom_id, aspect=ir_atom.aspect, status=AtomStatus.UNKNOWN,
+                evidence_atom_ids=cited,
+                explanation="Not applicable: the record shows no exception whose duration could be limited.",
+            )
+        start_atom = next((attr_map[n] for n in _EXCEPTION_START_ATTRIBUTES if n in attr_map and attr_map[n].value), None)
+        start_dt = _parse_date(str(start_atom.value)) if start_atom else None
+        expires = attr_map.get("exception_expires_at")
+        end_dt = _parse_date(str(expires.value)) if expires and expires.value else None
+        thresholds = [t for t in (ir_atom.thresholds or ([ir_atom.threshold] if ir_atom.threshold else [])) if t.op == "<="]
+        if not start_dt or not end_dt or not thresholds:
+            return EvaluatedAtom(
+                atom_id=ir_atom.atom_id, aspect=ir_atom.aspect, status=AtomStatus.UNKNOWN,
+                evidence_atom_ids=cited,
+                explanation=(
+                    "An exception exists, but its duration cannot be measured: "
+                    + ("no exception start or approval date" if not start_dt else "no expiry date or limit")
+                    + " is recorded. The finding's discovery date is not the exception's start."
+                ),
+            )
+        limit_dt = _add_threshold_duration(start_dt, thresholds[0])
+        if limit_dt is None:
+            return EvaluatedAtom(
+                atom_id=ir_atom.atom_id, aspect=ir_atom.aspect, status=AtomStatus.UNKNOWN,
+                evidence_atom_ids=cited, explanation="Cannot evaluate an unsupported exception duration.",
+            )
+        temporal_trace.append(
+            f"{ir_atom.atom_id}: exception runs {start_dt.date()} to {end_dt.date()}, limit {limit_dt.date()}."
+        )
+        status = AtomStatus.VIOLATED if end_dt > limit_dt else AtomStatus.SATISFIED
+        return EvaluatedAtom(
+            atom_id=ir_atom.atom_id, aspect=ir_atom.aspect, status=status, evidence_atom_ids=cited,
+            explanation=f"Exception runs {start_dt.date()} to {end_dt.date()} against a limit of {limit_dt.date()}.",
         )
 
     @staticmethod

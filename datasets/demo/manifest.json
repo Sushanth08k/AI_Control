@@ -1,0 +1,470 @@
+{
+  "built_at": "2026-12-15T09:16:09.128001+00:00",
+  "builder": "bench/build_demo_datasets.py",
+  "originals": {
+    "bank_core.db": {
+      "path": "bank_core.db",
+      "sha256": "924432636c989849c74a1264ddbfe248ff983c0977cfc4c02ed2d9226784cbec",
+      "row_counts": {
+        "accounts": 5,
+        "compliance_policy_documents": 52,
+        "control_approvals": 38,
+        "control_audit_runs": 230,
+        "control_audit_steps": 948,
+        "control_evidence": 147,
+        "control_findings": 341,
+        "customers": 5,
+        "database_users": 4,
+        "db_vulnerabilities": 12,
+        "legal_holds": 1,
+        "public_grants": 3,
+        "source_transactions": 54,
+        "system_config": 3,
+        "transactions": 1200
+      }
+    },
+    "bank_archive.db": {
+      "path": "bank_archive.db",
+      "sha256": "1cd429afc4765c2f6341902fa43f175fad5424d0f2a391c9a61c3dcb178bb92c",
+      "row_counts": {
+        "archive_transactions": 0,
+        "transactions_archive": 800
+      }
+    }
+  },
+  "domains": {
+    "data_archival": {
+      "db_root": "datasets/demo/data_archival/db",
+      "files": {
+        "bank_core.db": {
+          "sha256": "924432636c989849c74a1264ddbfe248ff983c0977cfc4c02ed2d9226784cbec",
+          "row_counts": {
+            "accounts": 5,
+            "compliance_policy_documents": 52,
+            "control_approvals": 38,
+            "control_audit_runs": 230,
+            "control_audit_steps": 948,
+            "control_evidence": 147,
+            "control_findings": 341,
+            "customers": 5,
+            "database_users": 4,
+            "db_vulnerabilities": 12,
+            "legal_holds": 1,
+            "public_grants": 3,
+            "source_transactions": 54,
+            "system_config": 3,
+            "transactions": 1200
+          },
+          "identical_to_original": true
+        },
+        "bank_archive.db": {
+          "sha256": "1cd429afc4765c2f6341902fa43f175fad5424d0f2a391c9a61c3dcb178bb92c",
+          "row_counts": {
+            "archive_transactions": 0,
+            "transactions_archive": 800
+          },
+          "identical_to_original": true
+        }
+      },
+      "changes": [],
+      "policy": "Option A: exact copy of the originals; no records added or changed."
+    },
+    "vulnerability_management": {
+      "db_root": "datasets/demo/vulnerability_management/db",
+      "files": {
+        "bank_core.db": {
+          "sha256": "6ac860f90b520535a393d703764943c93408d3af85bb582d45094013016d0009",
+          "row_counts": {
+            "accounts": 5,
+            "compliance_policy_documents": 52,
+            "control_approvals": 38,
+            "control_audit_runs": 230,
+            "control_audit_steps": 948,
+            "control_evidence": 147,
+            "control_findings": 341,
+            "customers": 5,
+            "database_users": 4,
+            "db_vulnerabilities": 15,
+            "legal_holds": 1,
+            "public_grants": 3,
+            "source_transactions": 54,
+            "system_config": 3,
+            "transactions": 1200
+          },
+          "identical_to_original": false
+        },
+        "bank_archive.db": {
+          "sha256": "1cd429afc4765c2f6341902fa43f175fad5424d0f2a391c9a61c3dcb178bb92c",
+          "row_counts": {
+            "archive_transactions": 0,
+            "transactions_archive": 800
+          },
+          "identical_to_original": true
+        }
+      },
+      "changes": [
+        {
+          "type": "schema_change",
+          "table": "db_vulnerabilities",
+          "change": "NOT NULL removed from ['cve_id', 'cvss_score']; all other columns, defaults and the key unchanged",
+          "reason": "No evidence document states a CVE ID or CVSS score for V-1001..V-1003; they are kept NULL.",
+          "original_sql": "CREATE TABLE db_vulnerabilities (\n            vulnerability_id TEXT PRIMARY KEY,\n            database_name TEXT NOT NULL,\n            cve_id TEXT NOT NULL,\n            severity TEXT NOT NULL,\n            discovered_at TEXT NOT NULL,\n            status TEXT NOT NULL,\n            patched_at TEXT,\n            cvss_score REAL NOT NULL,\n            description TEXT,\n            asset_criticality TEXT DEFAULT 'Tier 2 (Operational DB)',\n            is_kev INTEGER DEFAULT 0,\n            epss_score REAL DEFAULT 0.01,\n            exception_status TEXT DEFAULT 'NONE',\n            exception_id TEXT,\n            exception_reason TEXT,\n            exception_approved_by TEXT,\n            exception_expires_at TEXT,\n            compensating_control TEXT,\n            remediation_verified INTEGER DEFAULT 1,\n            verification_evidence TEXT\n        )",
+          "existing_rows_preserved": 12
+        },
+        {
+          "type": "row_inserted",
+          "table": "db_vulnerabilities",
+          "vulnerability_id": "V-1001",
+          "fields": {
+            "database_name": {
+              "value": "APP-TEST-01",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 7,
+                  "quote": "Asset: APP-TEST-01"
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 8,
+                  "quote": "Asset APP-TEST-01: one Critical finding, discovered 2026-11-10, status Open.",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log",
+                  "line": 3,
+                  "quote": "asset=APP-TEST-01 finding=V-1001"
+                }
+              ],
+              "note": "Affected asset; database_name is the table's affected-system column."
+            },
+            "severity": {
+              "value": "CRITICAL",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 23,
+                  "quote": "V-1001 / Critical",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 8,
+                  "quote": "Severity: Critical"
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log",
+                  "line": 3,
+                  "quote": "finding=V-1001 severity=CRITICAL"
+                }
+              ]
+            },
+            "discovered_at": {
+              "value": "2026-11-10",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 24,
+                  "quote": "2026-11-10",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 9,
+                  "quote": "Discovered: 2026-11-10"
+                }
+              ]
+            },
+            "status": {
+              "value": "OPEN",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 25,
+                  "quote": "Open at assessment",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 10,
+                  "quote": "Current status: Open"
+                }
+              ],
+              "note": "Mapped to the table's existing status vocabulary (OPEN)."
+            }
+          },
+          "null_fields": [
+            "cve_id",
+            "patched_at",
+            "cvss_score",
+            "description",
+            "asset_criticality",
+            "is_kev",
+            "epss_score",
+            "exception_status",
+            "exception_id",
+            "exception_reason",
+            "exception_approved_by",
+            "exception_expires_at",
+            "compensating_control",
+            "remediation_verified",
+            "verification_evidence"
+          ],
+          "identifier_source": {
+            "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+            "line": 23,
+            "quote": "V-1001 / Critical",
+            "page": 1
+          }
+        },
+        {
+          "type": "row_inserted",
+          "table": "db_vulnerabilities",
+          "vulnerability_id": "V-1002",
+          "fields": {
+            "database_name": {
+              "value": "DB-TEST-02",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 15,
+                  "quote": "Asset: DB-TEST-02"
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log",
+                  "line": 4,
+                  "quote": "asset=DB-TEST-02 finding=V-1002"
+                }
+              ],
+              "note": "Affected asset; database_name is the table's affected-system column."
+            },
+            "severity": {
+              "value": "HIGH",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 26,
+                  "quote": "V-1002 / High",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 16,
+                  "quote": "Severity: High"
+                }
+              ]
+            },
+            "discovered_at": {
+              "value": "2026-11-01",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 27,
+                  "quote": "2026-11-01",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 17,
+                  "quote": "Discovered: 2026-11-01"
+                }
+              ]
+            },
+            "status": {
+              "value": "IN_PROGRESS",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 28,
+                  "quote": "In Progress",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 18,
+                  "quote": "Current status: In Progress"
+                }
+              ],
+              "note": "Mapped to the table's existing status vocabulary (IN_PROGRESS)."
+            }
+          },
+          "null_fields": [
+            "cve_id",
+            "patched_at",
+            "cvss_score",
+            "description",
+            "asset_criticality",
+            "is_kev",
+            "epss_score",
+            "exception_status",
+            "exception_id",
+            "exception_reason",
+            "exception_approved_by",
+            "exception_expires_at",
+            "compensating_control",
+            "remediation_verified",
+            "verification_evidence"
+          ],
+          "identifier_source": {
+            "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+            "line": 26,
+            "quote": "V-1002 / High",
+            "page": 1
+          }
+        },
+        {
+          "type": "row_inserted",
+          "table": "db_vulnerabilities",
+          "vulnerability_id": "V-1003",
+          "fields": {
+            "database_name": {
+              "value": "WEB-TEST-03",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 22,
+                  "quote": "Asset: WEB-TEST-03"
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log",
+                  "line": 5,
+                  "quote": "asset=WEB-TEST-03 finding=V-1003"
+                }
+              ],
+              "note": "Affected asset; database_name is the table's affected-system column."
+            },
+            "severity": {
+              "value": "MEDIUM",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 29,
+                  "quote": "V-1003 / Medium",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 23,
+                  "quote": "Severity: Medium"
+                }
+              ]
+            },
+            "discovered_at": {
+              "value": "2026-10-15",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 30,
+                  "quote": "2026-10-15",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 24,
+                  "quote": "Discovered: 2026-10-15"
+                }
+              ]
+            },
+            "status": {
+              "value": "CLOSED",
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 31,
+                  "quote": "Closed; validation absent",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 25,
+                  "quote": "Current status: Closed"
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log",
+                  "line": 7,
+                  "quote": "ticket=V-1003 status=closed"
+                }
+              ],
+              "note": "Mapped to the table's existing status vocabulary (CLOSED)."
+            },
+            "remediation_verified": {
+              "value": 0,
+              "sources": [
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+                  "line": 31,
+                  "quote": "Closed; validation absent",
+                  "page": 1
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt",
+                  "line": 26,
+                  "quote": "a post-remediation validation result was not attached"
+                },
+                {
+                  "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log",
+                  "line": 8,
+                  "quote": "ticket=V-1003 validation_evidence=not_found"
+                }
+              ],
+              "note": "INTERPRETATION: the documents state validation evidence was not found/attached; recorded as not verified."
+            }
+          },
+          "null_fields": [
+            "cve_id",
+            "patched_at",
+            "cvss_score",
+            "description",
+            "asset_criticality",
+            "is_kev",
+            "epss_score",
+            "exception_status",
+            "exception_id",
+            "exception_reason",
+            "exception_approved_by",
+            "exception_expires_at",
+            "compensating_control",
+            "verification_evidence"
+          ],
+          "identifier_source": {
+            "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf",
+            "line": 29,
+            "quote": "V-1003 / Medium",
+            "page": 1
+          }
+        }
+      ],
+      "policy": "Option B: copy of the originals plus V-1001..V-1003 from the evidence documents."
+    }
+  },
+  "originals_unchanged_after_build": true,
+  "evidence_files": {
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-01_retention_and_disposition_policy.pdf": "0a7fcddbf1a0deae4181e9460772af18d2df40fbaa25bf70c77a13cd22387cba",
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-02_archival_batch_audit_report.pdf": "262568a2c7790d946cbde46faca5888a1f0656c15517b571ee3e97f518542c53",
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-03_archival_operating_procedure.docx": "3ec0fc8c915056f7eb5232735102fa82d0d045b7b8c8085a63188f7d90609a75",
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-04_archival_observation_notes.txt": "c8e9b0b2dd15e7803a7678a5f120a29d4cb4e39cc2ce0ed42ff3092c492dee71",
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-05_archival_execution.log": "c1647f556a217bb9f33776529759381d0490e251cebb5bf37d69b82cc7c5ab38",
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-06_disposition_approval.eml": "dcbde17e8834539dbb9e7aa7f5231d46c8ac73e55b590325045e25dd081da9fc",
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-07_archive_console_evidence.png": "f3cc9af5026b086e202b2a95ffcabbc920b08d394283e3765448b1cc7d60fb15",
+    "ai_controls_unstructured_sample_evidence/README.txt": "b0cdb711789339137ecd5b7dca00efc15fb8e92f5907d72a077d995fa442758e",
+    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-01_vulnerability_management_policy.pdf": "5f7adcef0465e68f84511eb203baebd4f040dd38109f268696631b293fbbcbde",
+    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf": "8b9c6913b8e080484ea31d530826064b7647a03a50caa482f563c7b5a40e2083",
+    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-03_vulnerability_review_procedure.docx": "08fe6682efbff678a87f30b16041f2ce887d237ae8900588b9a216d2e9307e12",
+    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt": "02c8b20d781e868c9d6ecf36938ea2fd73a0cd69cbe09714e448832b91c32ad5",
+    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log": "0071316ee37f373d1432d7a47db8f82628e15bd4f0c41ca375fcee651f35f3ed",
+    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-06_risk_exception_email.eml": "3afb21364226af7d2c618ca9c8c8d255d91bb831552ff3fbce8c2bfa5836ad5a",
+    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-07_vulnerability_dashboard_evidence.png": "bde6151b0341c66855f8d087c95d72499ae10b58b5230e897eaea695c41eee46"
+  },
+  "restored_evidence": [
+    {
+      "file": "ai_controls_unstructured_sample_evidence/data_archival/DA-05_archival_execution.log",
+      "recovered_from": "D:/Desktop/Lloyds_internship/code/ai_controls_unstructured_sample_evidence/data_archival/DA-05_archival_execution.log",
+      "note": "Original bundle file; the other 12 files of that bundle are identical to the repository copies apart from CRLF line endings. Untracked because .gitignore excludes *.log."
+    },
+    {
+      "file": "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log",
+      "recovered_from": "D:/Desktop/Lloyds_internship/code/ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log",
+      "note": "Original bundle file; the other 12 files of that bundle are identical to the repository copies apart from CRLF line endings. Untracked because .gitignore excludes *.log."
+    }
+  ]
+}
