@@ -1,10 +1,10 @@
 {
-  "built_at": "2026-12-15T09:16:09.128001+00:00",
+  "built_at": "2026-12-16T13:02:16.965693+00:00",
   "builder": "bench/build_demo_datasets.py",
   "originals": {
     "bank_core.db": {
       "path": "bank_core.db",
-      "sha256": "924432636c989849c74a1264ddbfe248ff983c0977cfc4c02ed2d9226784cbec",
+      "sha256": "ac788742ee42c67c002030fedd97e56e893eaebde64eff7015a33a70890d968e",
       "row_counts": {
         "accounts": 5,
         "compliance_policy_documents": 52,
@@ -15,20 +15,20 @@
         "control_findings": 341,
         "customers": 5,
         "database_users": 4,
-        "db_vulnerabilities": 12,
-        "legal_holds": 1,
+        "db_vulnerabilities": 30,
+        "legal_holds": 3,
         "public_grants": 3,
-        "source_transactions": 54,
+        "source_transactions": 100,
         "system_config": 3,
-        "transactions": 1200
+        "transactions": 1272
       }
     },
     "bank_archive.db": {
       "path": "bank_archive.db",
-      "sha256": "1cd429afc4765c2f6341902fa43f175fad5424d0f2a391c9a61c3dcb178bb92c",
+      "sha256": "a00da4575ff7edf70804f1738f391ee87c8d71db7184a66ee134ef7abf7791dd",
       "row_counts": {
         "archive_transactions": 0,
-        "transactions_archive": 800
+        "transactions_archive": 870
       }
     }
   },
@@ -37,7 +37,7 @@
       "db_root": "datasets/demo/data_archival/db",
       "files": {
         "bank_core.db": {
-          "sha256": "924432636c989849c74a1264ddbfe248ff983c0977cfc4c02ed2d9226784cbec",
+          "sha256": "ac788742ee42c67c002030fedd97e56e893eaebde64eff7015a33a70890d968e",
           "row_counts": {
             "accounts": 5,
             "compliance_policy_documents": 52,
@@ -48,20 +48,20 @@
             "control_findings": 341,
             "customers": 5,
             "database_users": 4,
-            "db_vulnerabilities": 12,
-            "legal_holds": 1,
+            "db_vulnerabilities": 30,
+            "legal_holds": 3,
             "public_grants": 3,
-            "source_transactions": 54,
+            "source_transactions": 100,
             "system_config": 3,
-            "transactions": 1200
+            "transactions": 1272
           },
           "identical_to_original": true
         },
         "bank_archive.db": {
-          "sha256": "1cd429afc4765c2f6341902fa43f175fad5424d0f2a391c9a61c3dcb178bb92c",
+          "sha256": "a00da4575ff7edf70804f1738f391ee87c8d71db7184a66ee134ef7abf7791dd",
           "row_counts": {
             "archive_transactions": 0,
-            "transactions_archive": 800
+            "transactions_archive": 870
           },
           "identical_to_original": true
         }
@@ -73,7 +73,7 @@
       "db_root": "datasets/demo/vulnerability_management/db",
       "files": {
         "bank_core.db": {
-          "sha256": "6ac860f90b520535a393d703764943c93408d3af85bb582d45094013016d0009",
+          "sha256": "4bc636f27552dc50dac3e08cb129543f21d02e53dddf8db30470ddf0b9c85d7f",
           "row_counts": {
             "accounts": 5,
             "compliance_policy_documents": 52,
@@ -84,20 +84,20 @@
             "control_findings": 341,
             "customers": 5,
             "database_users": 4,
-            "db_vulnerabilities": 15,
-            "legal_holds": 1,
+            "db_vulnerabilities": 33,
+            "legal_holds": 3,
             "public_grants": 3,
-            "source_transactions": 54,
+            "source_transactions": 100,
             "system_config": 3,
-            "transactions": 1200
+            "transactions": 1272
           },
           "identical_to_original": false
         },
         "bank_archive.db": {
-          "sha256": "1cd429afc4765c2f6341902fa43f175fad5424d0f2a391c9a61c3dcb178bb92c",
+          "sha256": "a00da4575ff7edf70804f1738f391ee87c8d71db7184a66ee134ef7abf7791dd",
           "row_counts": {
             "archive_transactions": 0,
-            "transactions_archive": 800
+            "transactions_archive": 870
           },
           "identical_to_original": true
         }
@@ -109,7 +109,7 @@
           "change": "NOT NULL removed from ['cve_id', 'cvss_score']; all other columns, defaults and the key unchanged",
           "reason": "No evidence document states a CVE ID or CVSS score for V-1001..V-1003; they are kept NULL.",
           "original_sql": "CREATE TABLE db_vulnerabilities (\n            vulnerability_id TEXT PRIMARY KEY,\n            database_name TEXT NOT NULL,\n            cve_id TEXT NOT NULL,\n            severity TEXT NOT NULL,\n            discovered_at TEXT NOT NULL,\n            status TEXT NOT NULL,\n            patched_at TEXT,\n            cvss_score REAL NOT NULL,\n            description TEXT,\n            asset_criticality TEXT DEFAULT 'Tier 2 (Operational DB)',\n            is_kev INTEGER DEFAULT 0,\n            epss_score REAL DEFAULT 0.01,\n            exception_status TEXT DEFAULT 'NONE',\n            exception_id TEXT,\n            exception_reason TEXT,\n            exception_approved_by TEXT,\n            exception_expires_at TEXT,\n            compensating_control TEXT,\n            remediation_verified INTEGER DEFAULT 1,\n            verification_evidence TEXT\n        )",
-          "existing_rows_preserved": 12
+          "existing_rows_preserved": 30
         },
         {
           "type": "row_inserted",
@@ -443,15 +443,16 @@
     "ai_controls_unstructured_sample_evidence/data_archival/DA-02_archival_batch_audit_report.pdf": "262568a2c7790d946cbde46faca5888a1f0656c15517b571ee3e97f518542c53",
     "ai_controls_unstructured_sample_evidence/data_archival/DA-03_archival_operating_procedure.docx": "3ec0fc8c915056f7eb5232735102fa82d0d045b7b8c8085a63188f7d90609a75",
     "ai_controls_unstructured_sample_evidence/data_archival/DA-04_archival_observation_notes.txt": "c8e9b0b2dd15e7803a7678a5f120a29d4cb4e39cc2ce0ed42ff3092c492dee71",
-    "ai_controls_unstructured_sample_evidence/data_archival/DA-05_archival_execution.log": "c1647f556a217bb9f33776529759381d0490e251cebb5bf37d69b82cc7c5ab38",
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-05_archival_execution.log": "a05b3b924038d8b78f386a5c3d51b2871bb9f60b5162f9e74a08cacdf0b2c280",
     "ai_controls_unstructured_sample_evidence/data_archival/DA-06_disposition_approval.eml": "dcbde17e8834539dbb9e7aa7f5231d46c8ac73e55b590325045e25dd081da9fc",
     "ai_controls_unstructured_sample_evidence/data_archival/DA-07_archive_console_evidence.png": "f3cc9af5026b086e202b2a95ffcabbc920b08d394283e3765448b1cc7d60fb15",
+    "ai_controls_unstructured_sample_evidence/data_archival/DA-08_archival_batch_history.log": "6c592807b992656a62accc5601e7ed4b1b780abf36fefd33c4697dff8192adb5",
     "ai_controls_unstructured_sample_evidence/README.txt": "b0cdb711789339137ecd5b7dca00efc15fb8e92f5907d72a077d995fa442758e",
     "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-01_vulnerability_management_policy.pdf": "5f7adcef0465e68f84511eb203baebd4f040dd38109f268696631b293fbbcbde",
     "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-02_monthly_vulnerability_assessment.pdf": "8b9c6913b8e080484ea31d530826064b7647a03a50caa482f563c7b5a40e2083",
     "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-03_vulnerability_review_procedure.docx": "08fe6682efbff678a87f30b16041f2ce887d237ae8900588b9a216d2e9307e12",
     "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-04_scan_observations.txt": "02c8b20d781e868c9d6ecf36938ea2fd73a0cd69cbe09714e448832b91c32ad5",
-    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log": "0071316ee37f373d1432d7a47db8f82628e15bd4f0c41ca375fcee651f35f3ed",
+    "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-05_scanner_activity.log": "0f12a654dd49b4c09c91f8cfaee7eb423affa85e9d65d573ca1ace50b5005d84",
     "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-06_risk_exception_email.eml": "3afb21364226af7d2c618ca9c8c8d255d91bb831552ff3fbce8c2bfa5836ad5a",
     "ai_controls_unstructured_sample_evidence/vulnerability_management/VM-07_vulnerability_dashboard_evidence.png": "bde6151b0341c66855f8d087c95d72499ae10b58b5230e897eaea695c41eee46"
   },

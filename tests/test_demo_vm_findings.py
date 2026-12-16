@@ -64,6 +64,7 @@ def test_original_database_is_untouched_and_schema_change_is_isolated():
     assert sha256(ROOT / "bank_core.db") == manifest["originals"]["bank_core.db"]["sha256"]
     con = sqlite3.connect(f"file:{(ROOT / 'bank_core.db').as_posix()}?mode=ro", uri=True)
     notnull = {r[1]: r[3] for r in con.execute("PRAGMA table_info(db_vulnerabilities)")}
+    source_rows = con.execute("SELECT COUNT(*) FROM db_vulnerabilities WHERE vulnerability_id LIKE 'VULN-%'").fetchone()[0]
     con.close()
     assert notnull["cve_id"] == 1 and notnull["cvss_score"] == 1  # original keeps NOT NULL
     demo = sqlite3.connect(f"file:{(VM_DB / 'bank_core.db').as_posix()}?mode=ro", uri=True)
@@ -72,7 +73,7 @@ def test_original_database_is_untouched_and_schema_change_is_isolated():
     demo.close()
     assert demo_info["cve_id"][3] == 0 and demo_info["cvss_score"][3] == 0
     assert demo_info["database_name"][3] == 1 and demo_info["severity"][3] == 1  # nothing else relaxed
-    assert original_rows == 12
+    assert original_rows == source_rows  # every original row is copied; only V-* rows are added
 
 
 @pytest.fixture(scope="module")
