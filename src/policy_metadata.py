@@ -32,7 +32,18 @@ DOC_TYPE_FAMILY_RE = re.compile(
     r"(?:^|\n|\|)\s*(?:Document\s+type\s*/\s*family|Document\s+type|Policy\s+type)\s*[:\-|]\s*([^\n|]{3,100}?)(?=\s*(?:\n|\||$))",
     re.IGNORECASE,
 )
-POLICY_ID_RE = re.compile(r"\b(?:Control\s+ID|Policy\s+ID|Document\s+ID|Doc\s+ID)\s*[:\-|]?\s*([A-Z0-9\-_]+)", re.IGNORECASE)
+POLICY_ID_RE = re.compile(r"\b(?:Control\s+ID|Policy\s+ID|Standard\s+ID|Procedure\s+ID|Guideline\s+ID|Document\s+ID|Doc\s+ID)\s*[:\-|]?\s*([A-Z0-9\-_]+)", re.IGNORECASE)
+# A document code in the file name ("POL-DATA-021_Retention.pdf"), used when the header has no ID.
+FILENAME_ID_RE = re.compile(r"^([A-Z]{2,6}(?:-[A-Z0-9]{1,8})*-\d{1,5})(?=[_\-\s.]|$)")
+# "Effective 15 January 2026" with no label colon.
+EFFECTIVE_INLINE_RE = re.compile(
+    r"\bEffective(?:\s+(?:Date|From))?\s*[:\-|]?\s*"
+    r"(\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}|[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4})",
+    re.IGNORECASE,
+)
+# Status only from a label ("Status: Superseded") or a header line that is just the word.
+STATUS_LABEL_RE = re.compile(r"\bStatus\s*[:\-|]\s*(draft|active|approved|final|superseded|archived|retired)\b", re.IGNORECASE)
+STATUS_LINE_RE = re.compile(r"(?:^|\n)\s*(draft|superseded|archived)\s*(?:\n|$)", re.IGNORECASE)
 SCOPE_RE = re.compile(
     r"(?:^|\n|\|)\s*(?:Applicable\s+(?:Scope|To)|Applies\s+to|Scope)\s*[:\-|]\s*([A-Za-z0-9 &,\-/]{3,120}?)(?=\s*(?:\n|\||$))",
     re.IGNORECASE,
@@ -120,7 +131,7 @@ class PolicyMetadataExtractor:
         )
         ver_status_m = VERSION_STATUS_RE.search(header_text)
         ver_m = VERSION_RE.search(header_text)
-        eff_m = EFFECTIVE_DATE_RE.search(header_text)
+        eff_m = EFFECTIVE_DATE_RE.search(header_text) or EFFECTIVE_INLINE_RE.search(header_text)
         exp_m = EXPIRY_DATE_RE.search(header_text)
         dept_m = DEPT_RE.search(header_text)
         scope_m = SCOPE_RE.search(header_text)
@@ -152,15 +163,20 @@ class PolicyMetadataExtractor:
                     break
 
         doc_status = DocumentStatus.ACTIVE
-        explicit_status = ver_status_m.group(2).strip().lower() if ver_status_m else ""
-        if explicit_status == "draft" or (not explicit_status and "draft" in lower_hdr[:400]):
+        # A status word in body text ("deletion of archived records") is not the
+        # document's status; only a labelled status or a bare header line counts.
+        status_m = STATUS_LABEL_RE.search(header_text[:1500]) or STATUS_LINE_RE.search(header_text[:400])
+        explicit_status = (ver_status_m.group(2) if ver_status_m else status_m.group(1) if status_m else "").strip().lower()
+        if explicit_status == "draft":
             doc_status = DocumentStatus.DRAFT
-        elif explicit_status == "superseded" or (not explicit_status and "superseded" in lower_hdr[:400]):
+        elif explicit_status == "superseded":
             doc_status = DocumentStatus.SUPERSEDED
-        elif explicit_status == "archived" or (not explicit_status and "archived" in lower_hdr[:400]):
+        elif explicit_status in ("archived", "retired"):
             doc_status = DocumentStatus.ARCHIVED
 
-        doc_id = pid_m.group(1).strip() if pid_m else f"DOC-{uuid.uuid4().hex[:8].upper()}"
+        file_id_m = FILENAME_ID_RE.match(Path(filename).name)
+        doc_id = (pid_m.group(1).strip() if pid_m else file_id_m.group(1) if file_id_m
+                  else f"DOC-{uuid.uuid4().hex[:8].upper()}")
 
         extracted = {
             "policy_name": policy_name,
@@ -192,6 +208,7 @@ class PolicyMetadataExtractor:
         return PolicyDocumentMetadata(
             document_id=doc_id,
             document_name=filename,
+            document_code=None if doc_id.startswith("DOC-") and not (pid_m or file_id_m) else doc_id,
             policy_name=extracted["policy_name"],
             policy_type=extracted["policy_type"],
             policy_category=extracted["policy_category"],

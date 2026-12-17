@@ -1,6 +1,6 @@
 """Generate four synthetic Data Archival control documents for the demo.
 
-    python -m bench.doc_gen.archival_policy_docs
+    python -m bench.doc_gen.archival_policy_docs [v1.3 ...]   (optional: only files whose path contains a word)
 
 Writes to datasets/demo/policies/:
 
@@ -8,6 +8,7 @@ Writes to datasets/demo/policies/:
   standalone/STD-DATA-024_Legal_Hold_and_Disposition_Control_Standard.docx
   multi_doc/POL-DATA-030_Archive_Integrity_Policy.pdf
   multi_doc/PRC-DATA-031_Archive_Batch_Verification_Procedure.docx
+  versions/POL-DATA-021_Transaction_Record_Retention_and_Archival_Policy_v1.3.pdf
 
 The two multi_doc files are meant to be uploaded together. Each is complete on its own
 (the pipeline never lends an actor, deadline or exception from one file to another);
@@ -320,17 +321,58 @@ def write_docx(path: Path, title: str, meta: str, blocks: List[Block]) -> int:
     return 0  # page count is decided by Word; main() reports a word-count estimate
 
 
+
+def _revise(doc: Doc, meta: str, edits: List[Tuple[str, str]]) -> Doc:
+    """A later version of ``doc``: new metadata line, each (old, new) text edit applied once."""
+    title, _, blocks = doc
+    out: List[Block] = []
+    pending = list(edits)
+    for kind, body in blocks:
+        if isinstance(body, str):
+            for old, new in list(pending):
+                if old in body:
+                    body = body.replace(old, new, 1)
+                    pending.remove((old, new))
+        out.append((kind, body))
+    if pending:
+        raise ValueError(f"edits not applied: {pending}")
+    return title, meta, out
+
+
+# Version 1.3 of POL-DATA-021, to demonstrate version tracking and the change report.
+# One deadline changes, one requirement gains detail, one is removed and one is added.
+POL_021_V13: Doc = _revise(
+    POL_021,
+    "Northstar Financial Services | Policy ID: POL-DATA-021 | Version 1.3 | Effective 1 September 2026 | "
+    "Owner: Head of Records Management",
+    [
+        ("investigated by the Archive Operations Team within five business days.",
+         "investigated by the Archive Operations Team within three business days. The Archive Operations Team "
+         "must test the restoration of a sample of archived records each quarter."),
+        ("with its batch number, record count and checksum result.",
+         "with its batch number, record count, checksum result and the name of the operator who ran it."),
+        (" The requester of a disposition must not approve their own request.", ""),
+    ],
+)
+
 DOCUMENTS = [
     ("standalone/POL-DATA-021_Transaction_Record_Retention_and_Archival_Policy.pdf", POL_021, write_pdf),
     ("standalone/STD-DATA-024_Legal_Hold_and_Disposition_Control_Standard.docx", STD_024, write_docx),
     ("multi_doc/POL-DATA-030_Archive_Integrity_Policy.pdf", POL_030, write_pdf),
     ("multi_doc/PRC-DATA-031_Archive_Batch_Verification_Procedure.docx", PRC_031, write_docx),
+    ("versions/POL-DATA-021_Transaction_Record_Retention_and_Archival_Policy_v1.3.pdf", POL_021_V13, write_pdf),
 ]
 
 
-def main() -> None:
+def main(argv: List[str] | None = None) -> None:
+    """Write every document, or only those whose path contains one of the given words."""
+    import sys
+    only = sys.argv[1:] if argv is None else argv
     for rel, (title, meta, blocks), writer in DOCUMENTS:
+        if only and not any(word in rel for word in only):
+            continue
         path = OUT / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
         pages = writer(path, title, meta, blocks)
         words = sum(len(b.split()) if isinstance(b, str) else sum(len(" ".join(r).split()) for r in b)
                     for _, b in blocks)

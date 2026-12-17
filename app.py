@@ -48,6 +48,7 @@ PAGES = [
     ("evaluate", "4 · Evaluate controls"),
     ("results", "5 · Evaluation results"),
     ("evidence", "6 · Evidence explorer"),
+    ("library", "Library & versions"),
     ("research", "Research & technical details"),
 ]
 
@@ -96,8 +97,16 @@ def _database_state():
 def _clear_policy_results() -> None:
     """A previous document's extraction and evaluation cannot describe a new selection."""
     for key in ("extraction_result", "evaluation_run", "requirement_plan", "selected_requirement_id",
-                "selected_record_key"):
+                "selected_record_key", "save_reports", "loaded_from_library"):
         st.session_state.pop(key, None)
+
+
+@st.cache_resource
+def _document_store():
+    """Saved extractions and versions; kept on disk so they survive restarts."""
+    from src.document_store import DocumentStore
+
+    return DocumentStore()
 
 
 def _goto(page: str) -> None:
@@ -203,6 +212,17 @@ def render_upload() -> None:
         )
         if len(uploaded_files) > 1:
             st.caption("Several documents are extracted together; each keeps its own context.")
+        from src.document_store import content_hash
+
+        store = _document_store()
+        saved_run = store.run_for_files([content_hash(f.getvalue()) for f in uploaded_files])
+        if saved_run is not None and result is None:
+            st.info("These files were extracted before and are in the library. Load the saved result, "
+                    "or start a fresh extraction (it replaces the saved one).")
+            if st.button("Load saved result"):
+                st.session_state["extraction_result"] = store.load_run(saved_run)
+                st.session_state["loaded_from_library"] = True
+                st.rerun()
         if st.button("Start extraction", type="primary"):
             _clear_policy_results()
             with st.status("Running the extraction pipeline…", expanded=True) as status:
@@ -218,6 +238,8 @@ def render_upload() -> None:
                         result = pipeline.run_bytes_batch(
                             [(f.getvalue(), f.name) for f in uploaded_files]
                         )
+                    st.session_state["save_reports"] = store.save(
+                        result, [(f.getvalue(), f.name) for f in uploaded_files])
                     st.session_state["extraction_result"] = result
                     st.session_state["semantic_mode"] = (
                         "Local MiniLM + rules" if pipeline.embedding_provider else "Rules only"
@@ -232,6 +254,7 @@ def render_upload() -> None:
         st.info("Upload a policy document and start extraction.")
         return
 
+    _render_save_reports()
     metadata = result.metadata
     source_col, extracted_col = st.columns(2)
     with source_col.container(border=True):
@@ -310,6 +333,7 @@ def _requirement_table_rows(result: ExtractionResult, plan: Optional[dict] = Non
     for requirement in result.requirements:
         row = {
             "Requirement ID": requirement.requirement_id,
+            "Stable ID": requirement.stable_id or "",
             "Document": ", ".join(requirement.document_names or requirement.document_ids),
             "Section": _anchor_section(requirement),
             "Requirement": requirement.requirement_text,
@@ -339,6 +363,14 @@ def _requirement_table_rows(result: ExtractionResult, plan: Optional[dict] = Non
 def _render_requirement_detail(result: ExtractionResult, requirement_id: str) -> None:
     requirement = next(item for item in result.requirements if item.requirement_id == requirement_id)
     st.subheader(requirement.requirement_id)
+    if requirement.stable_id:
+        history = _document_store().history(requirement.stable_id)
+        st.caption(
+            f"Stable ID **{requirement.stable_id}** · in "
+            + ", ".join(f"{doc.label} ({'same wording' if same else 'reworded'})" if i else doc.label
+                        for i, (doc, _, same) in enumerate(history))
+            + ("" if len(history) > 1 else " only")
+        )
     left, right = st.columns([3, 2])
     with left:
         if requirement.original_requirement_text:
@@ -583,7 +615,7 @@ def render_requirements() -> None:
 
     def keep(row: Dict[str, Any]) -> bool:
         if query:
-            haystack = " ".join(str(row.get(k) or "") for k in ("Requirement", "Actor", "Object", "Requirement ID")).lower()
+            haystack = " ".join(str(row.get(k) or "") for k in ("Requirement", "Actor", "Object", "Requirement ID", "Stable ID")).lower()
             if query.lower() not in haystack:
                 return False
         if chosen_docs and row["Document"] not in chosen_docs:
@@ -610,7 +642,7 @@ def render_requirements() -> None:
         selection_mode="single-row",
         key="requirements_table",
         column_order=[
-            "Requirement ID", "Domain", "Section", "Requirement", "Modality", "Actor", "Action",
+            "Requirement ID", "Stable ID", "Domain", "Section", "Requirement", "Modality", "Actor", "Action",
             "Object", "Deadline", "Frequency", "Condition", "Exception", "Evidence needed",
             "Confidence", "Review",
         ],
@@ -1157,6 +1189,149 @@ def render_evidence(file_registry: FileEvidenceRegistry, db_registry: BankDataba
 # --------------------------------------------------------------------------- research
 
 
+# --------------------------------------------------------------------------- library & versions
+
+
+def _render_save_reports() -> None:
+    """After an upload: where each document went in the library and what changed."""
+    if st.session_state.get("loaded_from_library"):
+        st.success("Loaded the saved extraction from the library.")
+    for report in st.session_state.get("save_reports") or []:
+        doc = report.document
+        if report.reextracted:
+            st.info(f"**{doc.label}** was already in the library; its saved extraction was replaced.")
+        elif report.previous is None:
+            st.success(f"Saved **{doc.label}** to the library as the first version of this policy.")
+        else:
+            s = report.diff.summary
+            st.success(
+                f"Saved **{doc.label}** · replaces **{report.previous.label}**: "
+                f"{s['added']} added, {s['removed']} removed, {s['changed']} changed, {s['unchanged']} unchanged."
+            )
+        if report.previous is not None and doc.status != "active":
+            st.warning(f"{doc.label} is older than a version already in the library, so it is marked {doc.status}.")
+    if any(r.diff for r in st.session_state.get("save_reports") or []):
+        st.button("See the changes →", on_click=_goto, args=("library",))
+
+
+def _html_word_diff(old: str, new: str) -> str:
+    import html
+
+    from src.version_diff import word_diff
+
+    parts = []
+    for kind, text in word_diff(old, new):
+        text = html.escape(text)
+        if kind == "removed":
+            parts.append(f"<del style='background:#fde2e1;color:#8a1c1c'>{text}</del>")
+        elif kind == "added":
+            parts.append(f"<ins style='background:#dcf5e3;color:#14532d;text-decoration:none'>{text}</ins>")
+        else:
+            parts.append(text)
+    return " ".join(parts)
+
+
+def _open_saved_version() -> None:
+    """Button callback: runs before the page is drawn, so it may switch pages."""
+    store = _document_store()
+    doc_key = st.session_state["library_open_version"]
+    _clear_policy_results()
+    st.session_state["extraction_result"] = store.load_run(store.document(doc_key).run_id)
+    st.session_state["loaded_from_library"] = True
+    _goto("requirements")
+
+
+def render_library() -> None:
+    import html
+
+    st.header("Library & versions")
+    st.caption(
+        "Every extraction is saved here and kept between sessions. Documents with the same policy code "
+        "are versions of one policy: the newest is active, older ones are superseded. Each requirement "
+        "keeps one stable ID across versions, so you can see what changed."
+    )
+    store = _document_store()
+    policies = store.policies()
+    if not policies:
+        st.info("Nothing saved yet. Extract a document on page 1 and it appears here.")
+        return
+    st.dataframe(
+        [{"Policy": p["policy_key"], "Name": p["policy_name"], "Versions": p["versions"],
+          "Newest": p["latest"] or "—", "Status of newest": p["latest_status"]} for p in policies],
+        hide_index=True, use_container_width=True,
+    )
+    keys = [p["policy_key"] for p in policies]
+    names = {p["policy_key"]: f"{p['policy_key']} · {p['policy_name']}" for p in policies}
+    default = next((r.document.policy_key for r in st.session_state.get("save_reports") or []), keys[0])
+    key = st.selectbox("Policy", keys, index=keys.index(default) if default in keys else 0,
+                       format_func=names.get, key="library_policy")
+    versions = store.versions(key)
+
+    st.subheader("Versions")
+    st.dataframe(
+        [{"Version": d.version or "—", "Effective": d.effective_date or "—", "Status": d.status,
+          "Requirements": len(store.snapshots(d.doc_key)), "File": d.document_name,
+          "Saved": d.saved_at[:16].replace("T", " ")} for d in reversed(versions)],
+        hide_index=True, use_container_width=True,
+    )
+    labels = {d.doc_key: f"{d.label} · {d.status}" for d in versions}
+    open_col, delete_col = st.columns([3, 1])
+    chosen = open_col.selectbox("Version", [d.doc_key for d in reversed(versions)], format_func=labels.get,
+                                key="library_open_version")
+    open_col.button("Open in the explorers", help="Load this version's saved extraction into pages 2–6.",
+                    on_click=_open_saved_version)
+    if delete_col.button("Remove from library", help="Deletes this version only; the others are re-linked."):
+        store.delete(chosen)
+        st.rerun()
+
+    if len(versions) < 2:
+        st.info("Only one version of this policy is saved. Upload another version to compare them.")
+        return
+
+    st.subheader("What changed")
+    old_col, new_col = st.columns(2)
+    keys_old_first = [d.doc_key for d in versions]
+    new_key = new_col.selectbox("Newer version", keys_old_first, index=len(versions) - 1,
+                                format_func=labels.get, key=f"library_new_{key}")
+    old_key = old_col.selectbox("Older version", keys_old_first, index=len(versions) - 2,
+                                format_func=labels.get, key=f"library_old_{key}")
+    if old_key == new_key:
+        st.warning("Pick two different versions.")
+        return
+    report = store.compare(old_key, new_key)
+    s = report.summary
+    cols = st.columns(4)
+    cols[0].metric("Added", s["added"])
+    cols[1].metric("Removed", s["removed"])
+    cols[2].metric("Changed", s["changed"])
+    cols[3].metric("Unchanged", s["unchanged"])
+    shown = st.multiselect("Show", ["changed", "added", "removed", "unchanged"],
+                           default=["changed", "added", "removed"], key="library_show")
+    order = {"changed": 0, "added": 1, "removed": 2, "unchanged": 3}
+    for change in sorted(report.changes, key=lambda c: (order[c.status], c.stable_id or "")):
+        if change.status not in shown:
+            continue
+        with st.container(border=True):
+            where = (change.new or change.old).section
+            st.markdown(f"**{change.status.upper()}** · `{change.stable_id}`" + (f" · section {where}" if where else ""))
+            if change.status == "changed":
+                st.markdown(_html_word_diff(change.old.text, change.new.text), unsafe_allow_html=True)
+                if change.field_changes:
+                    st.dataframe(
+                        [{"Field": fc.label, report.old_label: fc.old or "—", report.new_label: fc.new or "—"}
+                         for fc in change.field_changes],
+                        hide_index=True, use_container_width=True,
+                    )
+            elif change.status == "added":
+                st.markdown(f"<ins style='background:#dcf5e3;color:#14532d;text-decoration:none'>"
+                            f"{html.escape(change.new.text)}</ins>", unsafe_allow_html=True)
+            elif change.status == "removed":
+                st.markdown(f"<del style='background:#fde2e1;color:#8a1c1c'>{html.escape(change.old.text)}</del>",
+                            unsafe_allow_html=True)
+            else:
+                st.write(change.new.text)
+
+
 def render_research_details() -> None:
     st.header("Research & Technical Details")
     st.caption(
@@ -1318,6 +1493,7 @@ def main() -> None:
         "evaluate": run is not None,
         "results": run is not None,
         "evidence": bool(file_registry.list_sources()),
+        "library": bool(_document_store().policies()),
     }
     with st.sidebar:
         st.title("AI for Controls")
@@ -1339,6 +1515,8 @@ def main() -> None:
         render_results()
     elif page == "evidence":
         render_evidence(file_registry, database_registry)
+    elif page == "library":
+        render_library()
     else:
         render_research_details()
 

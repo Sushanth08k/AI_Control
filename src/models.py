@@ -108,6 +108,9 @@ class PolicyDocumentMetadata(BaseModel):
     original_document_reference: str
     upload_timestamp: str
     previous_version_document_id: Optional[str] = None
+    # Code shared by every version of one policy (e.g. POL-DATA-021); None when the
+    # document carries no code and its document_id is a generated placeholder.
+    document_code: Optional[str] = None
     metadata_extraction_confidence: float = 0.0
     metadata_source: str = "automatically_extracted"
     missing_fields: List[str] = Field(default_factory=list)
@@ -359,6 +362,8 @@ class CrossSectionLink(BaseModel):
 
 class ControlRequirement(BaseModel):
     requirement_id: str
+    # Same value for the same requirement across versions of a policy (set by the document store).
+    stable_id: Optional[str] = None
     source_identifier: Optional[str] = None
     clause_id: Optional[str] = None
     requirement_text: str

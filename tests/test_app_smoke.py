@@ -10,7 +10,7 @@ from src.pipeline import ControlExtractionPipeline
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "ai_controls_unstructured_sample_evidence" / "data_archival" / "DA-01_retention_and_disposition_policy.pdf"
-PAGES = ["overview", "upload", "requirements", "graphs", "evaluate", "results", "evidence", "research"]
+PAGES = ["overview", "upload", "requirements", "graphs", "evaluate", "results", "evidence", "library", "research"]
 
 
 def _app():

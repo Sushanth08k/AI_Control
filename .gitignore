@@ -117,3 +117,6 @@ Thumbs.db
 
 # Cached extraction output of local (gitignored) policies
 /results/cross_section/cache/
+
+# Saved extractions and policy versions (src/document_store.py)
+.control_store/
