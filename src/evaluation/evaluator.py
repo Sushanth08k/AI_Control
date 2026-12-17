@@ -308,7 +308,11 @@ class ControlEvaluator:
                 explanation_text=ir.normalized.non_evaluable_reason or "Requirement is non-evaluable.",
             )
 
-        approved = [a for a in atoms if a.approved_by_critic and (a.entity_id == entity_id or a.entity_id == "*")]
+        approved = [
+            a for a in atoms if a.approved_by_critic
+            and a.entity_id in (entity_id, "*")
+            and a.requirement_id in (None, ir.requirement_id)
+        ]
 
         # 1. Resolve state evidence only when declared authority or event time is decisive.
         by_attr: Dict[str, List[EvidenceAtom]] = {}
@@ -451,7 +455,12 @@ class ControlEvaluator:
             verdict = Verdict.FAIL
         elif has_conflict:
             verdict = Verdict.INCONCLUSIVE
-        elif not has_required_unknown and not has_non_data_violation and not has_data_violation and ir.sufficiency_profile.is_satisfied(aspect_statuses):
+        elif (
+            (req_aspects or ir.sufficiency_profile.any_of_groups)
+            and not has_required_unknown
+            and not has_data_violation
+            and ir.sufficiency_profile.is_satisfied(aspect_statuses)
+        ):
             verdict = Verdict.PASS
         else:
             verdict = Verdict.INCONCLUSIVE
@@ -684,6 +693,26 @@ class ControlEvaluator:
                     f"without verified source coverage for {abs_atoms[0].source_id}."
                 ),
             )
+        # A verification duty is decided by a checksum count against the transferred total,
+        # never by a log line that merely mentions the action.
+        if ir_atom.predicate.lower() in {"verify", "verified", "validate", "validated"}:
+            matches = [a for a in asp_atoms if a.attribute == "checksum_match"]
+            totals = [a for a in all_atoms if a.aspect == "DATA" and a.attribute == "transferred_count"]
+            if len(matches) == len(totals) == 1:
+                cited = matches + totals
+                status = AtomStatus.UNKNOWN
+                reason = "No supported execution check: checksum count and transferred total are not comparable."
+                if all(a.evidence_type == EvidenceType.OBSERVATION and a.entity_id in (entity_id, "*")
+                       and type(a.value) is int and a.value >= 0 for a in cited) and totals[0].value:
+                    count, total = matches[0].value, totals[0].value
+                    if count <= total:
+                        status = AtomStatus.SATISFIED if count == total else AtomStatus.VIOLATED
+                        reason = f"Checksum matches for {count} of {total} transferred records."
+                    else:
+                        reason = (f"No supported execution check: {count} checksum matches exceed "
+                                  f"{total} transferred records.")
+                return EvaluatedAtom(atom_id=atom_id, aspect=aspect, status=status,
+                                     evidence_atom_ids=[a.atom_id for a in cited], explanation=reason)
         # Phase 6 fix 2: a log line that only names the entity is not evidence of the
         # required action. Keep only lines whose own text records that action.
         action_text = " ".join(dict.fromkeys(
@@ -742,6 +771,8 @@ class ControlEvaluator:
         temporal_trace: List[str],
         requirement=None,
     ) -> EvaluatedAtom:
+        if ir_atom.boolean_field is not None:
+            return self._check_boolean(ir_atom, asp_atoms)
         if not asp_atoms:
             return EvaluatedAtom(
                 atom_id=ir_atom.atom_id,
@@ -1074,9 +1105,35 @@ class ControlEvaluator:
             status=AtomStatus.UNKNOWN,
             evidence_atom_ids=[a.atom_id for a in asp_atoms],
             explanation=(
-                "A record exists, but none of its evaluated attributes establishes what the "
-                "requirement demands; record presence alone is not compliance evidence."
+                "No supported DATA check: a record exists, but none of its evaluated attributes "
+                "establishes what the requirement demands; record presence alone is not compliance evidence."
             ),
+        )
+
+    @staticmethod
+    def _check_boolean(ir_atom, atoms: List[EvidenceAtom]) -> EvaluatedAtom:
+        """Compare an explicitly bound field with its expected boolean. Only a real bool counts."""
+        field = ir_atom.boolean_field
+        expected = ir_atom.expected_boolean
+        relevant = [a for a in atoms if a.attribute == field]
+        status = AtomStatus.UNKNOWN
+        reason = "Missing or invalid boolean observation"
+        if any(a.evidence_type == EvidenceType.CONFLICT for a in relevant):
+            status, reason = AtomStatus.CONFLICT, "Conflicting evidence"
+        elif relevant and expected is not None and all(
+            a.evidence_type == EvidenceType.OBSERVATION and type(a.value) is bool for a in relevant
+        ):
+            values = {a.value for a in relevant}
+            if len(values) > 1:
+                status, reason = AtomStatus.CONFLICT, "Conflicting boolean observations"
+            else:
+                actual = values.pop()
+                status = AtomStatus.SATISFIED if actual == expected else AtomStatus.VIOLATED
+                reason = f"Observed {actual}"
+        return EvaluatedAtom(
+            atom_id=ir_atom.atom_id, aspect=ir_atom.aspect, status=status,
+            evidence_atom_ids=[a.atom_id for a in relevant],
+            explanation=f"{reason} for {field}, expected {expected}.",
         )
 
     @staticmethod

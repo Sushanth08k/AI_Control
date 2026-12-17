@@ -4,7 +4,7 @@ import re
 from typing import Dict, List, Optional
 
 from ..models import ControlRequirement, DependencyRelationType, RequirementDependency
-from .aspects import AspectPlanner
+from .aspects import AspectPlanner, EvidenceNeed
 from .ir import BindingGap, ExceptionDefeater, IRAtom, RequirementIR
 from .normalize import RequirementNormalizer
 
@@ -25,9 +25,11 @@ class RequirementIRCompiler:
         self,
         normalizer: Optional[RequirementNormalizer] = None,
         aspect_planner: Optional[AspectPlanner] = None,
+        boolean_checks: Optional[Dict[str, Dict[str, bool]]] = None,
     ) -> None:
         self.normalizer = normalizer or RequirementNormalizer()
         self.aspect_planner = aspect_planner or AspectPlanner()
+        self.boolean_checks = boolean_checks or {}
 
     def compile_all(
         self,
@@ -73,6 +75,24 @@ class RequirementIRCompiler:
                         aspect=need.aspect,
                     )
                 )
+
+            checks = self.boolean_checks.get(req.requirement_id, {})
+            if checks:
+                # Replace only generic DATA placeholders. Keep separate time and proof checks.
+                if not norm.thresholds and not norm.frequency and not norm.per_tier_retention:
+                    atoms = [a for a in atoms if a.aspect != "DATA"]
+                    needs = [n for n in needs if n.aspect != "DATA"]
+                if "DATA" not in profile.required_aspects:
+                    profile.required_aspects.append("DATA")
+                for index, (field, expected) in enumerate(checks.items()):
+                    if not field.strip() or type(expected) is not bool:
+                        raise ValueError("Boolean checks require a field name and a boolean value")
+                    atom_id = f"{req.requirement_id}:boolean-{index}"
+                    needs.append(EvidenceNeed(requirement_id=req.requirement_id, atom_id=atom_id,
+                                              aspect="DATA", description=f"{field} == {expected}"))
+                    atoms.append(IRAtom(atom_id=atom_id, requirement_id=req.requirement_id,
+                                        subject=subj, predicate=pred, boolean_field=field,
+                                        expected_boolean=expected))
 
             # Compile defeaters from inline exception or EXCEPTION_TO dependencies
             defeaters: List[ExceptionDefeater] = []

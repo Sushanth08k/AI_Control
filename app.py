@@ -905,7 +905,7 @@ def render_evaluate(file_registry: FileEvidenceRegistry) -> None:
 
 def _record_flags(report) -> List[str]:
     flags = []
-    if any(a.aspect == "DATA" and a.explanation.startswith("A record exists, but") for a in report.result.atom_results):
+    if any(a.aspect == "DATA" and a.explanation.startswith("No supported DATA check: a record exists") for a in report.result.atom_results):
         flags.append("record presence only")
     if any(a.explanation.startswith("Not applicable:") for a in report.result.atom_results):
         flags.append("severity out of scope")

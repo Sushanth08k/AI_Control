@@ -12,6 +12,9 @@ class IRAtom(BaseModel):
     requirement_id: str
     subject: str
     predicate: str
+    # Explicitly bound observation, never inferred from an arbitrary column name.
+    boolean_field: Optional[str] = None
+    expected_boolean: Optional[bool] = None
     comparator: Optional[str] = None
     threshold: Optional[Threshold] = None
     thresholds: List[Threshold] = Field(default_factory=list)
