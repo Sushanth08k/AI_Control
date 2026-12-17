@@ -100,6 +100,12 @@ EXCEPTION_CUE_RE = re.compile(
     r"may\s+(?:temporarily\s+)?bypass|(?:approved|emergency|policy)\s+exceptions?\b)",
     re.IGNORECASE,
 )
+# Cues that waive or redirect another rule, as opposed to a bare "approved exception".
+STRONG_EXCEPTION_CUE_RE = re.compile(
+    r"\b(exception\s+to|excluded\s+from|exempt\s+from|does\s+not\s+apply|not\s+applicable|"
+    r"may\s+(?:temporarily\s+)?bypass)",
+    re.IGNORECASE,
+)
 LEGAL_HOLD_OR_CONSTRAINT_RE = re.compile(
     r"\b(legal\s+hold|must\s+not\s+be\s+deleted|prohibited\s+from|cannot\s+be\s+deleted|takes\s+effect)\b",
     re.IGNORECASE,
@@ -450,6 +456,14 @@ class RequirementDependencyBuilder:
                 # An inline "unless approved" qualifies its own duty. It
                 # does not waive other controls mentioning the same objects.
                 if r1.exception and not re.search(r"\b(?:exception to|exempt from|excluded from|bypass)\b", r1.original_requirement_text or "", re.I):
+                    r1_is_exc = False
+                # A duty met "by remediation or an approved exception" names its own
+                # alternative; it does not waive sibling duties (VM-01: critical vs
+                # high/medium/low deadlines). Only a bare "approved exception" cue in a
+                # must/must-not rule is treated this way.
+                r1_raw = r1.original_requirement_text or r1.requirement_text
+                if (r1_is_exc and r1.modality in (ModalityType.MANDATORY, ModalityType.PROHIBITION)
+                        and not STRONG_EXCEPTION_CUE_RE.search(r1_raw)):
                     r1_is_exc = False
                 r2_is_exc = bool(EXCEPTION_CUE_RE.search(r2.original_requirement_text or r2.requirement_text))
                 r2_governs_exceptions = bool(

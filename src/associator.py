@@ -39,6 +39,12 @@ PARAM_KEYS = (
 )
 GENERIC_ACTIONS = {"maintain", "perform", "ensure", "manage", "operate", "execute", "conduct", "implement", "own", "oversee", "run", "carry out"}
 CONTINUATION_WINDOW = 8
+# Association rules in the order associate_detailed applies them. Each can be switched off for ablation.
+RULES = (
+    "table_donor", "table_lead", "activity_restatement", "checklist_summary", "table_row_host",
+    "evidence_list", "named_exemption", "qualifier", "anaphora", "derived_object",
+    "section_reference", "role_assignment", "definition", "semantic_relationship", "semantic_schedule",
+)
 
 
 def _to_source_ref(frag: RequirementFragment, attr: Optional[str] = None) -> SourceFragmentRef:
@@ -126,7 +132,13 @@ class CrossContextAssociator:
         enable_semantic_evidence: bool = True,
         enable_general_semantic: bool = True,
         taxonomy: Optional[DomainTaxonomy] = None,
+        disabled_rules: Optional[Set[str]] = None,
     ) -> None:
+        unknown = set(disabled_rules or ()) - set(RULES)
+        if unknown:
+            raise ValueError(f"Unknown association rules: {sorted(unknown)}")
+        # Ablation only: every rule is on unless named here (see bench/rule_ablation.py).
+        self.disabled_rules: Set[str] = set(disabled_rules or ())
         self.min_score = min_score
         self.embedding_provider = embedding_provider
         self.enable_semantic_evidence = enable_semantic_evidence
@@ -157,6 +169,7 @@ class CrossContextAssociator:
 
         anchors = [f for f in fragments if f.is_anchor]
         rows = [f for f in fragments if f.fragment_kind == "table_row"]
+        off = self.disabled_rules
 
         def add(target: RequirementFragment, src: RequirementFragment, cand: AssociationCandidate, rel_review: bool = False, expl: str = "") -> None:
             assoc.setdefault(target.fragment_id, []).append(cand)
@@ -176,7 +189,7 @@ class CrossContextAssociator:
         # ---- 1. table donors: obligations that point at a table and expect its rows as instances ----------
         promoted_ids: Set[str] = set()
         table_owner: Dict[Tuple[Optional[str], str], RequirementFragment] = {}
-        for a in anchors:
+        for a in ([] if "table_donor" in off else anchors):
             for t in a.ref_targets:
                 if not t.startswith("table:"):
                     continue
@@ -206,7 +219,7 @@ class CrossContextAssociator:
 
         # The lead supplies obligation strength only. Row values remain cell-sourced.
         leads = {(f.document_id, f.block_id): f for f in fragments if f.fragment_kind == "table_lead"}
-        for row in rows:
+        for row in ([] if "table_lead" in off else rows):
             lead = leads.get((row.document_id, row.lead_in_block_id))
             if not lead:
                 continue
@@ -221,13 +234,13 @@ class CrossContextAssociator:
                 relationship_type=Rel.SUPPORTS, decision_category=Cat.EXPLICITLY_SUPPORTED,
                 evidence_type="STRUCTURAL", attrs=[], inherit=["modality"], flags=["table_lead"]))
 
-            if row.attributes.get("matrix_kind") == "activity":
+            if row.attributes.get("matrix_kind") == "activity" and "activity_restatement" not in off:
                 self._link_activity_restatements(row, anchors, assoc, add)
 
         # A checklist may summarize the policy in compact imperatives. Only
         # collapse unique, same-document matches in both directions.
         summaries = {}
-        for row in rows:
+        for row in ([] if "checklist_summary" in off else rows):
             if row.fragment_id not in promoted_ids:
                 host = self._summary_host(row, anchors)
                 if host:
@@ -256,7 +269,7 @@ class CrossContextAssociator:
                 r.attributes.get("retention_period") and r.attributes.get("retention_start_point")
                 and r.attributes.get("object")
             )
-            host = None if standalone else self._row_host(r, anchors, idx)
+            host = None if standalone or "table_row_host" in off else self._row_host(r, anchors, idx)
             if host is None and not standalone and not r.attributes.get("action") and not r.attributes.get("requirement_text"):
                 # An unlinked parameter is not a control. Keep the source row available for review.
                 r.review_reasons = list(dict.fromkeys(r.review_reasons + ["No governing obligation for table parameters."]))
@@ -276,7 +289,7 @@ class CrossContextAssociator:
         # ---- 3. qualifiers / exceptions / notes ----------------------------------------------------------
         # Evidence bullets attach only to the obligation in their explicit list lead-in block.
         for item in fragments:
-            if item.fragment_kind != "evidence_item" or not item.lead_in_block_id:
+            if item.fragment_kind != "evidence_item" or not item.lead_in_block_id or "evidence_list" in off:
                 continue
             hosts = [
                 a for a in anchors
@@ -297,6 +310,8 @@ class CrossContextAssociator:
             # A separately numbered exemption remains an obligation of its
             # own. Link each named activity only when its target is unique.
             if f.is_anchor and f.is_exception and f.exempt_from:
+                if "named_exemption" in off:
+                    continue
                 for activity in re.split(r"\s+(?:and|or)\s+|,\s*", f.exempt_from.rstrip("."), flags=re.I):
                     targets = [a for a in anchors if a is not f and not a.is_exception
                                and a.fragment_id not in self.consolidated_anchor_ids
@@ -313,7 +328,7 @@ class CrossContextAssociator:
                         flags=["named_exemption"]))
                     self.fragment_links.append((f.fragment_id, target.fragment_id, "EXCEPTION_TO", why))
                 continue
-            if f.is_anchor or f.fragment_kind not in ("exception", "qualifier"):
+            if f.is_anchor or f.fragment_kind not in ("exception", "qualifier") or "qualifier" in off:
                 continue
             if f.attributes.get("schedule_activity"):
                 # A named activity can refer to an entirely different section.
@@ -335,7 +350,7 @@ class CrossContextAssociator:
 
         # ---- 4. continuations (anaphora) ------------------------------------------------------------------
         for f in fragments:
-            if f.fragment_kind != "continuation":
+            if f.fragment_kind != "continuation" or "anaphora" in off:
                 continue
             host, score, why = self._resolve_anaphor(f, anchors, idx)
             if host is None:
@@ -349,7 +364,7 @@ class CrossContextAssociator:
             used.add(f.fragment_id)
 
         # ---- 5. derived objects (results / records / approvals of an activity) ------------------------------
-        for f in anchors:
+        for f in ([] if "derived_object" in off else anchors):
             if f.fragment_id in self.consolidated_anchor_ids or f.fragment_id in used:
                 continue
             if f.evidence_list_parent:
@@ -376,7 +391,8 @@ class CrossContextAssociator:
                 if not t.startswith("section:"):
                     continue
                 sec = t.split(":", 1)[1]
-                needs_ret = bool(f.attributes.get("retention_reference")) and not f.attributes.get("retention_period")
+                needs_ret = (bool(f.attributes.get("retention_reference")) and not f.attributes.get("retention_period")
+                             and "section_reference" not in off)
                 if not needs_ret:
                     self.fragment_links.append((f.fragment_id, "section:" + sec, "REFERS_TO", f"{f.fragment_id} cites Section {sec}"))
                     continue
@@ -392,7 +408,8 @@ class CrossContextAssociator:
                     add(f, best, cand)
 
         # ---- 7. role assignments (actor stated in another sentence / document) ---------------------------------
-        self._role_assignments(anchors, assoc, rels, add, idx)
+        if "role_assignment" not in off:
+            self._role_assignments(anchors, assoc, rels, add, idx)
 
         # ---- 8. definitions ------------------------------------------------------------------------------------
         defs = [f for f in fragments if f.fragment_kind == "definition"]
@@ -400,7 +417,7 @@ class CrossContextAssociator:
             term = (d.definition_term or "").lower()
             if not term:
                 continue
-            for a in anchors:
+            for a in ([] if "definition" in off else anchors):
                 if a.document_id != d.document_id or a.fragment_id in self.consolidated_anchor_ids:
                     continue
                 hay = " ".join([a.text] + [str(v) for v in a.attributes.values()]).lower()
@@ -411,7 +428,7 @@ class CrossContextAssociator:
             used.add(d.fragment_id)  # definitions are reference material, never "unresolved"
 
         # ---- 9. semantic relationship evidence (below defined-term/structural, above word-overlap <0.5) ----
-        if self.enable_semantic_evidence:
+        if self.enable_semantic_evidence and "semantic_relationship" not in off:
             linked_pairs = {(r.source_fragment_id, r.target_fragment_id) for r in rels}
             linked_pairs |= {(r.target_fragment_id, r.source_fragment_id) for r in rels}
             for f in fragments:
@@ -492,7 +509,7 @@ class CrossContextAssociator:
         claims = Counter(ps[0].target_fragment_id for f, ps in pending
                          if ps and f.attributes.get("frequency"))
         for f, proposals in pending:
-            if proposals and f.attributes.get("schedule_activity"):
+            if proposals and f.attributes.get("schedule_activity") and "semantic_schedule" not in off:
                 top = proposals[0]
                 host = idx.by_id[top.target_fragment_id]
                 if claims[host.fragment_id] > 1:
@@ -1054,7 +1071,13 @@ class CrossContextAssociator:
             return "archival_to_retention", 0.60, "data archival connected to retention requirement"
 
         # 5. Process <-> verification / validation
-        if has_any(a_low, ("remediate", "remediated", "deploy", "configure", "backup", "backed up", "archive", "archived", "patch", "patched")) and has_any(f_low, ("verify", "verified", "verification", "validate", "validated", "validation", "confirm")):
+        # Both sides must *do* it: the fragment's action is a check and the anchor's
+        # action is the process. Matching words anywhere in the sentence linked
+        # "archived records must retain ids" to unrelated checks (0/5 on real PDFs).
+        f_act = {verb_lemma(w) for w in re.findall(r"[a-z]+", (frag.action_lemma or "").lower())}
+        a_act = {verb_lemma(w) for w in re.findall(r"[a-z]+", (anchor.action_lemma or "").lower())}
+        if (a_act & {"remediate", "deploy", "configure", "backup", "back", "archive", "patch", "transfer"}
+                and f_act & {"verify", "validate", "confirm"}):
             return "process_to_verification", 0.58, "operational process connected to verification requirement"
 
         # 6. Activity <-> associated evidence / audit logs
@@ -1119,6 +1142,13 @@ class CrossContextAssociator:
         if not has_artifact and not has_gov_verb:
             return None
         if f_verb and a_verb and f_verb == a_verb and not has_artifact:
+            return None
+        # One action over a list ("scan output, ticket history and approvals must be
+        # retained") splits into sibling pieces of one sentence; they do not support
+        # each other. Different actions in one sentence ("assigned a severity and
+        # triaged") are process steps and are kept.
+        if (f_verb and f_verb == a_verb and frag.document_id == anchor.document_id
+                and frag.text.strip() == anchor.text.strip()):
             return None
 
         # Check domain linkage via shared content stems (excluding generic boilerplate and time units)
