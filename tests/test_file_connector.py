@@ -22,15 +22,20 @@ def test_sample_evidence_bundle_discovery_and_extraction():
     s_arch = reg.register_source("archival", SAMPLE_BUNDLE / "data_archival", domain="data_archival")
     s_vuln = reg.register_source("vuln", SAMPLE_BUNDLE / "vulnerability_management", domain="vulnerability_management")
 
-    assert s_arch.total_files_discovered == 7
-    assert s_vuln.total_files_discovered == 7
-    assert s_arch.parsed_count == 7
-    assert s_vuln.parsed_count == 7
+    # The bundle ships 7 files per domain; locally generated extras (e.g. DA-08 from
+    # bench/add_sample_records.py) must be discovered and parsed too.
+    n_arch = sum(1 for p in (SAMPLE_BUNDLE / "data_archival").iterdir() if p.is_file())
+    n_vuln = sum(1 for p in (SAMPLE_BUNDLE / "vulnerability_management").iterdir() if p.is_file())
+    assert n_arch >= 7 and n_vuln >= 7
+    assert s_arch.total_files_discovered == n_arch
+    assert s_vuln.total_files_discovered == n_vuln
+    assert s_arch.parsed_count == n_arch
+    assert s_vuln.parsed_count == n_vuln
     assert s_arch.failed_count == 0
     assert s_vuln.failed_count == 0
 
     all_docs = reg.list_documents()
-    assert len(all_docs) == 14
+    assert len(all_docs) == n_arch + n_vuln
     for meta in all_docs:
         assert meta.content_hash
         doc = reg.get_document(meta.document_id)
