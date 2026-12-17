@@ -111,6 +111,8 @@ class RequirementReconstructor:
             anchor_doc_name = anchor.document_name or doc_name_map.get(anchor.document_id or "", document_name) or None
             source_refs: List[SourceFragmentRef] = [self._make_source_ref(anchor, anchor_doc_name, anchor.primary_attribute.value)]
             provenance: Dict[str, List[SourceFragmentRef]] = {}
+            if anchor.attributes.get("modality") not in (None, "unknown") or anchor.extraction_method == "implicit_duty":
+                self._add_attribute_provenance(provenance, "modality", anchor, anchor_doc_name)
             for k, val in attrs.items():
                 if val:
                     self._add_attribute_provenance(provenance, k, anchor, anchor_doc_name)

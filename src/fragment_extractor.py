@@ -22,7 +22,7 @@ import re
 from typing import Dict, List, Optional, Set, Tuple
 
 import spacy
-from .command_discovery import command, semantic_score
+from .command_discovery import command, implicit_duty, role_duty, semantic_score
 from .models import UnclassifiedStatement
 
 from .clause_parser import ClauseParser, ParsedClause, VerbSegment
@@ -236,7 +236,7 @@ class FragmentExtractor:
                     continue
                 info = table_info.get(block.table_id or "", {})
                 lead_id = lead_by_table.get(block.table_id)
-                contextual = self._contextual_row(block, info) if lead_id else None
+                contextual = self._contextual_row(block, info, has_lead=bool(lead_id))
                 for frag in ([contextual] if contextual else self._analyze_table_row(block, info)):
                     if contextual or frag.attributes.get("retention_period"):
                         frag.lead_in_block_id = lead_by_table.get(block.table_id)
@@ -294,7 +294,8 @@ class FragmentExtractor:
                 elif command(raw, block):
                     parts = [raw]
                 for part in parts:
-                    inferred = command(part, block)
+                    indicative = implicit_duty(part, block)
+                    inferred = indicative or command(part, block)
                     sentences_to_parse = [inferred[0]] if inferred else self._expand_shared_subject(part)
                     for sent in sentences_to_parse:
                         if not inferred and (len(sent) < 8 or (DESCRIPTIVE_INTRO_RE.match(sent) and not MODAL_RE.search(sent))):
@@ -311,14 +312,24 @@ class FragmentExtractor:
                         ):
                             if inferred and frag.is_anchor:
                                 frag.text = raw
+                                if indicative:
+                                    frag.extraction_method = "implicit_duty"
+                                    frag.attributes["modality"] = inferred[1].replace(" ", "_")
+                                    frag.attributes["modality_basis"] = block.section_title or "No heading"
+                                    frag.attributes["clause_text"] = part
+                                    frag.review_reasons.append(
+                                        "Present-tense statement without explicit modality. Verify obligation and scope.")
+                                    if inferred[1] == "unknown":
+                                        frag.obligation_strength = 0.0
+                                else:
+                                    frag.extraction_method = "contextual_imperative"
+                                    frag.attributes["modality_basis"] = f"Command under {block.section_title}"
+                                    frag.review_reasons.append(f"Inferred '{inferred[1]}' from imperative wording and section heading.")
                                 if frag.action_lemma == "back" and re.match(r"back up\b", part, I):
                                     frag.action_lemma = frag.attributes["action"] = "back up"
                                     for key in ("object", "scope"):
                                         if key in frag.attributes:
                                             frag.attributes[key] = frag.attributes[key].removeprefix("up ")
-                                frag.extraction_method = "contextual_imperative"
-                                frag.attributes["modality_basis"] = f"Command under {block.section_title}"
-                                frag.review_reasons.append(f"Inferred '{inferred[1]}' from imperative wording and section heading.")
                             if part != raw and frag.is_anchor:
                                 frag.attributes.setdefault("clause_text", part)
                                 frag.text = raw
@@ -607,15 +618,12 @@ class FragmentExtractor:
         anaph = [f"{a.kind}:{a.noun}" for a in pc.anaphors]
         hints = [a.surface for a in pc.anaphors]
 
-        if (re.search(r"\b(?:roles|responsibilities|duties)\b", block.section_title or "", I)
-                and not MODAL_RE.search(sent) and not inherited_actor):
-            role = re.fullmatch(
-                r"((?:the )?.+?\b(?:owners?|teams?|officers?|functions?|managers?|administrators?|"
-                r"analysts?|supervisors?|departments?|staff|employees?)) "
-                r"((?:maintain|implement|execute|provide|review|approve|monitor|manage|verify|ensure)s? .+)", sent, I)
+        if not MODAL_RE.search(sent) and not inherited_actor:
+            role = role_duty(sent, block.section_title)
             if role:
                 actor = role[1]
-                parts = re.split(r" and (?=(?:coordinate|retain|review|monitor|report|approve|verify|track)s? )",
+                parts = re.split(r" and (?=(?:coordinate|retain|review|monitor|report|approve|verify|track|"
+                                 r"inspect|record|submit|validate|confirm|prepare|collect|document|assign|check)s? )",
                                  role[2].rstrip("."), flags=I)
                 duties = []
                 for part in parts:
@@ -623,13 +631,31 @@ class FragmentExtractor:
                     if not obj:
                         # Shared object in e.g. "Managers review and approve requests".
                         obj = parts[-1].partition(" ")[2]
-                    action = verb.lower().removesuffix("s")
+                    action = "publish" if verb.lower() == "publishes" else verb.lower().removesuffix("s")
+                    clause = f"{actor} must {action} {obj}."
+                    attrs = {"actor": actor, "modality": "must", "action": action,
+                             "object": obj, "scope": obj, "clause_text": clause}
+                    # Parse each duty independently so its qualifiers do not
+                    # propagate to the other duties of the same role.
+                    parsed = self.parser.parse(clause)
+                    if len(parsed.segments) == 1 and parsed.segments[0].lemma == action:
+                        segment = parsed.segments[0]
+                        if segment.object:
+                            attrs["object"] = segment.object
+                            attrs["scope"] = segment.scope or segment.object
+                        for key in ("frequency", "deadline", "retention_period", "retention_start_point",
+                                    "approval_requirement", "evidence_requirement", "method"):
+                            if segment.params.get(key):
+                                attrs[key] = segment.params[key]
+                        for key, phrases in (("condition", parsed.conditions), ("exception", parsed.exceptions),
+                                             ("dependency", parsed.dependencies), ("purpose", parsed.purposes)):
+                            if phrases:
+                                attrs[key] = "; ".join(phrases)
                     duties.append(RequirementFragment(
                         fragment_id="", primary_attribute=AttributeType.ACTION_AND_SCOPE,
                         fragment_kind="obligation", is_anchor=True, action_lemma=action,
                         grammatical_subject=actor, extraction_method="role_statement",
-                        attributes={"actor": actor, "modality": "must", "action": action,
-                                    "object": obj, "scope": obj, "clause_text": f"{actor} must {action} {obj}."},
+                        attributes=attrs,
                         review_reasons=["Mandatory force inferred from a present-tense role assignment."], **base))
                 return duties
 
@@ -1014,7 +1040,7 @@ class FragmentExtractor:
         return leads
 
     @staticmethod
-    def _contextual_row(block, info):
+    def _contextual_row(block, info, *, has_lead=True):
         """Interpret a policy matrix as one obligation per row, with cell-level sources."""
         cells = block.cells
         if not cells or len(cells) < 2:
@@ -1023,6 +1049,12 @@ class FragmentExtractor:
             return next((c for c in cells if re.search(pattern, c.header or "", I)), None)
 
         activity = column(r"\b(?:activity|task|procedure)\b")
+        mandatory = column(r"^(?:mandatory|required) (?:activity|task|procedure|frequency|cadence|interval)$")
+        if not has_lead and not (mandatory and activity):
+            return None
+        if any(re.search(r"\b(?:example|illustrative|observed|actual|optional|recommended)\b",
+                         c.header or "", I) for c in cells):
+            return None
         frequency = column(r"\b(?:frequency|cadence|interval)\b")
         condition = column(r"(?:condition|additional requirement|constraint)")
         severity = column(r"\bseverity\b")
@@ -1041,6 +1073,19 @@ class FragmentExtractor:
 
         put("actor", actor)
         if activity and frequency:
+            if (activity is frequency or not frequency.value.strip() or
+                    any(MODAL_RE.search(c.value) for c in (activity, frequency))):
+                return None
+            if not has_lead:
+                # Header-only inference is restricted to complete schedules.
+                # Leave richer or ambiguous layouts to the generic table parser.
+                if any(c.value.strip() and c not in (activity, frequency, actor, condition) for c in cells):
+                    return None
+                if any(re.fullmatch(r"(?:n/?a|none|optional|tbd|[-–—])", c.value.strip(), I)
+                       for c in (frequency, activity)):
+                    return None
+                attrs["modality"] = "must"
+                sources["modality"] = [mandatory]
             put("object", activity)
             put("scope", activity)
             put("action", activity, "perform")
@@ -1071,6 +1116,7 @@ class FragmentExtractor:
             page=block.page, order_index=block.order_index, table_id=block.table_id, row_index=block.row_index,
             column_headers=list(block.column_headers), row_header=attrs["scope"], attribute_cells=sources,
             primary_attribute=AttributeType.ACTION_AND_SCOPE, fragment_kind="table_row", is_anchor=False,
+            obligation_strength=0.9 if not has_lead else 0.0,
             action_lemma=attrs["action"], attributes=attrs, extraction_method="contextual_table_row")
 
     def _prepare_tables(self, doc: ParsedDocument) -> Dict[str, Dict]:

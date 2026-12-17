@@ -1,7 +1,7 @@
 """Recognize policy commands before the declarative clause parser runs."""
 import re
 
-from .linguistics import VERB_CLASS
+from .linguistics import MODAL_RE, VERB_CLASS, verb_lemma
 from .models import BlockType
 
 
@@ -17,12 +17,67 @@ BACKGROUND = re.compile(
     r"objectives?|references?|observations?|audit findings|test results)\b", re.I)
 CONTEXT = re.compile(r"\b(?:controls?|requirements?|obligations?|procedures?|duties|"
                      r"responsibilities|instructions|standards?|guidance|recommendations?)\b", re.I)
+ROLE_DUTY = re.compile(
+    r"(?P<role>(?:the )?(?:[\w/&-]+ ){0,6}(?:owners?|teams?|officers?|functions?|managers?|"
+    r"administrators?|analysts?|supervisors?|departments?|staff|employees?|editors?|"
+    r"technicians?|coordinators?|operators?|directors?|inspectors?|leads?|specialists?)) "
+    r"(?P<duty>(?:maintain|implement|execute|provide|review|approve|monitor|manage|verify|ensure|"
+    r"record|inspect|validate|confirm|coordinate|report|assign|perform|prepare|check|"
+    r"collect|publish(?:es)?|schedule|document|track|retain|submit|issue)s? .+)", re.I)
+
+
+def role_duty(text, title):
+    if re.search(r"\b(?:roles|responsibilities|duties)\b", title or "", re.I):
+        return ROLE_DUTY.fullmatch(text)
+    return None
+
+
+PRESENT_DUTY = re.compile(
+    r"(?P<actor>(?:the |each |all )?(?:[\w/&-]+ ){0,4}(?:organi[sz]ation|company|bank|"
+    r"staff|personnel|employees?|owners?|operators?|officers?|managers?|teams?|administrators?|"
+    r"analysts?|reviewers?|coordinators?|auditors?|supervisors?|custodians?|directors?|"
+    r"departments?|technicians?|contractors?|vendors?|providers?|committee|inspectors?)) "
+    r"(?P<neg>does not |do not |never )?(?P<verb>[a-z-]+) (?P<rest>.+)", re.I)
+
+
+def implicit_duty(text, block):
+    """Recover indicative duties. A bare assertion alone cannot establish force."""
+    title = block.section_title or ""
+    if (BACKGROUND.match(title) or MODAL_RE.search(text) or role_duty(text, title)
+            or re.search(r"\b(?:results?|findings|history|examples?|observations?|summary|overview)\b", title, re.I)
+            or re.search(r"\b(?:currently|previously|historically|typically|usually|yesterday)\b", text, re.I)
+            or text.endswith(("?", ":"))):
+        return None
+    advisory = re.search(r"\b(?:guidance|recommendations?|best practices?)\b", title, re.I)
+    modal = "should" if advisory else "must"
+    normative = bool(CONTEXT.search(title) or advisory)
+    actor = PRESENT_DUTY.fullmatch(text)
+    if actor:
+        verb = actor["verb"].lower()
+        lemma = verb_lemma(verb)
+        if (lemma not in COMMANDS or verb not in {lemma, lemma + "s", lemma + "es", lemma[:-1] + "ies"}
+                or lemma in {"have", "be", "access", "occur", "remain"}):
+            return None
+        if not normative and (lemma != "ensure" or actor["neg"]):
+            return None
+        if actor["neg"]:
+            if advisory:
+                return None
+            modal += " not"
+        return f"{actor['actor']} {modal} {lemma} {actor['rest']}", modal if normative else "unknown"
+    passive = re.fullmatch(r"(.+?) (?:is|are) ([a-z-]+(?:ed|en))(\b.*)", text, re.I)
+    if normative and passive and verb_lemma(passive[2]) in VERB_CLASS:
+        return f"{passive[1]} {modal} be {passive[2]}{passive[3]}", modal
+    return None
 
 
 def command(text, block):
     """Return parser input and the basis of inference. Source text stays unchanged."""
     title = block.section_title or ""
-    if BACKGROUND.match(title):
+    if BACKGROUND.match(title) or role_duty(text, title):
+        return None
+    if re.search(r"\b(?:evidence|artifacts?|supporting documents?)\b", title, re.I) and re.fullmatch(
+            r"\w+ (?:logs?|forms?|reports?|records?|certificates?|results?|receipts?)\.?", text, re.I):
         return None
     listed = block.block_type == BlockType.LIST_ITEM
     if not CONTEXT.search(title) and not (listed and title):

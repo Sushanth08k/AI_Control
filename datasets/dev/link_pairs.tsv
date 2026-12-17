@@ -1,0 +1,85 @@
+label	gap	same_section	anchor	support
+1	1	1	Inspectors must inspect rail crossings.	Rail crossing inspection results must be retained.
+1	4	0	Editors must review articles.	Article review records must be retained.
+1	2	1	Managers must approve purchase orders.	Purchase order approvals must be documented.
+1	6	0	Technicians must calibrate scales.	Scale calibration records must be retained.
+1	1	1	Staff must test emergency lighting.	Emergency lighting test results must be recorded.
+1	8	0	The laboratory must test samples.	Sample test evidence must be preserved.
+1	1	0	Vendors must deliver parcels.	Parcel delivery receipts must be retained.
+1	3	1	The team must verify certificates.	Certificate verification logs must be archived.
+1	1	1	Files must be backed up.	Backup logs must be retained.
+1	9	0	Photographs must be archived.	Archived photographs must be retained for five years.
+1	4	1	Access to studios must be managed.	Studio access must be reviewed monthly.
+1	2	1	Production equipment must be inspected.	Equipment inspection evidence must be retained.
+1	1	1	Workshop permits must be reviewed.	Workshop permit review records must be retained.
+1	8	0	Technicians must inspect lifts.	Lift inspection results must be documented.
+1	1	1	All shipments must be checked.	Shipment checks must be recorded.
+1	3	0	Books must be digitized.	Evidence of book digitization must be retained.
+1	2	1	Legal staff must approve contracts.	Contract approval evidence must be preserved.
+1	6	0	Maintenance crews must test pumps.	Pump testing logs must be retained.
+1	3	0	Inspectors must inspect cranes.	Section 1 inspections must be documented.
+1	5	0	Managers must verify invoices.	Keep evidence of the checks specified in Section 1.
+1	7	0	Staff must archive maps.	Section 1 archival records must be retained.
+1	1	1	Rooms must be cleaned.	Room cleaning records must be kept.
+0	1	1	Inspectors must inspect rail crossings.	Inspectors must inspect rail stations.
+0	2	1	Editors must review articles.	Articles must be published.
+0	1	0	Managers must approve purchase orders.	Travel approvals must be documented.
+0	6	0	Technicians must calibrate scales.	Attendance records must be retained.
+0	1	1	Staff must test emergency lighting.	Emergency lighting must be replaced.
+0	2	0	The laboratory must test samples.	The laboratory must retain recruitment evidence.
+0	1	1	Vendors must deliver parcels.	Vendors must report incidents.
+0	1	0	The team must verify certificates.	Certificate fees must be paid.
+0	4	1	Files must be backed up.	Archive logs must be retained.
+0	2	0	Photographs must be archived.	Artwork must be retained for five years.
+0	5	1	Access to studios must be managed.	Warehouse access must be reviewed monthly.
+0	2	1	Production equipment must be inspected.	Training evidence must be retained.
+0	1	1	Workshop permits must be reviewed.	Workshop permits must be renewed.
+0	6	0	Technicians must inspect lifts.	Vehicle inspection results must be documented.
+0	2	1	All shipments must be checked.	Shipment addresses must be encrypted.
+0	4	0	Books must be digitized.	Staff must monitor humidity.
+0	2	1	Legal staff must approve contracts.	Leave approval evidence must be preserved.
+0	6	0	Maintenance crews must test pumps.	Generator testing logs must be retained.
+0	3	0	Inspectors must inspect cranes.	Section 2 inspections must be documented.
+0	5	0	Managers must verify invoices.	Keep evidence of the checks specified in Section 3.
+0	7	0	Staff must archive maps.	Archive access logs must be retained.
+0	1	1	Rooms must be cleaned.	Room rental records must be kept.
+1	1	1	Staff must archive exhibits.	Retention lasts until the exhibition closes.
+1	1	1	Publishers must archive proofs.	Retention ends after three years.
+1	1	1	Field devices must be patched.	The update must be verified.
+1	1	1	Engineers must deploy firmware.	Confirm successful installation.
+1	1	1	Operators must configure sensors.	Validate all settings before use.
+1	1	1	Review all applications.	Store audit logs securely.
+1	1	1	The board must approve awards.	Evidence of the decision must be retained.
+1	1	1	Review all complaints.	Maintain records of each decision.
+1	2	1	The office must encrypt correspondence.	Store audit logs for inspection.
+1	3	1	The team must remediate defects.	Confirm closure before release.
+1	1	1	Publishers must archive artwork.	Disposition requires approval.
+1	1	1	Files must be backed up before migration.	Backup logs must be retained until signoff.
+0	3	0	Engineers must deploy firmware.	Staff must validate invoices.
+0	7	0	Staff must archive exhibits.	Employee time records must be retained.
+0	3	0	Inspectors must check chains.	Inspectors must check ropes.
+0	4	0	Editors must review artwork.	Editors must review captions.
+0	2	0	Staff must collect packages.	Staff must return packages.
+0	3	0	Operators must clean vehicles.	Operators must inspect vehicles.
+0	4	0	Staff must store supplies.	Staff must order supplies.
+0	2	0	Managers must review expenses.	Managers must submit expenses.
+0	5	0	Supervisors must check schedules.	Supervisors must prepare schedules.
+0	6	0	Editors must inspect layouts.	Editors must submit layouts.
+0	3	0	The office must register visitors.	The office must register donations.
+0	2	0	Inspectors must inspect lifting equipment.	Inspectors must inspect loading bays.
+1	4	0	Refrigeration systems must be serviced.	Refrigeration service records must be retained.
+1	6	0	Boilers must be inspected.	Boiler inspection evidence must be stored.
+1	5	0	Meters must be calibrated.	Meter calibration records must be retained.
+1	4	0	Safety procedures must be tested.	Safety test reports must be retained.
+1	6	0	All consignments must be weighed.	Consignment weighing logs must be retained.
+1	3	0	Samples must be collected.	Sample collection records must be retained.
+1	2	0	Filters must be replaced annually.	Filter replacement records must be stored.
+1	5	0	Visitors must be registered.	Visitor registration logs must be kept.
+0	1	1	Meters must be calibrated.	Meters must be replaced.
+0	1	1	Boilers must be inspected.	Operators must report absences.
+0	1	1	All consignments must be weighed.	All consignments must be labelled.
+0	1	1	Editors must check proofs.	Staff must store payroll records.
+0	1	1	Visitors must be registered.	Visitors must be accompanied.
+0	2	1	Samples must be collected.	Equipment must be cleaned.
+0	1	1	Safety procedures must be tested.	Employees must receive induction training.
+0	2	1	Filters must be replaced annually.	Drains must be cleared weekly.

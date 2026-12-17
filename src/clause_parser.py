@@ -493,6 +493,10 @@ class ClauseParser:
             # A quoted status may itself contain a preposition such as "with".
             subject_head = head_noun(re.sub(r"""(['"“])[^'"”]+['"”]""", "", subj_clean)).lower()
             non_actor_heads = DERIVED_NOUNS | {"review", "exception", "control", "requirement", "process", "procedure", "outcome"}
+            if any(s.lemma in {"include", "contain", "specify", "list", "describe", "identify"} for s in segments):
+                non_actor_heads |= {"form", "forms", "certificates", "certificate", "manual", "manuals",
+                                    "reports", "records", "checklists", "checklist", "plans", "policies",
+                                    "documents", "document", "schedules", "invoices", "invoice"}
             if not subj_is_pronoun and subj_clean and subject_head in non_actor_heads:
                 pc.actor = None
                 pc.actor_is_role = False
@@ -962,6 +966,13 @@ class ClauseParser:
                 seg.agent = clean_phrase(strip_determiner(re.split(r"\s+(?:to\s+(?=determine\b|ensure\b|verify\b|[A-Z])|in consultation with\s+)", m.group("who"), flags=I)[0]))
                 comp = (comp[: m.start()] + " " + comp[m.end():]).strip()
         seg.complement = clean_phrase(comp)
+        if seg.complement:
+            method = re.fullmatch(r"(?:using|via|through)\s+(.+)", seg.complement, I)
+            if method and not re.match(r"(?:the )?(?:end|start|close)\b|\d", method[1], I):
+                seg.params.setdefault("method", method[1])
+            if seg.voice == "passive" and re.match(r"^(?:against|according to|in accordance with|"
+                                                   r"based on|subject to|under)\s+", seg.complement, I):
+                seg.scope_extra = seg.complement
         if seg.voice == "passive" and seg.complement:
             # "to production systems" for 'applied' -> scope; "to the Incident Manager" -> recipient
             cm = re.match(r"^(?P<prep>to|on|across|for|in|into)\s+(?P<np>.+)$", seg.complement, I)
