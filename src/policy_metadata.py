@@ -43,6 +43,16 @@ EFFECTIVE_INLINE_RE = re.compile(
 )
 # Status only from a label ("Status: Superseded") or a header line that is just the word.
 STATUS_LABEL_RE = re.compile(r"\bStatus\s*[:\-|]\s*(draft|active|approved|final|superseded|archived|retired)\b", re.IGNORECASE)
+# Default titles that PDF and Word generators write when none is set. They do not name a policy.
+PLACEHOLDER_TITLE_RE = re.compile(
+    r"\s*\(?\s*(anonymous|untitled|untitled document|document\d*|none|null)\s*\)?\s*"
+    r"|\s*microsoft word\b.*",
+    re.IGNORECASE,
+)
+
+
+def is_placeholder_title(title: Optional[str]) -> bool:
+    return bool(title) and bool(PLACEHOLDER_TITLE_RE.fullmatch(title))
 STATUS_LINE_RE = re.compile(r"(?:^|\n)\s*(draft|superseded|archived)\s*(?:\n|$)", re.IGNORECASE)
 SCOPE_RE = re.compile(
     r"(?:^|\n|\|)\s*(?:Applicable\s+(?:Scope|To)|Applies\s+to|Scope)\s*[:\-|]\s*([A-Za-z0-9 &,\-/]{3,120}?)(?=\s*(?:\n|\||$))",
@@ -124,8 +134,17 @@ class PolicyMetadataExtractor:
             header_text = data.decode("utf-8", errors="replace")[:2000]
 
         lines = [ln.strip() for ln in header_text.splitlines() if ln.strip()]
-        first_line = lines[0] if lines else None
+        # A banner or watermark above the title ("SYNTHETIC SAMPLE — FOR RESEARCH AND TESTING
+        # ONLY", "CONFIDENTIAL", "Page 1 of 4") is not the policy's name.
+        banner = re.compile(
+            r"\b(sample|for research|testing only|confidential|internal use only|restricted|"
+            r"do not (distribute|copy)|draft|watermark)\b|^page\s+\d+(\s+of\s+\d+)?$",
+            re.IGNORECASE,
+        )
+        first_line = next((ln for ln in lines if not banner.search(ln)), None)
 
+        if is_placeholder_title(file_meta_title):
+            file_meta_title = None
         policy_name = file_meta_title or (
             first_line if first_line and len(first_line) <= 100 and not first_line.endswith(".") else None
         )
