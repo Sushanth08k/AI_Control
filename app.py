@@ -731,11 +731,15 @@ def render_graphs() -> None:
             f"(full graph: {graph.number_of_nodes()} nodes, {graph.number_of_edges()} edges). "
             "Columns: sections → tables → fragments → requirements → actors/entities."
         )
-        nodes, edges = G.to_frames(view, G.layered_layout(view), selected=center)
-        event = st.altair_chart(
-            G.network_chart(nodes, edges, arrows=False),
-            use_container_width=True, on_select="rerun", selection_mode="node", key="ctx_chart",
-        )
+        event = None
+        if view.number_of_nodes() == 0:
+            st.info("Nothing to draw. Select at least one layer.")
+        else:
+            nodes, edges = G.to_frames(view, G.layered_layout(view), selected=center)
+            event = st.altair_chart(
+                G.network_chart(nodes, edges, arrows=False),
+                use_container_width=True, on_select="rerun", selection_mode="node", key="ctx_chart",
+            )
         picked = (event.selection.get("node") or []) if event is not None else []
         if picked:
             _node_detail(result, view, picked[0]["node_id"])
@@ -777,6 +781,10 @@ def render_graphs() -> None:
             f"(total {len(result.dependencies)}). Arrows point from source to target; dashed = review-only "
             "or review-flagged dependency."
         )
+        if view.number_of_nodes() == 0:
+            st.info("No dependencies to draw. Select at least one dependency type, or untick "
+                    "'Connected only' to show requirements without dependencies.")
+            return
         nodes, edges = G.to_frames(view, G.circular_layout(view), selected=center)
         event = st.altair_chart(
             G.network_chart(nodes, edges), use_container_width=True,

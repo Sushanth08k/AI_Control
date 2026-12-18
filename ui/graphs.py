@@ -214,7 +214,11 @@ def to_frames(graph, pos, selected: Optional[str] = None):
             "ax": x + 0.85 * (x2 - x), "ay": y + 0.85 * (y2 - y),
             "angle": (90 - math.degrees(math.atan2(y2 - y, x2 - x))) % 360,
         })
-    return pd.DataFrame(nodes), pd.DataFrame(edges)
+    # Keep the columns when a view is empty; the chart encodings reference them by name.
+    node_cols = ["node_id", "label", "node_type", "text", "x", "y", "selected"]
+    edge_cols = ["source", "target", "relation", "uncertain", "review_only", "confidence", "detail",
+                 "x", "y", "x2", "y2", "ax", "ay", "angle"]
+    return pd.DataFrame(nodes, columns=node_cols), pd.DataFrame(edges, columns=edge_cols)
 
 
 def network_chart(nodes, edges, height: int = 620, arrows: bool = True):
