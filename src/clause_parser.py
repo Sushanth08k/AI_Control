@@ -599,6 +599,11 @@ class ClauseParser:
             spans["conditions"].append(f"{m.group('kw').strip()} {m.group('body').strip()}")
             core = core[m.end():].strip()
         core = " " + core          # parameters may start the sentence ("Every 90 days."): give them a left boundary
+        # "..., even when X" says the rule applies regardless of X: it is not a condition.
+        m = re.search(r",?\s+even\s+(?:when|if|where|though|after)\s+[^;]+?(?=\s*;|\s*\.?\s*$)", core, I)
+        if m:
+            cut(m)
+            core = " " + core
         # trailing conditions
         m = COND_TRAIL_RE.search(core)
         # Stative requirements keep their duration as part of the state.
@@ -664,7 +669,11 @@ class ClauseParser:
             )
             if not following_subject:
                 spans["dependencies"].append(dependency)
-                if dependency and re.match(r"^(?:only )?(?:before|after|following)\b", dependency, I):
+                # In "must not be archived before X", X is the rule's time limit, not a condition.
+                prohibition_limit = bool(re.match(r"^before\b", dependency or "", I)) and bool(
+                    re.search(r"\b(?:must|shall|may)\s+not\b|\bcannot\b", core[: m.start()], I))
+                if (dependency and not prohibition_limit
+                        and re.match(r"^(?:only )?(?:before|after|following)\b", dependency, I)):
                     spans["conditions"].append(dependency)
                     interval = re.search(r"\band ((?:at least )?(?:annually|monthly|quarterly))\b", dependency, I)
                     if interval:

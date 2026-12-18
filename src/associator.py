@@ -835,6 +835,14 @@ class CrossContextAssociator:
             hosts = list({h.fragment_id: h for h in hosts}.values())
             if hosts:
                 return hosts, [f"note attached to {f.table_id}"], Cat.EXPLICITLY_SUPPORTED
+        # (b2) a supporting statement names what it qualifies ("never eligible for disposition",
+        #      "No exception can ..."): the host is the rule whose object is that thing.
+        term = f.attributes.get("qualifies_term")
+        if term:
+            hosts = self._object_head_matches(term, f, anchors)
+            if hosts:
+                return hosts, [f"qualifies the rule about '{term}'"], Cat.CONTEXTUALLY_SUPPORTED
+            return [], [], Cat.INSUFFICIENT_EVIDENCE
         # (c) anaphoric: "exempt from this approval" -> activity whose stems match
         nouns = [a.split(":", 1)[1] for a in f.anaphors if a.startswith("demonstrative:") and a.split(":", 1)[1]]
         if nouns:
@@ -889,6 +897,21 @@ class CrossContextAssociator:
                     return spawned, [f"adjacent to {host.fragment_id}"], Cat.CONTEXTUALLY_SUPPORTED
             return [host], [f"adjacent to preceding obligation {host.fragment_id}"], Cat.CONTEXTUALLY_SUPPORTED
         return [], [], Cat.INSUFFICIENT_EVIDENCE
+
+    def _object_head_matches(self, term: str, f: RequirementFragment, anchors) -> List[RequirementFragment]:
+        """Anchors whose object's head noun is ``term``; same section first, then the document."""
+        want = concept_stem(term.split()[-1])
+
+        def head(obj: str) -> str:
+            phrase = re.split(r",|\s+(?:of|to|for|in|with|from|under|on|against)\s+", obj.strip(), maxsplit=1, flags=re.I)[0]
+            words = re.findall(r"[A-Za-z][\w'-]*", phrase)
+            return concept_stem(words[-1]) if words else ""
+
+        found = [a for a in anchors if a.document_id == f.document_id and a is not f
+                 and a.fragment_id not in self.consolidated_anchor_ids and a.fragment_kind != "table_row"
+                 and head(str(a.attributes.get("object") or "")) == want]
+        same = [a for a in found if a.section_id == f.section_id]
+        return same or found
 
     def _match_noun(self, noun: str, f: RequirementFragment, anchors, idx, window: int = CONTINUATION_WINDOW) -> Optional[RequirementFragment]:
         ns = concept_stem(noun)

@@ -774,7 +774,8 @@ class FragmentExtractor:
                         "object": precedence[3], "exception": sent,
                     }, review_reasons=["Confirm scope of the stated policy exception."], **base)]
         if pc.kind == "descriptive":
-            return []
+            support = self._supporting_statement(sent, base, refs)
+            return [support] if support else []
         if pc.kind == "parameter":
             return [RequirementFragment(
                 fragment_id="", primary_attribute=AttributeType.FREQUENCY if "frequency" in pc.params else AttributeType.SCOPE,
@@ -985,6 +986,64 @@ class FragmentExtractor:
                     extraction_method="role_heading_inheritance" if role_item or (inherited_actor and attrs.get("actor") == inherited_actor and not pc.actor) else "clause_grammar",
                     wrapper_donor=pc.wrapper, **base))
         return frags
+
+    @staticmethod
+    def _supporting_statement(sent: str, base: Dict, refs: List[str]) -> Optional[RequirementFragment]:
+        """A statement without a modal that exempts, limits or defines part of a nearby rule.
+
+        It becomes a supporting fragment (never a requirement of its own) so the associator
+        can attach it. ``qualifies_term`` names the noun the host requirement must be about.
+        """
+        s = sent.strip().rstrip(".").strip()
+        review = ["Supporting statement without a modal verb; confirm which requirement it qualifies."]
+
+        def support(kind: str, attrs: Dict, **extra) -> RequirementFragment:
+            primary = AttributeType.EXCEPTION if kind == "exception" else AttributeType.CONDITION
+            return RequirementFragment(
+                fragment_id="", primary_attribute=primary, fragment_kind=kind, is_anchor=False,
+                is_exception=kind == "exception", attributes=attrs, ref_targets=refs,
+                extraction_method="supporting_statement", review_reasons=list(review), **extra, **base)
+
+        def definition(term: str) -> RequirementFragment:
+            return RequirementFragment(
+                fragment_id="", primary_attribute=AttributeType.SCOPE, fragment_kind="definition", is_anchor=False,
+                attributes={"definition_term": term, "definition": sent.strip()},
+                definition_term=term, definition_text=sent.strip(), extraction_method="supporting_statement", **base)
+
+        # "Held records are never eligible for disposition (see Section 5)."
+        m = re.fullmatch(r"(?P<who>.+?) (?:is|are) (?:never|not) (?:eligible|permitted|allowed) for "
+                         r"(?P<what>[\w -]+?)(?:\s*\((?:see|per|as in)\b[^)]*\))?", s, I)
+        if m:
+            return support("exception", {"exception": sent.strip(), "qualifies_term": m["what"].strip()})
+        # "No exception can shorten the seven-year retention period."
+        m = re.fullmatch(r"No (?P<what>exception|exemption|waiver|extension|approval)s? "
+                         r"(?:can|could|will|is permitted to|may be used to) .+", s, I)
+        if m:
+            return support("qualifier", {"condition": sent.strip(), "qualifies_term": m["what"].lower()})
+        # "Where a record falls under more than one retention rule, the longest period applies."
+        if re.fullmatch(r"Where .+?, the (?:longest|shortest|stricter|strictest|most restrictive|higher|highest|"
+                        r"lower|lowest|later|earlier) .+? (?:applies|prevails|governs)", s, I):
+            return support("qualifier", {"condition": sent.strip()})
+        # "Moving a record to the archive does not shorten its retention."
+        # ("does not reset/extend/waive ..." stays a binding rule: see obligation_recovery.)
+        if re.fullmatch(r".+? (?:does|do) not (?:shorten|reduce|suspend|restart|end) .+", s, I):
+            return support("qualifier", {"condition": sent.strip()})
+        # "A batch is complete when ... matches its source."
+        m = re.fullmatch(r"(?:A|An|The) (?P<term>[\w -]+?) is (?:considered )?(?:complete|completed|successful|valid|"
+                         r"closed|resolved) (?:when|if|once) .+", s, I)
+        if m:
+            return support("qualifier", {"condition": sent.strip(), "qualifies_term": m["term"].split()[-1]})
+        # "Each batch carries a number of the form ARC-YYYY-NNN, ..."
+        m = re.match(r"Each (?P<thing>\w+) (?:carries|has|is given|receives|is assigned) (?:a|an) "
+                     r"(?P<kind>number|identifier|id|reference|code) of the form\b", s, I)
+        if m:
+            return definition(f"{m['thing']} {m['kind']}".lower())
+        # "A legal hold covers every record on the account, whatever its age."
+        m = re.fullmatch(r"(?:A|An|The) (?P<term>[\w -]{3,40}?) covers .+", s, I)
+        if m and m["term"].split()[-1].lower() not in {"policy", "standard", "procedure", "document",
+                                                       "section", "guideline", "scope"}:
+            return definition(m["term"].lower())
+        return None
 
     @staticmethod
     def _is_continuation(pc: ParsedClause, subj_info) -> bool:
