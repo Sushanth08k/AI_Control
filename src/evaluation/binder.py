@@ -11,6 +11,30 @@ from .ir import RequirementIR
 EntityType = Literal["archival_batch", "transaction", "vulnerability", "account", "other", "unknown"]
 
 
+class OccurrenceEvent(BaseModel):
+    """Rows of a bound table that each record one dated performance of an action.
+
+    Used to test how often a recurring requirement was carried out. Each distinct
+    ``key_column`` value is one occurrence, dated by the earliest ``time_column`` value.
+    """
+
+    name: str
+    key_column: str
+    time_column: str
+
+
+# Per table: the event its rows record, and the phrases a requirement must use to name that
+# event. A requirement that names some other activity ("integrity monitoring of ArchiveStore")
+# is not tested against these rows, even though it is bound to the same table.
+OCCURRENCE_EVENTS: Dict[tuple[str, str], tuple[OccurrenceEvent, tuple[str, ...]]] = {
+    ("bank_archive", "transactions_archive"): (
+        OccurrenceEvent(name="archival batch", key_column="archive_run_id", time_column="archived_at"),
+        ("archival batch", "archive batch", "archival run", "archive run", "archiving run",
+         "batch archival", "archival job", "archive job"),
+    ),
+}
+
+
 class ControlBinding(BaseModel):
     control_id: str
     db_key: str = "bank_core"
@@ -24,6 +48,8 @@ class ControlBinding(BaseModel):
     confidence: float = 1.0
     confirmed_by_human: bool = False
     unusable_tables: List[str] = Field(default_factory=list)
+    # Set only for a recurring requirement whose action these rows record.
+    occurrence: Optional[OccurrenceEvent] = None
 
 
 class BindingResolution(BaseModel):
@@ -161,6 +187,7 @@ class SchemaBinder:
                     reason=f"Entity type {entity_type} conflicts with requirement mapping {db_key}.{table_name}.",
                 )
 
+        occurrence = self._occurrence_event(ir, db_key, table_name, text_low)
         if db_registry is not None:
             statuses = db_registry.inspect_all()
             status = statuses.get(db_key)
@@ -197,6 +224,8 @@ class SchemaBinder:
                     entity_type=entity_type,
                     reason=f"Entity value {entity_id!r} is incompatible with {db_key}.{table_name}.{entity_column} ({schema_columns[entity_column].data_type}).",
                 )
+            if occurrence is not None and not {occurrence.key_column, occurrence.time_column} <= set(schema_columns):
+                occurrence = None  # the cadence check is skipped; the rest of the binding stands
 
             arch_st = statuses.get("bank_archive")
             if arch_st and arch_st.connected:
@@ -215,6 +244,7 @@ class SchemaBinder:
             confidence=0.95 if entity_type != "unknown" else 0.75,
             confirmed_by_human=False,
             unusable_tables=unusable,
+            occurrence=occurrence,
         )
         return BindingResolution(
             status="resolved",
@@ -263,6 +293,24 @@ class SchemaBinder:
                 "confidence": suggestion.confidence,
             }
         )
+
+    @staticmethod
+    def _occurrence_event(
+        ir: RequirementIR,
+        db_key: str,
+        table_name: str,
+        text_low: str,
+    ) -> Optional[OccurrenceEvent]:
+        """The table's occurrence event, if the requirement recurs and names that event."""
+        if ir.normalized.frequency is None:
+            return None
+        entry = OCCURRENCE_EVENTS.get((db_key, table_name))
+        if entry is None:
+            return None
+        event, phrases = entry
+        if any(re.search(rf"\b{re.escape(p)}\b", text_low) for p in phrases):
+            return event
+        return None
 
     @staticmethod
     def _entity_type(entity_id: Optional[str]) -> EntityType:

@@ -711,7 +711,10 @@ class EvidenceOrchestrator:
                 result = sql_agent.execute_task(task, binding)
                 if source_issues is not None:
                     source_issues.extend(f"sql_agent: {error}" for error in result.errors)
-                return result.atoms
+                atoms = list(result.atoms)
+                if binding.occurrence is not None:
+                    atoms.extend(sql_agent.collect_occurrences(task, binding).atoms)
+                return atoms
         elif task.aspect in ("PROOF", "ATTESTATION", "PROCEDURE") and doc_chunks:
             result = self.doc_agent.retrieve_and_type(task, doc_chunks, top_k=top_k)
             if source_issues is not None:

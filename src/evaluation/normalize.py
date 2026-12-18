@@ -50,7 +50,8 @@ class Duration(BaseModel):
 
 class Frequency(BaseModel):
     interval_value: Optional[int] = None
-    interval_unit: Optional[str] = None
+    interval_unit: Optional[str] = None  # day, week, month, quarter, year (or hour)
+    calendar_type: Literal["calendar", "business"] = "calendar"
     label: str
     source_text: str = ""
 
@@ -112,18 +113,33 @@ def parse_duration(text: Optional[str]) -> List[Duration]:
     return out
 
 
+# "every month", "each quarter", "once a year", "every other week": one bare period unit.
+SINGLE_PERIOD_RE = re.compile(
+    r"^(?:every|each|per|once\s+(?:a|an|per|every|each))\s+(other\s+)?(day|week|month|quarter|year)$"
+)
+
+
 def parse_frequency(text: Optional[str]) -> Optional[Frequency]:
     if not text:
         return None
-    low = text.strip().lower()
+    low = re.sub(r"\s+", " ", text.strip().lower())
     if low in FREQ_MAP:
         v, u = FREQ_MAP[low]
         return Frequency(interval_value=v, interval_unit=u, label=low, source_text=text)
+    single = SINGLE_PERIOD_RE.match(low)
+    if single:
+        return Frequency(
+            interval_value=2 if single.group(1) else 1,
+            interval_unit=single.group(2),
+            label=low,
+            source_text=text,
+        )
     durs = parse_duration(text)
     if durs:
         return Frequency(
             interval_value=int(durs[0].value),
             interval_unit=durs[0].unit,
+            calendar_type=durs[0].calendar_type,
             label=low,
             source_text=text,
         )

@@ -105,6 +105,66 @@ class SQLEvidenceAgent:
             return f"SELECT {cols} FROM {tbl} LIMIT 100", ()
         return f"SELECT {cols} FROM {tbl} WHERE {binding.entity_id_column} = ? LIMIT 10", (entity_id,)
 
+    # Most recent occurrences read for a cadence check; older history is not judged.
+    OCCURRENCE_LIMIT = 500
+
+    def collect_occurrences(self, task: EvidenceTask, binding: ControlBinding) -> EvidenceResult:
+        """Each distinct occurrence of the binding's recurring event, dated, newest first.
+
+        Atoms carry entity ``*``: how often a control ran is a property of the control,
+        not of any one record, so every entity evaluated against it sees the same series.
+        """
+        event = binding.occurrence
+        if event is None:
+            return EvidenceResult(task_id=task.task_id, agent_name="sql_agent")
+        self.governance.check_permission("sql_agent", "sqlite_ro_query")
+        t0 = time.perf_counter()
+        tbl = binding.target_tables[0]
+        sql = (
+            f'SELECT "{event.key_column}" AS occurrence_key, MIN("{event.time_column}") AS occurred_at '
+            f'FROM "{tbl}" WHERE "{event.time_column}" IS NOT NULL AND "{event.key_column}" IS NOT NULL '
+            f'GROUP BY "{event.key_column}" ORDER BY occurred_at DESC LIMIT ?'
+        )
+        rows = self.connector.query_readonly(sql, (self.OCCURRENCE_LIMIT,))
+        truncated = len(rows) >= self.OCCURRENCE_LIMIT
+        atoms = [
+            EvidenceAtom(
+                requirement_id=task.requirement_id,
+                entity_id="*",
+                attribute="occurrence",
+                value=str(row["occurrence_key"]),
+                event_time=str(row["occurred_at"]),
+                source_id=self.connector.db_name,
+                aspect="DATA",
+                evidence_type=EvidenceType.OBSERVATION,
+                speech_act=SpeechAct.OBSERVATION,
+                source_role=EvidenceSourceRole.EXECUTION,
+                provenance=EvidenceProvenance(
+                    source_id=self.connector.db_name,
+                    source_path=str(self.connector.db_path),
+                    source_type="sqlite",
+                    source_role=EvidenceSourceRole.EXECUTION,
+                    authority_level=100,
+                    table_name=tbl,
+                    primary_key=str(row["occurrence_key"]),
+                    entity_mapping=f"occurrence_of:{event.name}",
+                    sql_query=sql,
+                    extraction_method="read_only_sql_query",
+                    validation_status=(
+                        "occurrence_history_truncated" if truncated else "occurrence_history_complete_in_table"
+                    ),
+                ),
+                reliability=0.98,
+            )
+            for row in rows
+        ]
+        self.governance.record_step(
+            "sql_agent", "sqlite_ro_query", sql, task.entity_id,
+            f"{len(atoms)} {event.name} occurrences" + (" (truncated)" if truncated else ""),
+            latency_ms=(time.perf_counter() - t0) * 1000,
+        )
+        return EvidenceResult(task_id=task.task_id, agent_name="sql_agent", atoms=atoms)
+
     def execute_task(
         self,
         task: EvidenceTask,

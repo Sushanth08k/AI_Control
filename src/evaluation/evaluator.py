@@ -107,6 +107,57 @@ def _add_threshold_duration(start: datetime, threshold) -> Optional[datetime]:
     return start + timedelta(days=amount * multiplier)
 
 
+_PERIOD_UNITS = ("day", "week", "month", "quarter", "year")
+
+
+def _add_months(start: datetime, months: int) -> datetime:
+    index = start.month - 1 + months
+    year, month = start.year + index // 12, index % 12 + 1
+    return start.replace(year=year, month=month, day=min(start.day, calendar.monthrange(year, month)[1]))
+
+
+def _add_interval(start: datetime, value: int, unit: str) -> Optional[datetime]:
+    if unit == "hour":
+        return start + timedelta(hours=value)
+    if unit == "day":
+        return start + timedelta(days=value)
+    if unit == "week":
+        return start + timedelta(weeks=value)
+    if unit == "month":
+        return _add_months(start, value)
+    if unit == "quarter":
+        return _add_months(start, 3 * value)
+    if unit == "year":
+        return _add_months(start, 12 * value)
+    return None
+
+
+def _period_start(moment: datetime, unit: str) -> datetime:
+    day = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    if unit == "day":
+        return day
+    if unit == "week":
+        return day - timedelta(days=day.weekday())  # ISO week, Monday first
+    if unit == "month":
+        return day.replace(day=1)
+    if unit == "quarter":
+        return day.replace(month=3 * ((day.month - 1) // 3) + 1, day=1)
+    return day.replace(month=1, day=1)
+
+
+def _period_label(start: datetime, unit: str) -> str:
+    if unit == "day":
+        return start.date().isoformat()
+    if unit == "week":
+        year, week, _ = start.isocalendar()
+        return f"{year}-W{week:02d}"
+    if unit == "month":
+        return start.strftime("%Y-%m")
+    if unit == "quarter":
+        return f"{start.year}-Q{(start.month - 1) // 3 + 1}"
+    return str(start.year)
+
+
 def _actor_role_matches(actor_role: Optional[str], required_role: Optional[str]) -> bool:
     if not required_role:
         return True
@@ -407,6 +458,7 @@ class ControlEvaluator:
                     conflicted_attrs,
                     temporal_trace,
                     requirement=ir.normalized.source_requirement,
+                    frequency=ir.normalized.frequency,
                 )
 
             atom_results.append(ev_res)
@@ -770,6 +822,7 @@ class ControlEvaluator:
         conflicted_attrs: set[str],
         temporal_trace: List[str],
         requirement=None,
+        frequency=None,
     ) -> EvaluatedAtom:
         if ir_atom.boolean_field is not None:
             return self._check_boolean(ir_atom, asp_atoms)
@@ -1042,6 +1095,12 @@ class ControlEvaluator:
                     )
                 temporal_statuses.append(AtomStatus.SATISFIED)
 
+        # A recurring requirement is met only if it was performed in every period it applies to.
+        cadence: Optional[EvaluatedAtom] = None
+        if frequency is not None:
+            cadence = self._eval_frequency(ir_atom, entity_id, frequency, asp_atoms, as_of_dt,
+                                           temporal_trace, requirement)
+
         if AtomStatus.VIOLATED in temporal_statuses:
             return EvaluatedAtom(
                 atom_id=ir_atom.atom_id,
@@ -1050,6 +1109,8 @@ class ControlEvaluator:
                 evidence_atom_ids=[a.atom_id for a in asp_atoms],
                 explanation="One or more temporal requirements were not met.",
             )
+        if cadence is not None and cadence.status != AtomStatus.SATISFIED:
+            return cadence
         if temporal_statuses and validation_result is not None and validation_result.status != AtomStatus.SATISFIED:
             return validation_result
         if temporal_statuses:
@@ -1058,8 +1119,11 @@ class ControlEvaluator:
                 aspect=ir_atom.aspect,
                 status=AtomStatus.SATISFIED,
                 evidence_atom_ids=[a.atom_id for a in asp_atoms],
-                explanation="All evaluated temporal requirements were met.",
+                explanation="All evaluated temporal requirements were met."
+                + (f" {cadence.explanation}" if cadence is not None else ""),
             )
+        if cadence is not None:
+            return cadence
 
         if status_val in ("OPEN", "IN_PROGRESS", "IN PROGRESS") and requirement is not None and status_applies:
             # No deadline was evaluated (none stated, or none compiled), so an unfinished item
@@ -1109,6 +1173,123 @@ class ControlEvaluator:
                 "establishes what the requirement demands; record presence alone is not compliance evidence."
             ),
         )
+
+    def _eval_frequency(
+        self,
+        ir_atom,
+        entity_id: str,
+        frequency,
+        asp_atoms: List[EvidenceAtom],
+        as_of_dt: Optional[datetime],
+        temporal_trace: List[str],
+        requirement=None,
+    ) -> EvaluatedAtom:
+        """Check that a recurring action was performed often enough, up to the evaluation date.
+
+        A frequency of one period ("monthly", "each quarter") needs an occurrence in every
+        completed calendar period; the period in progress is not judged. A longer interval
+        ("every 90 days", "every other week") needs no gap longer than the interval, including
+        the time since the last occurrence. History before the first recorded occurrence is not
+        judged. A missed period is absence of evidence, so it is a violation only when the
+        source's coverage of the window is verified; otherwise the result is UNKNOWN.
+        """
+        label = frequency.source_text or frequency.label
+        action = getattr(requirement, "action", None) or ir_atom.predicate
+        occurrences = [
+            a for a in asp_atoms
+            if a.attribute == "occurrence" and a.evidence_type == EvidenceType.OBSERVATION
+        ]
+        dated = sorted(
+            ((moment, atom) for atom in occurrences if (moment := _parse_date(atom.event_time)) is not None),
+            key=lambda pair: pair[0],
+        )
+        cited = [atom.atom_id for _, atom in dated]
+
+        def result(status: AtomStatus, text: str) -> EvaluatedAtom:
+            temporal_trace.append(f"{ir_atom.atom_id}: {text}")
+            return EvaluatedAtom(atom_id=ir_atom.atom_id, aspect=ir_atom.aspect, status=status,
+                                 evidence_atom_ids=cited, explanation=text)
+
+        unit, value = frequency.interval_unit, frequency.interval_value
+        if not unit or not value or (unit not in _PERIOD_UNITS and unit != "hour"):
+            return result(AtomStatus.UNKNOWN,
+                          f"Frequency {label!r} names no definite interval, so its cadence cannot be checked.")
+        if frequency.calendar_type == "business":
+            return result(AtomStatus.UNKNOWN,
+                          f"Frequency {label!r} is in business days; no business calendar is applied.")
+        if not as_of_dt:
+            return result(AtomStatus.UNKNOWN, "Missing valid evaluation date for the cadence check.")
+        if not dated:
+            return result(AtomStatus.UNKNOWN, (
+                f"The requirement recurs {label!r}, but the bound data holds no dated record of each "
+                f"time '{action}' was performed, so its cadence cannot be checked."
+            ))
+        future = [m for m, _ in dated if m > as_of_dt]
+        dated = [(m, a) for m, a in dated if m <= as_of_dt]
+        if not dated:
+            return result(AtomStatus.UNKNOWN, f"Every recorded occurrence is later than {as_of_dt.date()}.")
+        cited = [atom.atom_id for _, atom in dated]
+        moments = [m for m, _ in dated]
+        mapping = dated[0][1].provenance.entity_mapping or ""
+        event = mapping.split(":", 1)[1] if mapping.startswith("occurrence_of:") else "occurrence"
+        source_id = dated[0][1].source_id
+        note = f" {len(future)} occurrence(s) after {as_of_dt.date()} were not counted." if future else ""
+        since = f"History is judged from the first recorded {event}, {moments[0].date()}."
+
+        if value == 1 and unit in _PERIOD_UNITS:
+            current = _period_start(as_of_dt, unit)
+            performed = {_period_start(m, unit) for m in moments}
+            completed: List[datetime] = []
+            period = _period_start(moments[0], unit)
+            while period < current:
+                completed.append(period)
+                period = _add_interval(period, 1, unit)
+            if not completed:
+                return result(AtomStatus.UNKNOWN, (
+                    f"The only recorded {event} history is in the current {unit} "
+                    f"({_period_label(current, unit)}), which is still in progress.{note}"
+                ))
+            missed = [p for p in completed if p not in performed]
+            window_start = completed[0]
+            if not missed:
+                return result(AtomStatus.SATISFIED, (
+                    f"{len(moments)} {event}(s) cover every one of the {len(completed)} completed "
+                    f"{unit}(s) {_period_label(completed[0], unit)} to {_period_label(completed[-1], unit)}, "
+                    f"as required {label!r}; {_period_label(current, unit)} is in progress. {since}{note}"
+                ))
+            labels = [_period_label(p, unit) for p in missed]
+            gap = (f"No {event} is recorded in {len(missed)} of {len(completed)} completed {unit}(s): "
+                   + ", ".join(labels[:6]) + (" ..." if len(labels) > 6 else "") + ".")
+        else:
+            lapses: List[str] = []
+            for previous, following in zip(moments, moments[1:]):
+                due = _add_interval(previous, value, unit)
+                if due is not None and following > due:
+                    lapses.append(f"{previous.date()} to {following.date()} (due by {due.date()})")
+            next_due = _add_interval(moments[-1], value, unit)
+            if next_due is not None and as_of_dt > next_due:
+                lapses.append(f"none since {moments[-1].date()} (due by {next_due.date()})")
+            window_start = moments[0]
+            if not lapses:
+                return result(AtomStatus.SATISFIED, (
+                    f"{len(moments)} {event}(s) with no gap longer than {label!r}; the next is due by "
+                    f"{next_due.date() if next_due else 'an unknown date'}. {since}{note}"
+                ))
+            gap = f"{len(lapses)} gap(s) longer than {label!r}: " + "; ".join(lapses[:6]) + "."
+
+        if self.coverage.absence_means_violated(
+            source_id,
+            entity_id,
+            required_time_start=window_start.isoformat(),
+            required_time_end=as_of_dt.isoformat(),
+            required_scope=ir_atom.subject,
+            event_type="occurrence",
+        ):
+            return result(AtomStatus.VIOLATED, f"{gap} Coverage of {source_id} is verified for this window.{note}")
+        return result(AtomStatus.UNKNOWN, (
+            f"{gap} Coverage of {source_id} is not verified for this window, so a missing record "
+            f"is not proof the {event} was skipped.{note}"
+        ))
 
     @staticmethod
     def _check_boolean(ir_atom, atoms: List[EvidenceAtom]) -> EvaluatedAtom:
