@@ -987,6 +987,7 @@ def render_evaluate(file_registry: FileEvidenceRegistry) -> None:
         )
         st.session_state["evaluation_run"] = run
         st.session_state.pop("selected_record_key", None)
+        st.session_state.pop("selected_req_key", None)
         bar.progress(1.0, text=f"Evaluation complete: {len(run.records)} evaluations")
         st.success(f"Evaluated {len(run.records)} requirement × entity pairs.")
         st.button("View results →", type="primary", on_click=_goto, args=("results",))
@@ -1119,6 +1120,8 @@ def _render_record_detail(result: ExtractionResult, record) -> None:
 
 
 def render_results() -> None:
+    from src.evaluation.rollup import POLICY_RULE, REQUIREMENT_RULE, policy_verdict
+
     st.header("5 · Evaluation results")
     result: Optional[ExtractionResult] = st.session_state.get("extraction_result")
     run = st.session_state.get("evaluation_run")
@@ -1127,74 +1130,127 @@ def render_results() -> None:
         st.button("Go to evaluation", on_click=_goto, args=("evaluate",))
         return
     records = run.records
-    counts = Counter(r.report.result.verdict.value for r in records)
+    texts = {r.requirement_id: r.requirement_text for r in result.requirements}
+    domains = {a.requirement_id: a.domain for a in run.assignments}
+    policy = policy_verdict(records, [r.requirement_id for r in result.requirements], texts, domains)
+
+    # 1. Overall verdict
+    box = {"PASS": st.success, "FAIL": st.error, "INCONCLUSIVE": st.warning}.get(policy.verdict, st.info)
+    box(f"### Overall verdict: {VERDICT_ICONS[policy.verdict]} {policy.verdict}\n{policy.reason}")
     cols = st.columns(5)
-    cols[0].metric("Evaluations", len(records))
+    cols[0].metric("Requirements", len(policy.requirements))
     for col, verdict in zip(cols[1:], VERDICTS):
-        col.metric(f"{VERDICT_ICONS[verdict]} {verdict}", counts.get(verdict, 0))
+        col.metric(f"{VERDICT_ICONS[verdict]} {verdict}", policy.counts.get(verdict, 0))
     st.caption(
-        f"Each evaluation is one requirement against one entity, as of {run.as_of}, mode {run.mode}. "
-        f"{len({r.requirement_id for r in records})} requirements × "
-        f"{len({r.entity_id for r in records})} entities."
+        f"Based on {len(records)} requirement × entity evaluations as of {run.as_of}, mode {run.mode}. "
+        "Each requirement is judged against every entity in its domain, then rolled up."
     )
+    with st.expander("How the verdicts are combined"):
+        st.markdown(
+            f"**Requirement verdict** (over its entities): {REQUIREMENT_RULE}\n\n"
+            f"**Overall verdict** (over requirements): {POLICY_RULE}\n\n"
+            + (f"**Decided by:** {', '.join(policy.deciding_requirements)}" if policy.deciding_requirements else "")
+        )
 
-    st.subheader("By domain")
-    st.dataframe(
-        [
-            {"Domain": _domain_label(domain),
-             **{v: sum(1 for r in records if r.domain == domain and r.report.result.verdict.value == v) for v in VERDICTS}}
-            for domain in sorted({r.domain for r in records})
-        ],
-        hide_index=True, use_container_width=True,
-    )
-
-    st.subheader("By requirement")
-    requirement_texts = {r.requirement_id: r.requirement_text for r in result.requirements}
-    by_req: Dict[str, Counter] = {}
-    for r in records:
-        by_req.setdefault(r.requirement_id, Counter())[r.report.result.verdict.value] += 1
-    st.dataframe(
-        [
-            {"Requirement": rid, "Text": requirement_texts.get(rid, "")[:140],
-             **{v: c.get(v, 0) for v in VERDICTS}}
-            for rid, c in by_req.items()
-        ],
-        hide_index=True, use_container_width=True,
-    )
-
-    st.subheader("Requirement × entity")
-    f1, f2, f3 = st.columns(3)
-    domain_filter = f1.multiselect("Domain", sorted({_domain_label(r.domain) for r in records}), key="res_domain")
-    verdict_filter = f2.multiselect("Verdict", VERDICTS, key="res_verdict")
-    entity_filter = f3.multiselect("Entity", sorted({r.entity_id for r in records}), key="res_entity")
-    shown = [
-        r for r in records
-        if (not domain_filter or _domain_label(r.domain) in domain_filter)
-        and (not verdict_filter or r.report.result.verdict.value in verdict_filter)
-        and (not entity_filter or r.entity_id in entity_filter)
-    ]
-    in_db = {e.entity_id: e.in_database for e in run.entities}
+    # 2. One row per requirement
+    st.subheader("Requirements")
+    verdict_filter = st.multiselect("Show verdicts", VERDICTS, key="req_verdict_filter")
+    shown = [r for r in policy.requirements if not verdict_filter or r.verdict in verdict_filter]
     table = [
-        {"Requirement": r.requirement_id, "Entity": r.entity_id,
-         "DB record": "yes" if in_db.get(r.entity_id) else "no", "Domain": _domain_label(r.domain),
-         "Verdict": f"{VERDICT_ICONS[r.report.result.verdict.value]} {r.report.result.verdict.value}",
-         "Binding": r.report.binding_status, "Flags": ", ".join(_record_flags(r.report)),
-         "Explanation": r.report.result.explanation_text[:160]}
+        {"Requirement": r.requirement_id,
+         "Verdict": f"{VERDICT_ICONS[r.verdict]} {r.verdict}",
+         "Domain": _domain_label(r.domain) if r.domain else "",
+         "Entities ✓/✗/?": (f"{r.counts.get('PASS', 0)} / {r.counts.get('FAIL', 0)} / "
+                            f"{r.counts.get('INCONCLUSIVE', 0)}") if r.counts else "—",
+         "Why": r.reason[:220],
+         "Requirement text": r.requirement_text[:160]}
         for r in shown
     ]
-    st.caption(f"{len(shown)} of {len(records)} evaluations · click a row for its evidence and proof trace")
-    event = st.dataframe(
-        table, hide_index=True, use_container_width=True,
-        on_select="rerun", selection_mode="single-row", key="results_table",
-    )
+    st.caption(f"{len(shown)} of {len(policy.requirements)} requirements · click a row for its trace")
+    event = st.dataframe(table, hide_index=True, use_container_width=True,
+                         on_select="rerun", selection_mode="single-row", key="req_verdict_table")
     rows = event.selection.rows if event is not None else []
     if rows:
-        chosen = shown[rows[0]]
-        st.session_state["selected_record_key"] = (chosen.requirement_id, chosen.entity_id)
+        st.session_state["selected_req_key"] = shown[rows[0]].requirement_id
+    chosen_id = st.session_state.get("selected_req_key")
+    req = next((r for r in policy.requirements if r.requirement_id == chosen_id), None)
+    if req is None:
+        req = next((r for r in policy.requirements if r.requirement_id in policy.deciding_requirements),
+                   shown[0] if shown else None)
+    if req is not None:
+        with st.container(border=True):
+            _render_requirement_verdict(result, records, req, REQUIREMENT_RULE)
+
+    # 3. Everything, unrolled
+    with st.expander(f"All requirement × entity evaluations ({len(records)})"):
+        st.dataframe(
+            [
+                {"Domain": _domain_label(domain),
+                 **{v: sum(1 for r in records if r.domain == domain and r.report.result.verdict.value == v)
+                    for v in VERDICTS}}
+                for domain in sorted({r.domain for r in records})
+            ],
+            hide_index=True, use_container_width=True,
+        )
+        in_db = {e.entity_id: e.in_database for e in run.entities}
+        st.dataframe(
+            [
+                {"Requirement": r.requirement_id, "Entity": r.entity_id,
+                 "DB record": "yes" if in_db.get(r.entity_id) else "no", "Domain": _domain_label(r.domain),
+                 "Verdict": f"{VERDICT_ICONS[r.report.result.verdict.value]} {r.report.result.verdict.value}",
+                 "Binding": r.report.binding_status, "Flags": ", ".join(_record_flags(r.report)),
+                 "Explanation": r.report.result.explanation_text[:160]}
+                for r in records
+            ],
+            hide_index=True, use_container_width=True,
+        )
+
+
+def _render_requirement_verdict(result: ExtractionResult, records, req, rule: str) -> None:
+    """One requirement: its rolled-up verdict, how it was reached, and each entity's proof trace."""
+    st.subheader(f"{VERDICT_ICONS[req.verdict]} {req.requirement_id} · {req.verdict}")
+    if req.requirement_text:
+        st.info(req.requirement_text)
+    {"PASS": st.success, "FAIL": st.error, "INCONCLUSIVE": st.warning}.get(req.verdict, st.info)(req.reason)
+
+    in_scope = [e for e in req.entities if e.applicable]
+    out_scope = len(req.entities) - len(in_scope)
+    trace = [
+        f"1. **Entities evaluated**: {len(req.entities)}"
+        + (f" ({out_scope} outside the requirement's scope, not counted)" if out_scope else ""),
+        "2. **Entity verdicts**: " + (", ".join(f"{v} {c}" for v, c in req.counts.items() if c) or "none"),
+        f"3. **Rule**: {rule}",
+        f"4. **Result**: {req.verdict}"
+        + (f", decided by {', '.join(req.deciding_entities[:10])}"
+           + (" …" if len(req.deciding_entities) > 10 else "") if req.deciding_entities else ""),
+    ]
+    if req.open_aspects:
+        trace.append("5. **Evidence still open** (entities per aspect): "
+                     + ", ".join(f"{a} {c}" for a, c in req.open_aspects.items()))
+    st.markdown("**Verdict trace**")
+    st.markdown("\n".join(trace))
+    if not req.entities:
+        return
+
+    st.markdown("**Entities** · click one for its evidence and proof trace")
+    entity_rows = [
+        {"Entity": e.entity_id, "Verdict": f"{VERDICT_ICONS[e.verdict]} {e.verdict}",
+         "Counted": "yes" if e.applicable else "no (out of scope)",
+         "Decides verdict": "yes" if e.entity_id in req.deciding_entities else "",
+         "Explanation": e.explanation[:200]}
+        for e in req.entities
+    ]
+    event = st.dataframe(entity_rows, hide_index=True, use_container_width=True,
+                         on_select="rerun", selection_mode="single-row",
+                         key=f"entity_table_{req.requirement_id}")
+    rows = event.selection.rows if event is not None else []
+    if rows:
+        st.session_state["selected_record_key"] = (req.requirement_id, req.entities[rows[0]].entity_id)
     key = st.session_state.get("selected_record_key")
-    record = next((r for r in records if (r.requirement_id, r.entity_id) == key), None) if key else None
-    if record is None and shown:
-        record = shown[0]
+    mine = [r for r in records if r.requirement_id == req.requirement_id]
+    record = next((r for r in mine if (r.requirement_id, r.entity_id) == key), None)
+    if record is None:
+        record = next((r for r in mine if r.entity_id in req.deciding_entities), mine[0] if mine else None)
     if record is not None:
         with st.container(border=True):
             _render_record_detail(result, record)
