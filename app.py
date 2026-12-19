@@ -966,9 +966,16 @@ def render_evaluate(file_registry: FileEvidenceRegistry) -> None:
                                    "Default: the assessment date of the synthetic evidence bundle.")
         manual = st.text_input("Evaluate only these entity IDs (comma-separated, optional)", key="eval_manual")
     manual_entities = [v.strip() for v in manual.split(",") if v.strip()]
+    from src.evaluation.binder import SchemaBinder
+    from src.evaluation.runner import TABLE_ENTITY_TYPE
+
+    def _targets(a):
+        pool = [e for e in entities if e.domain == a.domain] if a.domain != UNASSIGNED else entities
+        kind = TABLE_ENTITY_TYPE.get(a.table or "")
+        return [e for e in pool if kind is None or SchemaBinder._entity_type(e.entity_id) == kind]
+
     planned = (len(manual_entities) * len(assignments)) if manual_entities else sum(
-        len([e for e in entities if e.domain == a.domain]) if a.domain != UNASSIGNED else len(entities)
-        for a in assignments
+        len(_targets(a)) for a in assignments
     )
     st.caption(f"{planned} requirement × entity evaluations planned.")
 

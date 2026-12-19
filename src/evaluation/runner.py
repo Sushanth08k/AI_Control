@@ -53,6 +53,14 @@ ENTITY_SOURCES: Dict[str, List[Tuple[str, str, str]]] = {
         ("bank_core", "legal_holds", "account_id"),
     ],
 }
+# Kind of identifier each bound table is keyed by. A requirement bound to one of these tables
+# is evaluated only against identifiers of that kind: an account ID cannot be looked up in the
+# archive-batch table, so pairing them could only ever produce an undecided verdict.
+TABLE_ENTITY_TYPE: Dict[str, str] = {
+    "bank_core.db_vulnerabilities": "vulnerability",
+    "bank_archive.transactions_archive": "archival_batch",
+    "bank_core.legal_holds": "account",
+}
 DOMAIN_ENTITY_TYPES = {
     VULNERABILITY_MANAGEMENT: {"vulnerability"},
     DATA_ARCHIVAL: {"archival_batch", "account"},
@@ -253,6 +261,9 @@ def evaluate_controls(
 ) -> EvaluationRun:
     """Evaluate every extracted requirement against every candidate entity of its domain.
 
+    A requirement bound to a table is evaluated only against identifiers of the kind that table
+    is keyed by (``TABLE_ENTITY_TYPE``).
+
     Requirements whose domain cannot be determined are evaluated against the entities of
     every domain the policy touches, so the engine (not this runner) decides their verdict.
     Every evaluation sees only the evidence folder and database of its entity's domain, so
@@ -298,8 +309,12 @@ def evaluate_controls(
 
     plan: List[Tuple[RequirementIR, str, EntityCandidate]] = []
     for ir in irs:
-        domain = by_id[ir.requirement_id].domain
+        assignment = by_id[ir.requirement_id]
+        domain = assignment.domain
         targets = [e for e in entities if e.domain == domain] if domain != UNASSIGNED else entities
+        table_type = TABLE_ENTITY_TYPE.get(assignment.table or "")
+        if table_type is not None:
+            targets = [e for e in targets if SchemaBinder._entity_type(e.entity_id) == table_type]
         for entity in targets:
             plan.append((ir, domain, entity))
 

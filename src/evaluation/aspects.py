@@ -102,7 +102,12 @@ class AspectPlanner:
             add_need("LOG", "Archival/checksum/disposition execution log", "required")
 
         if req.evidence_requirement:
-            add_need("PROOF", f"Documented evidence: {req.evidence_requirement}", "required")
+            # The policy's "evidence" line names what would demonstrate compliance. When a
+            # database or log check already decides the requirement, that document supports
+            # the verdict but cannot block PASS; otherwise it is the only evidence and is required.
+            decided_elsewhere = bool(required & {"DATA", "LOG"})
+            add_need("PROOF", f"Documented evidence: {req.evidence_requirement}",
+                     "corroborating" if decided_elsewhere else "required")
 
         if req.exception:
             add_need("PROOF", f"Exception authorization/justification for: {req.exception}", "corroborating")
